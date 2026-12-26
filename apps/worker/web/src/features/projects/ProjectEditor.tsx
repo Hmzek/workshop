@@ -28,8 +28,6 @@ export function ProjectEditor(props: ProjectEditorProps) {
     badges,
     onBack,
     onPreview,
-    onWithdrawAndEdit,
-    onWithdrawOnly,
     visibilityRecovery,
     confirmNewVersion,
   } = props;
@@ -93,8 +91,8 @@ export function ProjectEditor(props: ProjectEditorProps) {
               state.setVisibilityOpen(true);
             }}
             onOpenArchiveManage={openArchiveManage}
-            onWithdrawAndEdit={onWithdrawAndEdit}
-            onWithdrawOnly={onWithdrawOnly}
+            onWithdrawAndEdit={canAuthor ? () => state.actions.requestWithdrawal("edit") : undefined}
+            onWithdrawOnly={() => state.actions.requestWithdrawal("only")}
           />
           <EditorTabContent state={state} inputs={props} />
         </div>
@@ -189,30 +187,13 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
         </>
       ) : null}
 
-      <EditorWithdrawalDialog
-        open={state.pendingWithdraw !== null}
-        busy={state.busy}
+      <WithdrawalDialog
+        action={actions.pendingWithdraw?.action}
+        busy={state.anyBusy}
         onReload={visibilityRecovery.reload}
         onConfirm={actions.confirmWithdrawSubmission}
-        onCancel={() => state.setPendingWithdraw(null)}
+        onCancel={actions.cancelWithdrawal}
       />
     </>
-  );
-}
-
-function EditorWithdrawalDialog(props: {
-  open: boolean;
-  busy: boolean;
-  onReload: () => Promise<boolean>;
-  onConfirm: () => Promise<void>;
-  onCancel: () => void;
-}) {
-  return (
-    <WithdrawalDialog
-      {...props}
-      title="撤回审核提交"
-      description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
-      confirmLabel="确认撤回"
-    />
   );
 }

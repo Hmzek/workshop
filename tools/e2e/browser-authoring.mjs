@@ -827,6 +827,10 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await page.route("**/withdraw", (route) => route.fulfill({ status: 504, body: "lost withdrawal" }), { times: 1 });
   await button("撤回审核并继续修改").click();
   await button("确认撤回并修改").click();
+  await button("刷新项目").waitFor();
+  await button("取消").click();
+  await openEditorTab(editor, "合集、记录与管理");
+  await button("撤回这次提交").click();
   await button("刷新项目").click();
   await button("刷新项目").waitFor({ state: "hidden" });
   assert(writes.join() === "withdraw", "refresh must not withdraw again or create a draft");

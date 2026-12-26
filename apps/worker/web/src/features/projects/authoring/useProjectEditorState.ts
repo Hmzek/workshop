@@ -1,12 +1,6 @@
 import type { CoverCrop } from "@workshop/contracts";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  AuthorCollection,
-  AuthorProject,
-  AuthorSubmission,
-  ReportRequiredError,
-  UserFacingError,
-} from "../../../api";
+import type { AuthorCollection, AuthorProject, ReportRequiredError, UserFacingError } from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
 import { useSavedEntries } from "./CurrentVersionEntries";
@@ -34,7 +28,7 @@ import { useDraftChecks } from "./useDraftChecks";
 import { useDraftCoverAndHistory } from "./useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./useDraftMetadataActions";
-import { useDraftSubmissionActions } from "./useDraftSubmissionActions";
+import { type RecordWithdrawal, useDraftSubmissionActions } from "./useDraftSubmissionActions";
 import { beforeLocateEditorField, useEditorNavigation } from "./useEditorNavigation";
 import {
   applyRecoveredCover,
@@ -62,11 +56,8 @@ export interface ProjectEditorProps {
   collectionsLoading?: boolean;
   onBack: () => void;
   onPreview?: (opener: HTMLElement) => void;
-  onWithdrawAndEdit?: () => void;
-  onWithdrawOnly?: () => void;
+  onWithdrawn: RecordWithdrawal;
   visibilityRecovery: VisibilityRecovery;
-  versionBusy?: boolean;
-  acknowledgedRowVersion?: number | null;
   confirmNewVersion?: () => Promise<boolean>;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
@@ -83,7 +74,6 @@ function useEditorInteractions() {
   const [dangerOpen, setDangerOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
-  const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
   const [membershipDirty, setMembershipDirty] = useState(false);
   const [galleryPending, setGalleryPending] = useState(false);
   return {
@@ -95,8 +85,6 @@ function useEditorInteractions() {
     setConfirm,
     readinessOpen,
     setReadinessOpen,
-    pendingWithdraw,
-    setPendingWithdraw,
     membershipDirty,
     setMembershipDirty,
     galleryPending,
@@ -274,7 +262,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     savedForm,
     hasPendingFiles,
     busy,
-    props.acknowledgedRowVersion ?? null,
     setRowVersion,
   );
   const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
@@ -389,8 +376,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm: interactions.setConfirm,
-    pendingWithdraw: interactions.pendingWithdraw,
-    setPendingWithdraw: interactions.setPendingWithdraw,
+    onWithdrawn: props.onWithdrawn,
   });
   const readSavedCover = useDraftCoverRecovery({
     projectId: entry.project.id,
@@ -414,7 +400,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   });
-  const anyBusy = busy || Boolean(props.versionBusy);
+  const anyBusy = busy || actions.bannerBusy;
   const checkingFiles = parsingAssets > 0 || cover.checking;
   const metadataInvalid = Boolean(feedback.first);
   const presentation = buildEditorPresentation({
@@ -448,7 +434,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setForm,
     workingVersionId,
     writing,
-    busy,
     anyBusy,
     setBusy,
     recovery,

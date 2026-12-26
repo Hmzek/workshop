@@ -1,5 +1,5 @@
 import { summarizeWorldbookTokens } from "@workshop/domain";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { AuthorProject } from "../../../api";
 import {
   authorTokenEstimateToForm,
@@ -78,7 +78,7 @@ export function useEditorProjectSync(input: {
 }
 
 export function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
-  useEffect(
+  useLayoutEffect(
     () => () => {
       assetGeneration.current += 1;
     },
@@ -186,7 +186,6 @@ export function useEditorWriteVersion(
   savedForm: string,
   hasPendingFiles: boolean,
   busy: boolean,
-  acknowledgedRowVersion: number | null,
   setRowVersion: Dispatch<SetStateAction<number>>,
 ) {
   const rowVersionProjectId = useRef(entry.project.id);
@@ -200,9 +199,6 @@ export function useEditorWriteVersion(
       return;
     }
     if (busy) return;
-    if (acknowledgedRowVersion !== null) {
-      setRowVersion((current) => Math.max(current, acknowledgedRowVersion));
-    }
     if (
       entry.workingVersionId !== workingVersionId ||
       (!hasPendingFiles &&
@@ -212,6 +208,6 @@ export function useEditorWriteVersion(
     ) {
       setRowVersion((current) => Math.max(current, entry.rowVersion));
     }
-  }, [entry, workingVersionId, savedForm, hasPendingFiles, busy, acknowledgedRowVersion, setRowVersion]);
+  }, [entry, workingVersionId, savedForm, hasPendingFiles, busy, setRowVersion]);
   return { openedCoverUrl, openedTokenEstimate };
 }

@@ -1,6 +1,16 @@
 import { type Dispatch, type SetStateAction, useState } from "react";
-import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
+import {
+  type AuthorProject,
+  type AuthorSubmission,
+  api,
+  formatUserError,
+  getSessionGeneration,
+  type ReportRequiredError,
+  withErrorPrefix,
+} from "../../../api";
 import { useConfirm } from "../../../components/ui/confirm-dialog";
+import { projectState } from "../projectList";
+import { metadataPayload, projectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import {
   captureDraftFlushScope,
@@ -16,6 +26,13 @@ import type { EditableVersionTarget } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
 import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
 import type { MetadataFeedback } from "./useMetadataFeedback";
+
+export type WithdrawalAction = "history" | "only" | "reuse" | "create";
+export type RecordWithdrawal = (
+  entry: AuthorProject,
+  submission: AuthorSubmission,
+  receipt: Awaited<ReturnType<typeof api.withdrawSubmission>>,
+) => void;
 
 interface DraftSubmissionOptions extends DraftFlushOperation {
   metadataFeedback: MetadataFeedback;
@@ -33,8 +50,8 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: Dispatch<SetStateAction<boolean>>;
-  pendingWithdraw: AuthorSubmission | null;
-  setPendingWithdraw: Dispatch<SetStateAction<AuthorSubmission | null>>;
+  onWithdrawn: RecordWithdrawal;
+  onError: ReportRequiredError;
 }
 
 function runDraftWrite(
@@ -335,8 +352,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     checkPending,
     setHistoryNonce,
     setConfirm,
-    pendingWithdraw,
-    setPendingWithdraw,
+    onWithdrawn,
     onRefresh,
     onNotice,
     onError,
@@ -450,19 +466,90 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     }
   }
 
-  async function confirmWithdrawSubmission(): Promise<void> {
-    if (!pendingWithdraw || busy) return;
-    const submission = pendingWithdraw;
-    setBusy(true);
+  // The banner operates on saved data. Keep its controls disabled without
+  // reporting a clean draft as dirty while a successor version is opening.
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [pendingWithdraw, setPendingWithdraw] = useState<{
+    action: WithdrawalAction;
+    submission: AuthorSubmission;
+    rowVersion: number;
+    workingVersionId: string | null;
+    session: number;
+  } | null>(null);
+
+  function requestWithdrawal(intent: "edit" | "only" | "history", submission = entry.latestSubmission) {
+    if (busy || bannerBusy || !submission) return;
+    const action = intent === "edit" ? (projectState(entry).draft ? "reuse" : "create") : intent;
+    setPendingWithdraw({ action, submission, rowVersion, workingVersionId, session: getSessionGeneration() });
+  }
+
+  async function createAfterWithdrawal(before: number, isCurrent: () => boolean) {
+    const id = entry.project.id;
+    let version: Awaited<ReturnType<typeof api.createVersion>>;
     try {
-      const result = await api.withdrawSubmission(entry.project.id, submission.id, rowVersion);
+      version = await sendDraftWrite(id, before, isCurrent, async () => {
+        const created = await api.createVersion(id, before, metadataPayload(projectForm(entry.project, entry)));
+        if (!created.versionId || created.versionId === workingVersionId) throw new Error();
+        return created;
+      });
+    } catch (reason) {
+      if (!isCurrent()) return;
+      onError(
+        outcomeUnknown(reason)
+          ? "审核已撤回，新版本创建结果尚未确认。请先核对当前草稿，避免重复创建。"
+          : withErrorPrefix("审核已撤回，新版本未能创建。", reason),
+      );
+      return onRefresh();
+    }
+    if (!isCurrent()) return;
+    const written = "已撤回审核并创建新版本，可直接继续修改。";
+    onNotice(written);
+    await onRefresh({ written, id, versionId: version.versionId, rowVersion: version.rowVersion });
+  }
+
+  async function confirmWithdrawSubmission(): Promise<void> {
+    if (!pendingWithdraw || busy || bannerBusy) return;
+    const { action, submission } = pendingWithdraw;
+    const { session, isCurrent } = captureDraftFlushScope(assets);
+    const id = entry.project.id;
+    if (
+      pendingWithdraw.session !== session ||
+      pendingWithdraw.rowVersion !== rowVersion ||
+      pendingWithdraw.workingVersionId !== workingVersionId ||
+      (action !== "history" &&
+        (entry.rowVersion !== rowVersion ||
+          entry.workingVersionId !== workingVersionId ||
+          entry.latestSubmission?.id !== submission.id))
+    ) {
+      throw new Error("项目状态已变化，请取消后重新核对。");
+    }
+    const setWithdrawing = action === "history" ? setBusy : setBannerBusy;
+    setWithdrawing(true);
+    try {
+      const result = await sendDraftWrite(id, rowVersion, isCurrent, async () => {
+        const receipt = await api.withdrawSubmission(id, submission.id, rowVersion);
+        if (receipt.submissionId !== submission.id || receipt.status !== "superseded" || !receipt.withdrawnAt)
+          throw new Error();
+        return receipt;
+      });
+      if (!isCurrent()) return;
       setRowVersion(result.rowVersion);
       setPendingWithdraw(null);
-      setHistoryNonce((value) => value + 1);
+      onWithdrawn(entry, submission, result);
+      if (action === "history") {
+        setHistoryNonce((value) => value + 1);
+        await onRefresh();
+        if (isCurrent()) onNotice("提交已撤回，线上公开版本不受影响。");
+        return;
+      }
+      if (action === "create") {
+        await createAfterWithdrawal(result.rowVersion, isCurrent);
+        return;
+      }
+      onNotice(action === "reuse" ? "已撤回上次提交，可继续编辑现有草稿。" : "本次提交已撤回，线上公开版本不受影响。");
       await onRefresh();
-      onNotice("提交已撤回，线上公开版本不受影响。");
     } finally {
-      setBusy(false);
+      if (session === getSessionGeneration()) setWithdrawing(false);
     }
   }
 
@@ -472,5 +559,15 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     setConfirm(true);
   }
 
-  return { ...uploads, createVersion, sendSubmission, confirmWithdrawSubmission, submit };
+  return {
+    ...uploads,
+    createVersion,
+    sendSubmission,
+    submit,
+    requestWithdrawal,
+    bannerBusy,
+    pendingWithdraw,
+    cancelWithdrawal: () => setPendingWithdraw(null),
+    confirmWithdrawSubmission,
+  };
 }

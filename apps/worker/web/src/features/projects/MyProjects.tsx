@@ -1,7 +1,7 @@
 import { clsx } from "clsx";
 import { Bot, Plus, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type AuthorProject, api, type ProjectSummary, type ReportRequiredError, withErrorPrefix } from "../../api";
+import type { ProjectSummary, ReportRequiredError } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 import {
@@ -18,13 +18,10 @@ import {
 import { CollectionsManager } from "../collections/CollectionsManager";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import { noteWrite, outcomeUnknown } from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/editorState";
 import type { useCoverWrites } from "./authoring/useCoverWrites";
-import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectEditor } from "./ProjectEditor";
-import { countProjects, filterProjects, type Progress, projectState, type Visibility } from "./projectList";
-import { metadataPayload, projectForm } from "./projectMetadata";
+import { countProjects, filterProjects, type Progress, type Visibility } from "./projectList";
 import { useProjectList } from "./useProjectList";
 
 export function MyProjects({
@@ -83,7 +80,6 @@ export function MyProjects({
     removeDraft,
     heading,
     reloadedEditor,
-    reloadProject,
     reloadProjectCollections,
     updateCheckedDraft,
     visibilityRecovery,
@@ -103,20 +99,8 @@ export function MyProjects({
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [collectionDirty, setCollectionDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const privateCoverUrls = usePrivateCoverUrls(items);
-  const [withdrawPrompt, setWithdrawPrompt] = useState<{
-    entry: AuthorProject;
-    action: "only" | "reuse" | "create";
-  } | null>(null);
-  const [acknowledgedWrite, setAcknowledgedWrite] = useState<{
-    projectId: string;
-    versionId: string | null;
-    rowVersion: number;
-  } | null>(null);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     onDirtyChange?.(dirty || collectionDirty);
@@ -143,69 +127,16 @@ export function MyProjects({
   }
 
   async function confirmNewVersion(): Promise<boolean> {
-    if (busy) return false;
     if (dirty) {
-      const ok = await confirm({
+      return confirm({
         title: "放弃未保存的内容并新建版本？",
         description: "有尚未保存的资料或未上传的文件，新建版本后这些内容不会保留。",
         confirmLabel: "放弃并新建版本",
         tone: "danger",
         dedupeKey: "projects-create-version",
       });
-      return ok && !busyRef.current;
     }
     return true;
-  }
-
-  async function confirmBannerWithdraw(): Promise<void> {
-    if (!withdrawPrompt || busy) return;
-    const { entry, action } = withdrawPrompt;
-    const submission = entry.latestSubmission;
-    if (!submission) {
-      setWithdrawPrompt(null);
-      return;
-    }
-    if (
-      selected?.project.id !== entry.project.id ||
-      selected.rowVersion !== entry.rowVersion ||
-      selected.latestSubmission?.id !== submission.id ||
-      selected.workingVersionId !== entry.workingVersionId
-    ) {
-      throw new Error("项目状态已变化，请取消后重新核对。");
-    }
-    setBusy(true);
-    try {
-      const withdrawn = await api.withdrawSubmission(entry.project.id, submission.id, entry.rowVersion);
-      setWithdrawPrompt(null);
-      recordWithdrawal(entry, submission, withdrawn);
-      setAcknowledgedWrite({
-        projectId: entry.project.id,
-        versionId: entry.workingVersionId,
-        rowVersion: withdrawn.rowVersion,
-      });
-      if (action === "create") {
-        try {
-          await api.createVersion(
-            entry.project.id,
-            withdrawn.rowVersion,
-            metadataPayload(projectForm(entry.project, entry)),
-          );
-          onNotice("已撤回审核并创建新版本，可直接继续修改。");
-        } catch (versionError) {
-          if (outcomeUnknown(versionError)) {
-            noteWrite(entry.project.id, withdrawn.rowVersion);
-            onError("审核已撤回，新版本创建结果尚未确认。请先核对当前草稿，避免重复创建。");
-          } else onError(withErrorPrefix("审核已撤回，新版本未能创建。", versionError));
-        }
-      } else if (action === "reuse") {
-        onNotice("已撤回上次提交，可继续编辑现有草稿。");
-      } else {
-        onNotice("本次提交已撤回，线上公开版本不受影响。");
-      }
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
   }
 
   const statusCounts = useMemo(() => countProjects(items, visibilityFilter), [items, visibilityFilter]);
@@ -249,24 +180,8 @@ export function MyProjects({
             collectionsLoading={loading}
             onBack={() => void closeEditor()}
             onPreview={onPreview ? (opener) => onPreview(selected.project, opener) : undefined}
-            onWithdrawAndEdit={
-              canAuthor
-                ? () =>
-                    setWithdrawPrompt({
-                      entry: selected,
-                      action: projectState(selected).draft ? "reuse" : "create",
-                    })
-                : undefined
-            }
-            onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
+            onWithdrawn={recordWithdrawal}
             visibilityRecovery={visibilityRecovery}
-            versionBusy={busy}
-            acknowledgedRowVersion={
-              acknowledgedWrite?.projectId === selected.project.id &&
-              acknowledgedWrite.versionId === selected.workingVersionId
-                ? acknowledgedWrite.rowVersion
-                : null
-            }
             confirmNewVersion={confirmNewVersion}
             onRefresh={refresh}
             uploadCoverFile={coverWrites.upload}
@@ -421,29 +336,6 @@ export function MyProjects({
           />
         </>
       )}
-
-      <WithdrawalDialog
-        open={withdrawPrompt !== null}
-        title={
-          withdrawPrompt?.action === "reuse"
-            ? "撤回并继续编辑现有草稿"
-            : withdrawPrompt?.action === "create"
-              ? "撤回审核并继续修改"
-              : "撤回本次审核"
-        }
-        description={
-          withdrawPrompt?.action === "reuse"
-            ? "只撤回上次提交。当前草稿、未保存的修改和已选文件都会保留，线上公开版本不受影响。"
-            : withdrawPrompt?.action === "create"
-              ? "撤回后系统将立即为你创建可编辑的新草稿版本，线上公开版本不受影响。"
-              : "撤回后本次提交不再发布，线上公开版本不受影响。"
-        }
-        confirmLabel={withdrawPrompt?.action === "only" ? "确认撤回" : "确认撤回并修改"}
-        busy={busy}
-        onReload={reloadProject}
-        onConfirm={confirmBannerWithdraw}
-        onCancel={() => setWithdrawPrompt(null)}
-      />
     </div>
   );
 }

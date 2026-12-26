@@ -59,7 +59,6 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     setRowVersion,
     setGalleryPending,
     setMembershipDirty,
-    setPendingWithdraw,
   } = state;
   const [inlineWholeEstimate, setInlineWholeEstimate] = useState<HTMLDivElement | null>(null);
   const pendingWorldbook = Boolean(assets.worldbook && !assets.worldbookUploaded);
@@ -249,7 +248,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           onReloadMemberships={onReloadMemberships}
           onNotice={onNotice}
           onError={onError}
-          onWithdraw={(submission) => setPendingWithdraw(submission)}
+          onWithdraw={(submission) => actions.requestWithdrawal("history", submission)}
         />
       </div>
     </>
