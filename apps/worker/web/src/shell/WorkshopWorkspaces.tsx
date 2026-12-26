@@ -281,12 +281,7 @@ export function WorkshopWorkspaces({
   ) : view === "subs" && me ? (
     <DeferredView key="subs" title="我的订阅">
       <Subscriptions
-        items={subscriptions.items}
-        updatedIds={subscriptions.updatedSubscriptionIds}
-        loadSubscriptions={subscriptions.loadSubscriptions}
-        onMarkSeen={subscriptions.markSubscriptionSeen}
-        onMarkAllSeen={subscriptions.markAllSubscriptionsSeen}
-        subscriptionMutations={subscriptions}
+        subscriptions={subscriptions}
         installedAvailable={installedAvailable}
         installBlock={installBlock}
         worldbooks={context?.worldbooks ?? null}

@@ -10,7 +10,7 @@ import type { ToastInput } from "../../components/ui/toast";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
-import type { SubscriptionMutations } from "../subscriptions/subscriptionUpdates";
+import type { useSubscribedProjects } from "../subscriptions/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CollectionAuthorBanner, useCatalogueScope } from "./CatalogueScope";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
@@ -221,10 +221,7 @@ export function WorkshopCatalogue({
   onOpenMobileFilters,
   me,
   discoveryPoolById,
-  subscribedIds,
-  subscriptionRead,
-  reloadSubscriptions,
-  subscriptionMutations,
+  subscriptions,
   installationState,
   installing,
   onInstall,
@@ -243,10 +240,10 @@ export function WorkshopCatalogue({
   onOpenMobileFilters: () => void;
   me: MeResponse["user"] | null;
   discoveryPoolById: ReadonlyMap<string, DiscoveryPool | null>;
-  subscribedIds: ReadonlySet<string>;
-  subscriptionRead: "loading" | "ready" | "failed";
-  reloadSubscriptions: () => Promise<ProjectSummary[]>;
-  subscriptionMutations: SubscriptionMutations;
+  subscriptions: Pick<
+    ReturnType<typeof useSubscribedProjects>,
+    "subscribedIds" | "readStatus" | "loadSubscriptions" | "pendingWrites" | "writeSubscription"
+  >;
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
   onInstall: (project: ProjectSummary) => void;
@@ -260,6 +257,13 @@ export function WorkshopCatalogue({
   onOpenProject: (project: ProjectSummary, opener: HTMLElement) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
+  const {
+    subscribedIds,
+    readStatus: subscriptionRead,
+    loadSubscriptions,
+    writeSubscription,
+    pendingWrites,
+  } = subscriptions;
   const {
     hasFilters,
     total,
@@ -384,13 +388,11 @@ export function WorkshopCatalogue({
         return;
       }
       if (subscriptionRead !== "ready") {
-        if (subscriptionRead === "failed")
-          void reloadSubscriptions().catch((reason) => setError(formatUserErrorDetail(reason)));
+        if (subscriptionRead === "failed") void loadSubscriptions(setError);
         return;
       }
       const next = !subscribedIds.has(project.id);
-      void subscriptionMutations
-        .writeSubscription(project, next)
+      void writeSubscription(project, next)
         .then((applied) => {
           if (!applied) return;
           const label = next ? "已订阅" : "已取消订阅";
@@ -405,7 +407,7 @@ export function WorkshopCatalogue({
         })
         .catch((reason) => setError(formatUserErrorDetail(reason)));
     },
-    [me, onLogin, subscriptionRead, reloadSubscriptions, subscribedIds, subscriptionMutations, pushToast, setError],
+    [me, onLogin, subscriptionRead, loadSubscriptions, subscribedIds, writeSubscription, pushToast, setError],
   );
 
   return (
@@ -609,7 +611,7 @@ export function WorkshopCatalogue({
                 layout={layout}
                 compact={compact}
                 subscribed={me && subscriptionRead !== "ready" ? subscriptionRead : subscribedIds.has(project.id)}
-                subscribing={subscriptionMutations.pendingWrites.has(project.id)}
+                subscribing={pendingWrites.has(project.id)}
                 installState={installationState(project)}
                 installing={installing}
                 discoveryPool={discoveryPoolById.get(project.id)}

@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { Image as ImageIcon } from "lucide-react";
-import { type Dispatch, useEffect, useMemo, useReducer, useState } from "react";
+import { type Dispatch, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -48,7 +48,7 @@ import {
   sortSubscriptions,
   summarizeSubscriptionTypes,
 } from "./subscriptionList";
-import type { SubscriptionMutations } from "./subscriptionUpdates";
+import type { useSubscribedProjects } from "./subscriptionUpdates";
 
 function BatchInstallDialog({
   subscribedItems,
@@ -204,12 +204,7 @@ function BatchInstallDialog({
 export function Subscriptions({
   onOpen,
   onError,
-  items,
-  updatedIds,
-  loadSubscriptions,
-  onMarkSeen,
-  onMarkAllSeen,
-  subscriptionMutations,
+  subscriptions,
   installedAvailable = false,
   installBlock = null,
   worldbooks = null,
@@ -220,12 +215,7 @@ export function Subscriptions({
 }: {
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
-  items: readonly ProjectSummary[];
-  updatedIds?: ReadonlySet<string>;
-  loadSubscriptions: () => Promise<ProjectSummary[]>;
-  onMarkSeen?: (project: ProjectSummary) => void;
-  onMarkAllSeen?: () => void;
-  subscriptionMutations: SubscriptionMutations;
+  subscriptions: ReturnType<typeof useSubscribedProjects>;
   installedAvailable?: boolean;
   installBlock?: string | null;
   worldbooks?: HostWorldbooks | null;
@@ -244,31 +234,27 @@ export function Subscriptions({
   const [sort, setSort] = useState<SubscriptionSortKey>("updated");
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [onlyUpdated, setOnlyUpdated] = useState(false);
-  const [completedReload, setCompletedReload] = useState(-1);
-  const [error, setError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
-  const loading = completedReload !== reload;
-  const { pendingWrites, writeSubscription } = subscriptionMutations;
+  const {
+    pendingWrites,
+    writeSubscription,
+    loadSubscriptions,
+    items,
+    updatedSubscriptionIds: updatedIds,
+    readError,
+    readStatus,
+    markAllSubscriptionsSeen,
+    markSubscriptionSeen,
+  } = subscriptions;
+  const loading = readStatus === "loading";
+  const error = readError?.message;
 
   const batch = useBatchTask();
   const [form, dispatch] = useReducer(subscriptionBatch, emptyBatch);
   const [allowOverwriteAnomalies, setAllowOverwriteAnomalies] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setError(null);
-    loadSubscriptions()
-      .catch((reason) => {
-        if (active) {
-          setError(formatUserError(reason));
-        }
-      })
-      .finally(() => {
-        if (active) setCompletedReload(reload);
-      });
-    return () => {
-      active = false;
-    };
-  }, [reload, loadSubscriptions]);
+  // Request a fresh view before displaying a snapshot left by an earlier visit.
+  useLayoutEffect(() => {
+    void loadSubscriptions();
+  }, [loadSubscriptions]);
 
   const subscribedItems = useMemo(
     () => (loading || error ? [] : items.filter((project) => pendingWrites.get(project.id) !== "remove-row")),
@@ -324,7 +310,7 @@ export function Subscriptions({
   }
 
   const unreadCount = useMemo(
-    () => (updatedIds ? subscribedItems.filter((project) => updatedIds.has(project.id)).length : 0),
+    () => subscribedItems.filter((project) => updatedIds.has(project.id)).length,
     [subscribedItems, updatedIds],
   );
   const showTypeFilters = typeOptions.length > 1 || selectedType !== null;
@@ -332,7 +318,7 @@ export function Subscriptions({
   const showQuickFilters = showTypeFilters || showUpdatedFilter;
 
   function openProject(project: ProjectSummary, opener: HTMLElement): void {
-    onMarkSeen?.(project);
+    markSubscriptionSeen(project);
     onOpen(project, opener);
   }
 
@@ -348,11 +334,11 @@ export function Subscriptions({
         </div>
         {unreadCount > 0 || (installedAvailable && onBatchInstall && subscribedItems.length > 0) ? (
           <div className={WS_ACTIONS}>
-            {unreadCount > 0 && onMarkAllSeen ? (
+            {unreadCount > 0 ? (
               <button
                 type="button"
                 className="inline-flex items-center justify-center rounded-lg border border-border-strong bg-transparent px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-ink"
-                onClick={onMarkAllSeen}
+                onClick={markAllSubscriptionsSeen}
               >
                 全部标为已读（{unreadCount}）
               </button>
@@ -469,7 +455,7 @@ export function Subscriptions({
       {!loading && error ? (
         <div className={`${WS_STATE} space-y-2`} role="alert">
           <p className="m-0 text-danger">订阅加载失败：{error}</p>
-          <button type="button" className={WS_BTN} onClick={() => setReload((value) => value + 1)}>
+          <button type="button" className={WS_BTN} onClick={() => void loadSubscriptions()}>
             重试
           </button>
         </div>
@@ -488,7 +474,7 @@ export function Subscriptions({
       {!loading && !error && visibleItems.length > 0 ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-0 border-t border-border">
           {visibleItems.map((project) => {
-            const hasUpdate = Boolean(updatedIds?.has(project.id));
+            const hasUpdate = Boolean(updatedIds.has(project.id));
             return (
               <article
                 key={project.id}

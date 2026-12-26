@@ -1,6 +1,12 @@
 import { hasOwn } from "@workshop/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type ProjectSummary } from "../../api";
+import {
+  api,
+  formatUserErrorDetail,
+  type ProjectSummary,
+  type ReportRequiredError,
+  type UserFacingError,
+} from "../../api";
 import { getSessionGeneration } from "../../lib/session";
 
 type PendingWrite = "stay-visible" | "remove-row";
@@ -115,18 +121,19 @@ export function useSubscribedProjects(
       userId,
       session,
       writes: new Map<string, PendingWrite>(),
-      pending: null as null | { edits: Map<string, ProjectSummary | null>; result: Promise<ProjectSummary[]> },
+      pending: null as Map<string, ProjectSummary | null> | null,
     }),
     [userId, session],
   );
   const [snapshot, setSnapshot] = useState<{ scope: typeof scope; items: ProjectSummary[] } | null>(null);
   const items = snapshot?.scope === scope ? snapshot.items : EMPTY_ITEMS;
   const subscribedIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
-  const [read, setRead] = useState<{ scope: typeof scope; status: "ready" | "failed" } | null>(null);
+  const [read, setRead] = useState<{ scope: typeof scope; error: UserFacingError | null } | null>(null);
   const [writes, setWrites] = useState<{ scope: typeof scope; intents: ReadonlyMap<string, PendingWrite> } | null>(
     null,
   );
-  const readStatus = read?.scope === scope ? read.status : "loading";
+  const readError = read?.scope === scope ? read.error : null;
+  const readStatus = read?.scope !== scope ? "loading" : readError ? "failed" : "ready";
 
   const syncSubscriptionItems = useCallback(
     (items: ProjectSummary[]): void => {
@@ -144,38 +151,35 @@ export function useSubscribedProjects(
     [scope, userId],
   );
 
-  const loadSubscriptions = useCallback((): Promise<ProjectSummary[]> => {
-    if (scope.pending) return scope.pending.result;
-    setRead(null);
-    const edits = new Map<string, ProjectSummary | null>();
-    const result = api
-      .subscriptions()
-      .then(({ items }) => {
-        const current = mergeSubscriptions(items, edits);
-        if (scope.session === getSessionGeneration() && scope.pending?.edits === edits) {
-          syncSubscriptionItems(current);
-          setRead({ scope, status: "ready" });
-        }
-        return current;
-      })
-      .catch((error: unknown) => {
-        if (scope.session === getSessionGeneration() && scope.pending?.edits === edits) {
-          setRead({ scope, status: "failed" });
-        }
-        throw error;
-      })
-      .finally(() => {
-        if (scope.pending?.edits === edits) scope.pending = null;
-      });
-    scope.pending = { edits, result };
-    return result;
-  }, [scope, syncSubscriptionItems]);
+  const loadSubscriptions = useCallback(
+    async (reportError?: ReportRequiredError) => {
+      if (!scope.userId || scope.session !== getSessionGeneration() || scope.pending) return;
+      const edits = new Map<string, ProjectSummary | null>();
+      scope.pending = edits;
+      const current = () => scope.pending === edits && scope.session === getSessionGeneration();
+      setRead(null);
+      try {
+        const { items } = await api.subscriptions();
+        if (!current()) return;
+        syncSubscriptionItems(mergeSubscriptions(items, edits));
+        setRead({ scope, error: null });
+      } catch (reason) {
+        if (!current()) return;
+        const error = formatUserErrorDetail(reason);
+        setRead({ scope, error });
+        reportError?.(error);
+      } finally {
+        if (scope.pending === edits) scope.pending = null;
+      }
+    },
+    [scope, syncSubscriptionItems],
+  );
 
   useEffect(() => {
     seenRef.current = userId ? readSeenSubscriptionVersions(userId) : null;
     setSnapshot(null);
     setUpdatedSubscriptionIds(new Set());
-    if (userId) void loadSubscriptions().catch(() => {});
+    void loadSubscriptions();
     return () => {
       scope.pending = null;
     };
@@ -224,8 +228,8 @@ export function useSubscribedProjects(
       const projectId = project.id;
       const confirmed = subscribed ? project : null;
       // Re-subscribing during one read moves this project to the newest position.
-      scope.pending?.edits.delete(projectId);
-      scope.pending?.edits.set(projectId, confirmed);
+      scope.pending?.delete(projectId);
+      scope.pending?.set(projectId, confirmed);
       const edit = new Map([[projectId, confirmed]]);
       setSnapshot((previous) => ({
         scope,
@@ -284,8 +288,9 @@ export function useSubscribedProjects(
     subscribedIds,
     updatedSubscriptionIds,
     loadSubscriptions,
-    readStatus: readStatus as typeof readStatus,
+    readError,
+    readStatus,
     markSubscriptionSeen,
     markAllSubscriptionsSeen,
-  };
+  } as const;
 }

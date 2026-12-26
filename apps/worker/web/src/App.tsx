@@ -514,10 +514,7 @@ function WorkshopApp() {
                 onOpenMobileFilters={() => setSidebarOpen(true)}
                 me={me}
                 discoveryPoolById={discoveryPoolById}
-                subscribedIds={subscriptions.subscribedIds}
-                subscriptionRead={subscriptions.readStatus}
-                reloadSubscriptions={subscriptions.loadSubscriptions}
-                subscriptionMutations={subscriptions}
+                subscriptions={subscriptions}
                 installationState={host.installationState}
                 installing={host.installing || host.installTarget !== null}
                 onInstall={host.install}
