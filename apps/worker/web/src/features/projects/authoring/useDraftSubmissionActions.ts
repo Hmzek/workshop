@@ -10,7 +10,7 @@ import {
 } from "../../../api";
 import { projectState } from "../projectList";
 import { metadataPayload, projectForm } from "../projectMetadata";
-import { verifyProjectWrite } from "../projectRefresh";
+import { resolvedReview, verifyProjectWrite } from "../projectRefresh";
 import type { LocalCheck } from "./checker";
 import {
   captureDraftFlushScope,
@@ -52,6 +52,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   onEntryDeleted: (versionId: string, rowVersion: number) => void;
   check: LocalCheck | null;
   checkPending?: boolean;
+  submissions: readonly AuthorSubmission[];
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: (open: boolean) => void;
@@ -506,8 +507,16 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     session: number;
   } | null>(null);
 
+  function alreadyResolved(submission: AuthorSubmission) {
+    const history = options.submissions.find((item) => item.id === submission.id);
+    if (!resolvedReview(submission, entry.latestSubmission) && !resolvedReview(submission, history)) return false;
+    setPendingWithdraw(null);
+    onNotice("这次提交已处理，无需撤回。");
+    return true;
+  }
+
   function requestWithdrawal(intent: "edit" | "only" | "history", submission = entry.latestSubmission) {
-    if (busy || bannerBusy || !submission) return;
+    if (busy || bannerBusy || !submission || alreadyResolved(submission)) return;
     const action = intent === "edit" ? (projectState(entry).draft ? "reuse" : "create") : intent;
     setPendingWithdraw({ action, submission, rowVersion, workingVersionId, session: getSessionGeneration() });
   }
@@ -550,6 +559,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   async function confirmWithdrawSubmission(): Promise<void> {
     if (!pendingWithdraw || busy || bannerBusy) return;
     const { action, submission } = pendingWithdraw;
+    if (alreadyResolved(submission)) return;
     const scope = captureDraftFlushScope(assets);
     const { session, isCurrent } = scope;
     const id = entry.project.id;

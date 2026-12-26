@@ -3,25 +3,25 @@ import type { AuthorProject, api } from "../../api";
 type ProjectVersion = { project: { id: string }; workingVersionId: string | null; rowVersion: number };
 type Receipt = { id: string; versionId: string; rowVersion: number };
 
-type ProjectRead = {
-  rowVersion: number;
-  latestSubmission: Pick<NonNullable<AuthorProject["latestSubmission"]>, "id" | "status"> | null;
-};
+type Review = Pick<NonNullable<AuthorProject["latestSubmission"]>, "id" | "status">;
+type ProjectRead = { rowVersion: number; latestSubmission: Review | null };
+
+// Project rows, the submission history and an open withdrawal can be read at different times.
+export function resolvedReview<T extends Review>(pending: Review | null, known: T | null | undefined) {
+  if (!pending || (pending.status !== "checking" && pending.status !== "pending")) return;
+  if (
+    known?.id === pending.id &&
+    (known.status === "rejected" || known.status === "approved" || known.status === "superseded")
+  )
+    return known;
+}
 
 // A rejection resolves the submission without incrementing the project row.
 // Choose the complete project by version, then retain a decision only for that same submission.
 export function reconcileProjectRead<T extends ProjectRead>(current: T, incoming: T): T {
   const [project, other] = current.rowVersion > incoming.rowVersion ? [current, incoming] : [incoming, current];
-  const review = project.latestSubmission;
-  const known = other.latestSubmission;
-  if (
-    review &&
-    (review.status === "checking" || review.status === "pending") &&
-    known?.id === review.id &&
-    (known.status === "rejected" || known.status === "approved" || known.status === "superseded")
-  )
-    return { ...project, latestSubmission: known };
-  return project;
+  const resolved = resolvedReview(project.latestSubmission, other.latestSubmission);
+  return resolved ? { ...project, latestSubmission: resolved } : project;
 }
 
 // A successful write can be followed by a lagging read or another editor's newer version.

@@ -265,8 +265,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
-    useDraftCoverAndHistory(entry.project.id, coverSource);
-  const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
+    useDraftCoverAndHistory(entry, coverSource, onRefresh);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     assets.pending.worldbook?.raw,
@@ -381,6 +380,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onEntryDeleted: access.acceptVersion,
     check,
     checkPending,
+    submissions,
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm: interactions.setConfirm,
@@ -466,7 +466,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     parsingAssets,
     rowVersion,
     setRowVersion,
-    submissions: withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions,
+    submissions,
     submissionsLoading,
     submissionError,
     retrySubmissions,

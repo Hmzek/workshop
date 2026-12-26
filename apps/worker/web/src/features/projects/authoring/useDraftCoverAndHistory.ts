@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type AuthorSubmission, api, formatUserErrorDetail, type UserFacingError } from "../../../api";
+import {
+  type AuthorProject,
+  type AuthorSubmission,
+  api,
+  formatUserErrorDetail,
+  type UserFacingError,
+} from "../../../api";
 
-export function useDraftCoverAndHistory(projectId: string, source: { url: string | null; file?: File }) {
+import { resolvedReview } from "../projectRefresh";
+
+export function useDraftCoverAndHistory(
+  entry: AuthorProject,
+  source: { url: string | null; file?: File },
+  onRefresh: () => Promise<void>,
+) {
+  const projectId = entry.project.id;
   const [loadedCover, setLoadedCover] = useState<{ source: typeof source; url: string } | null>(null);
   const [submissions, setSubmissions] = useState<AuthorSubmission[]>([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
@@ -60,13 +73,23 @@ export function useDraftCoverAndHistory(projectId: string, source: { url: string
     };
   }, [projectId, historyNonce]);
 
+  // History has no project lock or publication data. Re-read the project before unlocking it.
+  const latest = entry.latestSubmission;
+  const newerReview = resolvedReview(
+    latest,
+    submissions.find((item) => item.id === latest?.id),
+  );
+  useEffect(() => {
+    if (newerReview) void onRefresh();
+  }, [newerReview, onRefresh]);
+
   const retrySubmissions = useCallback(() => {
     setHistoryNonce((n) => n + 1);
   }, []);
 
   return {
     coverUrl: loadedCover?.source === source ? loadedCover.url : null,
-    submissions,
+    submissions: submissions.map((item) => resolvedReview(item, latest) ?? item),
     submissionsLoading,
     submissionError,
     setHistoryNonce,
