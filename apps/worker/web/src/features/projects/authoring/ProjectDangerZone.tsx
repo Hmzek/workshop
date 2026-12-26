@@ -4,6 +4,7 @@ import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { Input } from "../../../components/ui/input";
 import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
 
 import { useActionConflict } from "./useActionConflict";
 
@@ -82,7 +83,7 @@ export function ProjectDangerZone({
   setVisibilityOpen,
   open,
   onOpenChange,
-  busy,
+  writeState: { disabled, inFlight },
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -97,7 +98,7 @@ export function ProjectDangerZone({
   setVisibilityOpen: (open: boolean) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  busy: boolean;
+  writeState: EditorWriteState;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
@@ -140,7 +141,7 @@ export function ProjectDangerZone({
   );
 
   async function toggleArchive(): Promise<void> {
-    if (busy) return;
+    if (disabled) return;
     if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
@@ -168,7 +169,7 @@ export function ProjectDangerZone({
   }
 
   async function toggleVisibility(): Promise<void> {
-    if (busy || !canAuthor || !hasPublished || blocked) return;
+    if (disabled || !canAuthor || !hasPublished || blocked) return;
     setBusy(true);
     setVisibilityError(null);
     try {
@@ -203,7 +204,7 @@ export function ProjectDangerZone({
   }
 
   async function confirmDeleteProject(): Promise<void> {
-    if (busy || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
+    if (disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
     const session = getSessionGeneration();
     setBusy(true);
     try {
@@ -273,7 +274,7 @@ export function ProjectDangerZone({
             </p>
           </div>
           {hasPublished && canAuthor ? (
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => setVisibilityOpen(true)}>
+            <Button type="button" variant="secondary" disabled={disabled} onClick={() => setVisibilityOpen(true)}>
               {stale ? "刷新项目" : isPublic ? "设为仅自己可见" : "公开展示"}
             </Button>
           ) : null}
@@ -300,7 +301,7 @@ export function ProjectDangerZone({
             <Button
               type="button"
               variant="secondary"
-              disabled={busy || (!isArchived && hasPendingSubmission)}
+              disabled={disabled || (!isArchived && hasPendingSubmission)}
               onClick={() => setArchiveOpen(true)}
             >
               {archiveLabel}
@@ -318,7 +319,7 @@ export function ProjectDangerZone({
           <Button
             type="button"
             variant="destructive"
-            disabled={busy}
+            disabled={disabled}
             onClick={() => {
               setConfirmTitle("");
               setDeleteOpen(true);
@@ -342,8 +343,8 @@ export function ProjectDangerZone({
         confirmLabel={
           stale ? "刷新项目" : `${visibilityError?.retryable ? "重试" : "确认"}${isPublic ? "隐藏" : "公开"}`
         }
-        confirmDisabled={blocked}
-        busy={busy}
+        confirmDisabled={disabled || blocked}
+        busy={inFlight}
         onConfirm={() => void toggleVisibility()}
         onCancel={closeVisibility}
       >
@@ -357,7 +358,8 @@ export function ProjectDangerZone({
       <ConfirmDialog
         open={archiveOpen}
         {...archiveDialog}
-        busy={busy || archiveConflict.loading}
+        busy={inFlight || archiveConflict.loading}
+        confirmDisabled={disabled}
         onConfirm={() => void toggleArchive()}
         // Closing the modal keeps the known conflict. Reopening is still read-only.
         onCancel={() => setArchiveOpen(false)}
@@ -379,8 +381,8 @@ export function ProjectDangerZone({
         open={deleteOpen}
         {...deletePrompt(!!deleteIssue, hasPublished, canAuthor && isPublic, deleteScope)}
         danger={!deleteIssue}
-        busy={busy}
-        confirmDisabled={!deleteIssue && confirmTitle.trim() !== entry.project.title}
+        busy={inFlight}
+        confirmDisabled={disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)}
         onConfirm={() => void confirmDeleteProject()}
         onCancel={() => {
           setDeleteOpen(false);
@@ -401,7 +403,7 @@ export function ProjectDangerZone({
               type="text"
               value={confirmTitle}
               placeholder={entry.project.title}
-              disabled={busy}
+              disabled={disabled}
               onChange={(event) => setConfirmTitle(event.target.value)}
             />
           </label>

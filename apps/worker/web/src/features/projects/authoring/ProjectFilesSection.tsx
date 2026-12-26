@@ -5,6 +5,7 @@ import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import type { EditorWriteState } from "./editorState";
 import type { SavedEntries } from "./useSavedEntries";
 
 export function ProjectFilesSection({
@@ -12,7 +13,7 @@ export function ProjectFilesSection({
   projectTitle,
   projectType,
   metadataUnsaved,
-  busy,
+  writeState,
   frozen,
   readOnlyReason,
   dirty,
@@ -30,7 +31,7 @@ export function ProjectFilesSection({
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
-  busy: boolean;
+  writeState: EditorWriteState;
   frozen: boolean;
   readOnlyReason?: string | null;
   dirty: boolean;
@@ -59,7 +60,7 @@ export function ProjectFilesSection({
             projectType={projectType}
             metadataUnsaved={metadataUnsaved}
             savedRegexCount={inventory.entries.filter((entry) => entry.kind === "regex").length}
-            busy={busy || frozen}
+            busy={writeState.disabled || frozen}
           />
           {tokenPreview}
         </section>
@@ -85,7 +86,7 @@ export function ProjectFilesSection({
         <CurrentVersionEntries
           inventory={inventory}
           metadataUnsaved={metadataUnsaved}
-          busy={busy}
+          writeState={writeState}
           checkPending={checkPending}
           frozen={frozen}
           dirty={dirty}

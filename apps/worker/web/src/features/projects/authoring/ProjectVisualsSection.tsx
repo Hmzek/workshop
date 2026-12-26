@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
+import type { EditorWriteState } from "./editorState";
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
 import { IMAGE_HINT } from "./imageCompression";
@@ -9,7 +10,7 @@ export function ProjectVisualsSection({
   canAuthor = true,
   projectId,
   rowVersion,
-  busy,
+  writeState,
   frozen,
   archived = false,
   readOnlyReason,
@@ -32,7 +33,7 @@ export function ProjectVisualsSection({
   canAuthor?: boolean;
   projectId: string;
   rowVersion: number;
-  busy: boolean;
+  writeState: EditorWriteState;
   frozen: boolean;
   archived?: boolean;
   readOnlyReason?: string | null;
@@ -90,7 +91,7 @@ export function ProjectVisualsSection({
                   ? "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
                   : "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
             }
-            disabled={busy || frozen}
+            disabled={writeState.disabled || frozen}
             uploadDisabled={cover.requiresRead}
             currentUrl={coverUrl}
             currentAlt="当前封面"
@@ -114,7 +115,7 @@ export function ProjectVisualsSection({
               <div>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={writeState.disabled}
                   onClick={() => void onReadSavedCover()}
                   className="inline-flex h-8 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink"
                 >
@@ -138,7 +139,7 @@ export function ProjectVisualsSection({
               disabledReason={galleryDisabledReason}
               projectId={projectId}
               rowVersion={rowVersion}
-              busy={busy}
+              writeState={writeState}
               setBusy={setBusy}
               onRowVersionChange={onRowVersionChange}
               onRefresh={onRefresh}

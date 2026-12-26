@@ -73,6 +73,9 @@ function collectDirtyTabs(input: {
   return { all, draft, livePending: input.galleryPending || input.membershipDirty };
 }
 
+// A newer draft or a pending recovery blocks writes but must not trap an open confirmation.
+export type EditorWriteState = { inFlight: boolean; disabled: boolean };
+
 export type EditorActions =
   | { kind: "none" }
   | { kind: "new"; disabled: boolean }

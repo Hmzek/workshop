@@ -10,13 +10,56 @@ import {
   useState,
 } from "react";
 import type { AuthorProject } from "../../../api";
+import { useConfirm } from "../../../components/ui/confirm-dialog";
+import type { ConfirmOptions } from "../../../components/ui/confirm-queue";
 import {
   authorTokenEstimateToForm,
   type ProjectForm,
   parseAuthorTokenEstimateForm,
   projectForm,
 } from "../projectMetadata";
+import { captureDraftFlushScope, type DraftFlushContext } from "./draftFlush";
+import { confirmedDraftVersion } from "./draftWrite";
 import { coverAssetUrl } from "./useCoverWrites";
+
+export type ConfirmDraftAction = (prompt: ConfirmOptions | (() => Promise<boolean>)) => Promise<boolean>;
+
+// A queued prompt can outlive its editor or the draft it described. Check
+// consent before starting a write, never invalidate a write already in flight.
+export function useDraftConfirmation({
+  busy,
+  rowVersion,
+  entry,
+  assets,
+  cover,
+  form,
+  readOnly,
+}: Pick<DraftFlushContext, "entry" | "assets" | "cover" | "form"> & {
+  busy: boolean;
+  rowVersion: number;
+  readOnly: boolean;
+}): ConfirmDraftAction {
+  const confirm = useConfirm();
+  const current = useRef({ busy, rowVersion, form, readOnly, image: cover.pending });
+  useLayoutEffect(() => {
+    current.current = { busy, rowVersion, form, readOnly, image: cover.pending };
+  }, [busy, rowVersion, form, readOnly, cover.pending]);
+
+  return async (prompt) => {
+    const draft = current.current;
+    if (draft.busy) return false;
+    const scope = captureDraftFlushScope(assets);
+    const ok = await (typeof prompt === "function" ? prompt() : confirm(prompt));
+    return (
+      ok &&
+      draft === current.current &&
+      scope.isCurrent() &&
+      scope.selectionVer === assets.selectionVersion.current &&
+      (!cover.pending || cover.isCurrent()) &&
+      confirmedDraftVersion(entry.project.id) <= Math.max(rowVersion, entry.rowVersion)
+    );
+  };
+}
 
 // Project identity and an explicit full reload remount the editor in MyProjects.
 // A list refresh alone must not replace local input or advance its write lock.

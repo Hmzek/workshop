@@ -56,7 +56,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
         dirtyTabs={state.dirtyTabs.all}
         tabBadge={state.tabBadge}
         readOnly={state.readOnly}
-        anyBusy={state.anyBusy}
+        anyBusy={state.writeState.disabled}
         actions={state.topActions}
         hasUnsavedDraftChanges={state.hasUnsavedDraftChanges}
         showPreview={Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)}
@@ -83,7 +83,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}
-            busy={state.anyBusy}
+            busy={state.writeState.disabled}
             canAuthor={canAuthor}
             visibilityStale={visibilityRecovery.stale}
             onPublish={() => {
@@ -146,7 +146,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             <SubmissionReadinessDialog
               open={state.readinessOpen}
               readiness={state.readiness}
-              busy={state.anyBusy}
+              busy={state.writeState.disabled}
               onAction={handleReadinessAction}
               onRefreshCheck={() => state.refreshCheck()}
               onOpenSubmit={actions.submit}
@@ -157,7 +157,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             isFirstPublication={!entry.project.publishedVersionId}
             check={state.check}
             readiness={state.readiness}
-            busy={state.anyBusy}
+            writeState={state.writeState}
             metadataDirty={state.metadataDirty}
             metadataInvalid={state.metadataInvalid}
             metadataIssue={state.metadataIssue}
@@ -189,7 +189,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
 
       <WithdrawalDialog
         action={actions.pendingWithdraw?.action}
-        busy={state.anyBusy}
+        writeState={state.writeState}
         onReload={visibilityRecovery.reload}
         onConfirm={actions.confirmWithdrawSubmission}
         onCancel={actions.cancelWithdrawal}

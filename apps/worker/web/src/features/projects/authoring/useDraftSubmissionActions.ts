@@ -8,7 +8,6 @@ import {
   type ReportRequiredError,
   withErrorPrefix,
 } from "../../../api";
-import { useConfirm } from "../../../components/ui/confirm-dialog";
 import { projectState } from "../projectList";
 import { metadataPayload, projectForm } from "../projectMetadata";
 import { verifyProjectWrite } from "../projectRefresh";
@@ -33,12 +32,14 @@ import {
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
 import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
+import type { ConfirmDraftAction } from "./useEditorSync";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 
 export type WithdrawalAction = "history" | "only" | "reuse" | "create";
 export type RecordWithdrawal = (projectId: string, receipt: Awaited<ReturnType<typeof api.withdrawSubmission>>) => void;
 
 interface DraftSubmissionOptions extends DraftFlushOperation {
+  confirmDraft: ConfirmDraftAction;
   metadataFeedback: MetadataFeedback;
   previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
@@ -157,7 +158,6 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     options;
   const { assets, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
   const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
-  const confirm = useConfirm();
   const [savingAsset, setSavingAsset] = useState<"worldbook" | "regex" | "start" | null>(null);
 
   async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
@@ -222,17 +222,15 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function uploadWorldbook(): Promise<void> {
     if (!assets.worldbook || !workingVersionId || busy || readOnly) return;
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
     if (worldbookEstimateDirty) {
-      const ok = await confirm({
+      const ok = await options.confirmDraft({
         title: "放弃未保存的估算并上传世界书？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",
         confirmLabel: "继续上传",
         tone: "danger",
         dedupeKey: "draft-upload-worldbook-estimate",
       });
-      if (!ok || session !== getSessionGeneration() || generation !== assets.assetGeneration.current) return;
+      if (!ok) return;
     }
     await runAssetUpload({ kind: "worldbook", file: assets.worldbook.file }, "世界书已保存到当前草稿版本。");
   }
@@ -327,7 +325,6 @@ async function flushAndSubmit(
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
-  const confirm = useConfirm();
   const uploads = useDraftUploadActions(options);
   const {
     entry,
@@ -392,7 +389,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     if (busy) return;
     const { session, isCurrent } = captureDraftFlushScope(assets);
     if (workingVersionId) {
-      if (!confirmNewVersion || !readOnly || !(await confirmNewVersion()) || !isCurrent()) return;
+      if (!confirmNewVersion || !readOnly || !(await options.confirmDraft(confirmNewVersion)) || !isCurrent()) return;
     } else {
       if (readOnly || !form.projectType) return;
       if (options.metadataFeedback.first) return options.metadataFeedback.locate();
@@ -450,7 +447,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     const generation = assets.assetGeneration.current;
     const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
     if (assets.pending.worldbook && worldbookEstimateDirty) {
-      const ok = await confirm({
+      const ok = await options.confirmDraft({
         title: "继续提交审核？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",
         confirmLabel: "继续并提交",

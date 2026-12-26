@@ -2,8 +2,8 @@ import { useState } from "react";
 import { formatUserError } from "../../../api";
 import { Alert } from "../../../components/ui/alert";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
-
 import { outcomeUnknown } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
 import { useActionConflict } from "./useActionConflict";
 import type { WithdrawalAction } from "./useDraftSubmissionActions";
 
@@ -41,10 +41,10 @@ export function WithdrawalDialog({
   onCancel,
   onReload,
   action,
-  busy,
+  writeState: { disabled, inFlight },
 }: {
   action: WithdrawalAction | undefined;
-  busy: boolean;
+  writeState: EditorWriteState;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
   onReload: () => Promise<boolean>;
@@ -68,7 +68,8 @@ export function WithdrawalDialog({
   return (
     <ConfirmDialog
       open={action !== undefined}
-      busy={busy || conflict.loading}
+      busy={inFlight || conflict.loading}
+      confirmDisabled={disabled}
       title={conflict.message ? "请先核对审核状态" : prompt.title}
       description={conflict.message ? "刷新只会读取最新状态，不会再次撤回。" : prompt.description}
       confirmLabel={conflict.message ? "刷新项目" : prompt.confirmLabel}

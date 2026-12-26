@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
-import { useConfirm } from "../../../components/ui/confirm-dialog";
 import { type ProjectForm, projectForm } from "../projectMetadata";
+import type { ConfirmDraftAction } from "./useEditorSync";
 
 function coverAndRest(form: ProjectForm) {
   const { coverPositionX, coverPositionY, coverZoom, ...rest } = form;
@@ -9,6 +9,7 @@ function coverAndRest(form: ProjectForm) {
 }
 
 export function useDraftCoverRecovery({
+  confirmDraft,
   projectId,
   workingVersionId,
   rowVersion,
@@ -25,6 +26,7 @@ export function useDraftCoverRecovery({
   onNotice,
   onError,
 }: {
+  confirmDraft: ConfirmDraftAction;
   projectId: string;
   workingVersionId: string | null;
   rowVersion: number;
@@ -41,7 +43,6 @@ export function useDraftCoverRecovery({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  const confirm = useConfirm();
   return async function readSavedCover() {
     if (busy || !workingVersionId) return;
     const previous = coverAndRest(JSON.parse(savedForm) as ProjectForm);
@@ -51,7 +52,7 @@ export function useDraftCoverRecovery({
     const generation = currentGeneration();
     const active = () => session === getSessionGeneration() && generation === currentGeneration();
     if (pending || hasUnsavedFraming) {
-      const ok = await confirm({
+      const ok = await confirmDraft({
         title: "读取已保存的封面？",
         description: "读取已保存的封面将放弃此处未保存的选图或构图，其他资料会保留。",
         confirmLabel: "继续读取",

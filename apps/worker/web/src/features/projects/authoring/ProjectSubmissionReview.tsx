@@ -5,6 +5,7 @@ import { FieldError } from "../../../components/ui/field";
 import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
+import type { EditorWriteState } from "./editorState";
 import { describeLocalCheck, type SubmissionReadiness } from "./submissionReadiness";
 import type { SavedEntries } from "./useSavedEntries";
 
@@ -126,7 +127,7 @@ export function ProjectSubmissionReview({
   isFirstPublication,
   check,
   readiness = null,
-  busy,
+  writeState: { disabled, inFlight },
   metadataDirty,
   metadataInvalid = false,
   metadataIssue = null,
@@ -156,7 +157,7 @@ export function ProjectSubmissionReview({
   isFirstPublication: boolean;
   check: LocalCheck | null;
   readiness?: SubmissionReadiness | null;
-  busy: boolean;
+  writeState: EditorWriteState;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
   metadataIssue?: MetadataIssue | null;
@@ -192,7 +193,6 @@ export function ProjectSubmissionReview({
     inventory.loading || inventory.provenance === "changed" || Boolean(inventory.error) || !hasAnyContent;
   const needsAutoSave = metadataDirty || pendingCover || pendingFileLabels.length > 0;
   const canConfirm =
-    !busy &&
     !frozen &&
     hasWorkingVersion &&
     !checking &&
@@ -261,8 +261,8 @@ export function ProjectSubmissionReview({
       }
       confirmLabel={confirmLabel}
       danger={confirmBlockers}
-      confirmDisabled={!canConfirm}
-      busy={busy}
+      confirmDisabled={disabled || !canConfirm}
+      busy={inFlight}
       onConfirm={onConfirm}
       onCancel={onCancel}
       onCloseAutoFocus={(event) => {

@@ -6,7 +6,7 @@ import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
 import { hasPendingDraftFiles } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
-import type { EditorTabId } from "./editorState";
+import type { EditorTabId, EditorWriteState } from "./editorState";
 import {
   editorActions,
   formatVersionBadge,
@@ -34,6 +34,7 @@ import {
   applyUploadedCover,
   applyWorldbookEstimate,
   readSavedMetadata,
+  useDraftConfirmation,
   useEditorProjectSync,
   useInvalidateAssetsOnClose,
   useWorldbookTokenPreview,
@@ -98,7 +99,7 @@ function buildEditorPresentation(input: {
   allowNewVersion: boolean;
   workingVersionId: string | null;
   form: ProjectForm;
-  anyBusy: boolean;
+  writeState: EditorWriteState;
   checkingFiles: boolean;
   recovering: boolean;
   outdated: boolean;
@@ -154,13 +155,13 @@ function buildEditorPresentation(input: {
       allowNewVersion: input.allowNewVersion,
       workingVersionId: input.workingVersionId,
       hasProjectType: Boolean(input.form.projectType),
-      busy: input.anyBusy,
+      busy: input.writeState.disabled,
       checkingFiles: input.checkingFiles,
       checkPending: input.checkPending,
       metadataInvalid: input.metadataInvalid,
     }),
     status: resolveEditorStatus({
-      anyBusy: input.anyBusy,
+      anyBusy: input.writeState.inFlight,
       recovering: input.recovering,
       outdated: input.outdated,
       readOnly: input.readOnly,
@@ -318,7 +319,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setWorkingVersionId,
   });
   const outdated = staleWrite || conflict;
-  const busy = pending || outdated;
+  const writeDisabled = pending || outdated;
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
@@ -339,7 +340,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
       applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm),
     workingVersionId,
-    busy,
+    busy: writeDisabled,
     readOnly,
     setBusy,
     rowVersion,
@@ -359,8 +360,10 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   };
+  const confirmDraft = useDraftConfirmation(draftWrite);
   const sharedDraftWrite = {
     ...draftWrite,
+    confirmDraft,
     ensureEditableVersion: (manual = false) => ensureEditableVersion(draftWrite, manual),
   };
   const { save, feedback } = useDraftMetadataActions({
@@ -382,12 +385,13 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onWithdrawn: props.onWithdrawn,
   });
   const readSavedCover = useDraftCoverRecovery({
+    confirmDraft,
     projectId: entry.project.id,
     workingVersionId,
     rowVersion,
     form,
     savedForm,
-    busy,
+    busy: writeDisabled,
     setBusy,
     pending: Boolean(cover.pending),
     openedCoverUrl: openedCoverUrl.current,
@@ -406,7 +410,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   });
-  const anyBusy = busy || actions.bannerBusy;
+  const writeState = { inFlight: writing || actions.bannerBusy, disabled: writeDisabled || actions.bannerBusy };
   const checkingFiles = parsingAssets > 0 || cover.checking;
   const metadataInvalid = Boolean(feedback.first);
   const presentation = buildEditorPresentation({
@@ -416,10 +420,10 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     allowNewVersion: Boolean(props.confirmNewVersion),
     workingVersionId,
     form,
-    anyBusy,
+    writeState,
     checkingFiles,
     recovering: Boolean(recovery),
-    outdated: outdated && !pending && !actions.bannerBusy,
+    outdated: outdated && !writeState.inFlight,
     metadataDirty,
     metadataInvalid,
     metadataError: feedback.first,
@@ -441,7 +445,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setForm,
     workingVersionId,
     writing,
-    anyBusy,
+    writeState,
     setBusy,
     recovery,
     ...interactions,

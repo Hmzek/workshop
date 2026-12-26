@@ -3,6 +3,7 @@ import { ApiError, api, formatUserError, getSessionGeneration } from "../../../a
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { noteWrite, outcomeUnknown } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
 import { ImagePicker } from "./ImagePicker";
 import { usePendingImage } from "./usePendingImage";
 
@@ -132,7 +133,7 @@ export function GallerySection({
   disabledReason,
   projectId,
   rowVersion,
-  busy,
+  writeState: { disabled, inFlight },
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -144,7 +145,7 @@ export function GallerySection({
   disabledReason?: string | null;
   projectId: string;
   rowVersion: number;
-  busy: boolean;
+  writeState: EditorWriteState;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: () => Promise<void>;
@@ -179,7 +180,7 @@ export function GallerySection({
 
   async function write(slot: 0 | 1, change: File | "delete") {
     const picker = slot === 0 ? slot0 : slot1;
-    if (!canAuthor || busy || !slots || picker.changed || (change === "delete" && slot !== deleteSlot)) return;
+    if (!canAuthor || disabled || !slots || picker.changed || (change === "delete" && slot !== deleteSlot)) return;
     const session = getSessionGeneration();
     const settle = noteWrite(projectId, rowVersion);
     setBusy(true);
@@ -222,7 +223,7 @@ export function GallerySection({
   }
 
   async function verify() {
-    if (busy) return;
+    if (disabled) return;
     if (!conflict) {
       reload(unconfirmed ?? undefined);
       setUnconfirmed(null);
@@ -257,7 +258,7 @@ export function GallerySection({
             : conflict
               ? "项目已更新，请重新加载展示图。如仍不一致，请保留未保存的内容后重新打开项目。"
               : "展示图列表加载失败，暂时无法确认当前图片。"}
-          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void verify()}>
+          <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => void verify()}>
             重新加载展示图
           </Button>
         </div>
@@ -283,7 +284,7 @@ export function GallerySection({
                   <button
                     type="button"
                     className="inline-flex h-7 items-center rounded border border-danger-border bg-danger-soft px-2 text-xs text-danger transition-colors hover:bg-danger-soft-hover disabled:opacity-45"
-                    disabled={busy}
+                    disabled={disabled}
                     onClick={() => setDeletion({ slot, version: rowVersion })}
                   >
                     移除当前图片
@@ -295,8 +296,8 @@ export function GallerySection({
                 label={`选择展示图 ${slot + 1}`}
                 uploadLabel={hasRemote ? `替换展示图 ${slot + 1}` : `上传展示图 ${slot + 1}`}
                 hint="选择后可先预览尺寸，点击上传后立即保存。"
-                disabled={busy || !canAuthor || !slots || picker.changed}
-                clearDisabled={busy || !canAuthor}
+                disabled={disabled || !canAuthor || !slots || picker.changed}
+                clearDisabled={disabled || !canAuthor}
                 emptyLabel={!slots ? "展示图状态未知" : hasRemote ? "已上传，暂无预览" : undefined}
                 currentUrl={currentUrl}
                 currentAlt={`当前展示图 ${slot + 1}`}
@@ -321,7 +322,8 @@ export function GallerySection({
         description={deleteSlot !== null ? `确定移除展示图 ${deleteSlot + 1} 吗？` : undefined}
         confirmLabel="确认移除"
         danger
-        busy={busy}
+        busy={inFlight}
+        confirmDisabled={disabled}
         onConfirm={() => deleteSlot !== null && void write(deleteSlot, "delete")}
         onCancel={() => setDeletion(null)}
       />

@@ -1,6 +1,5 @@
 import type { AuthorProject } from "../../../api";
 import { formatUserError, getSessionGeneration } from "../../../api";
-import { useConfirm } from "../../../components/ui/confirm-dialog";
 import {
   captureDraftFlushScope,
   type DraftFlushOperation,
@@ -10,6 +9,7 @@ import {
 } from "./draftFlush";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { regexUploadBlockReason } from "./regexSelection";
+import type { ConfirmDraftAction } from "./useEditorSync";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
 
 function saveSuccessNotice(result: DraftFlushResult): string {
@@ -28,6 +28,7 @@ function saveSuccessNotice(result: DraftFlushResult): string {
 
 export function useDraftMetadataActions(
   options: DraftFlushOperation & {
+    confirmDraft: ConfirmDraftAction;
     previousEstimate: AuthorProject["authorTokenEstimate"];
     workingVersionId: string | null;
     busy: boolean;
@@ -54,7 +55,6 @@ export function useDraftMetadataActions(
     onNotice,
     onError,
   } = options;
-  const confirm = useConfirm();
   const feedback = useMetadataFeedback(
     form,
     `${entry.project.id}:${workingVersionId}`,
@@ -78,7 +78,7 @@ export function useDraftMetadataActions(
     const scope = captureDraftFlushScope(assets);
     const { session, isCurrent } = scope;
     if (assets.pending.worldbook && worldbookEstimateDirty) {
-      const ok = await confirm({
+      const ok = await options.confirmDraft({
         title: "继续保存草稿？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",
         confirmLabel: "继续并保存",

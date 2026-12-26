@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import type { EditorWriteState } from "./editorState";
 import type { SavedEntries, SavedEntry } from "./useSavedEntries";
 
 const KIND_BADGE_CLASSES: Record<ProjectEntryKind, string> = {
@@ -17,7 +18,7 @@ const KIND_BADGE_CLASSES: Record<ProjectEntryKind, string> = {
 export function CurrentVersionEntries({
   inventory,
   metadataUnsaved = false,
-  busy,
+  writeState: { disabled, inFlight },
   checkPending = false,
   frozen,
   dirty,
@@ -25,7 +26,7 @@ export function CurrentVersionEntries({
 }: {
   inventory: SavedEntries;
   metadataUnsaved?: boolean;
-  busy: boolean;
+  writeState: EditorWriteState;
   checkPending?: boolean;
   frozen: boolean;
   dirty: boolean;
@@ -72,7 +73,7 @@ export function CurrentVersionEntries({
 
   useLayoutEffect(() => {
     const anchor = restore.current;
-    if (!anchor || !panel.current || selected || pending || busy || loading || checkPending) return;
+    if (!anchor || !panel.current || selected || pending || disabled || loading || checkPending) return;
     const editor = panel.current.closest('[data-editor-workspace="true"]');
     if (editor && editor !== document.activeElement && editor.contains(document.activeElement)) {
       restore.current = null;
@@ -91,7 +92,7 @@ export function CurrentVersionEntries({
       target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selected, pending, busy, loading, checkPending, visibleEntries]);
+  }, [selected, pending, disabled, loading, checkPending, visibleEntries]);
 
   function parseDeleteError(reason: unknown): { message: string; nonRetryable: boolean } {
     if (reason instanceof ApiError) {
@@ -114,7 +115,7 @@ export function CurrentVersionEntries({
   }
 
   async function remove(): Promise<void> {
-    if (!current || busy || pending || dirty || frozen || loading || isLastEntry) return;
+    if (!current || disabled || pending || dirty || frozen || loading || isLastEntry) return;
     setPending(true);
     setError(null);
     setDialogError(null);
@@ -154,7 +155,7 @@ export function CurrentVersionEntries({
         <button
           ref={refreshButton}
           type="button"
-          disabled={busy || pending || loading}
+          disabled={disabled || pending || loading}
           onClick={() => {
             setError(null);
             refresh();
@@ -257,7 +258,7 @@ export function CurrentVersionEntries({
                   </div>
                   <button
                     type="button"
-                    disabled={busy || pending || dirty || frozen || loading || isLastEntry}
+                    disabled={disabled || pending || dirty || frozen || loading || isLastEntry}
                     title={
                       isLastEntry
                         ? "这是当前版本仅剩的最后 1 条内容，不能直接删空；如需替换请先上传新文件"
@@ -302,9 +303,9 @@ export function CurrentVersionEntries({
             : undefined
         }
         confirmLabel="确认删除条目"
-        confirmDisabled={Boolean(dialogError?.nonRetryable)}
+        confirmDisabled={disabled || Boolean(dialogError?.nonRetryable)}
         danger
-        busy={pending || busy}
+        busy={pending || inFlight}
         onConfirm={() => void remove()}
         onCancel={() => {
           setDialogError(null);

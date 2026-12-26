@@ -240,6 +240,7 @@ async function checkReopenBeforeReceipt(page, editor, project) {
   const save = editor.getByRole("button", { name: "保存草稿", exact: true });
   const back = editor.getByRole("button", { name: "返回我的项目" });
   const late = page.waitForResponse(endpoint);
+  const review = page.getByRole("dialog", { name: /核对发版清单并送审|发现阻断项/ });
   try {
     await summary.fill("上一页的保存请求");
     await Promise.all([page.waitForRequest(endpoint), save.click()]);
@@ -247,11 +248,22 @@ async function checkReopenBeforeReceipt(page, editor, project) {
     await page.getByRole("button", { name: "放弃并返回" }).click();
     await page.locator(".workspace-project-row").filter({ hasText: project.title }).click();
     await summary.fill("重开后尚未保存");
+    await editor.getByRole("button", { name: "核对送审", exact: true }).click();
+    await review.waitFor();
   } finally {
     dispatch.resolve();
   }
   assert((await late).ok(), "the previous editor's save is accepted after reopening");
-  await editor.getByText("草稿已更新，请保留修改并重开项目").first().waitFor();
+  await page.getByText("草稿已更新，请保留修改并重开项目").first().waitFor();
+  if (await review.isVisible()) {
+    assert(
+      await review.getByRole("button", { name: "取消", exact: true }).isEnabled(),
+      "a stale review stays dismissible",
+    );
+    await page.keyboard.press("Escape");
+    await review.waitFor({ state: "hidden" });
+  }
+  assert(await editor.getByRole("button", { name: "核对送审", exact: true }).isDisabled(), "cannot submit a stale row");
   assert((await save.isDisabled()) && writes === 2, "a stale row cannot start another write");
   await back.click();
   await page.getByRole("button", { name: "取消", exact: true }).click();
