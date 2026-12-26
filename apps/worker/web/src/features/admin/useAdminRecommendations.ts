@@ -19,6 +19,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
   const [recSearchError, setRecSearchError] = useState<string | null>(null);
   const [draft, setDraft] = useState<RecommendationDraft | null>(null);
   const removedIds = useRef(new Set<string>());
+  const pendingSave = useRef<Pick<Recommendation, "id" | "projectVersionId" | "comment"> | null>(null);
   const { busy: recBusy, run: runRec } = useAsyncAction();
   const [recRefreshError, setRecRefreshError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Recommendation | null>(null);
@@ -59,17 +60,32 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     changeDraft({ kind: "edit", project: item.project, recommendationId: item.id, comment: item.comment });
   }
 
-  async function reloadRecommendationsList(
-    isCurrent: () => boolean,
-    saved?: Pick<Recommendation, "id" | "comment">,
-  ): Promise<void> {
+  async function reloadRecommendationsList(isCurrent: () => boolean, justSaved = false): Promise<void> {
     try {
       const list = await api.recommendations();
       if (!isCurrent()) return;
-      // A successful public read may still predate the confirmed write.
-      if (saved && !list.items.some((row) => row.id === saved.id && row.comment === saved.comment)) {
-        setRecRefreshError("精选列表还没有显示这次更改，请稍后重新加载。");
-        return;
+      const saved = pendingSave.current;
+      if (saved) {
+        const row = list.items.find((item) => item.id === saved.id && item.projectVersionId === saved.projectVersionId);
+        // A retry may legitimately omit a row outside the public window. A different
+        // comment on the same row could be a cached read or a subsequent edit.
+        let stale = justSaved && row?.comment !== saved.comment;
+        if (!justSaved && row && row.comment !== saved.comment) {
+          const mine = await api.myRecommendations();
+          if (!isCurrent()) return;
+          stale = !mine.items.some(
+            (item) =>
+              item.id === saved.id &&
+              item.projectVersionId === saved.projectVersionId &&
+              item.projectId === row.project.id &&
+              item.comment === row.comment,
+          );
+        }
+        if (stale) {
+          setRecRefreshError("精选列表还没有显示这次更改，请稍后重新加载。");
+          return;
+        }
+        pendingSave.current = null;
       }
       setRecommendations(list.items.filter((row) => !removedIds.current.has(row.id)));
       setRecRefreshError(null);
@@ -102,7 +118,8 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
         setRecResults([]);
         setRecSearched(false);
         onNotice("编辑精选已保存。");
-        await reloadRecommendationsList(isCurrent, saved);
+        pendingSave.current = saved;
+        await reloadRecommendationsList(isCurrent, true);
       } catch (value) {
         if (!isCurrent()) return;
         onError(`精选保存失败：${formatUserError(value)}`);
