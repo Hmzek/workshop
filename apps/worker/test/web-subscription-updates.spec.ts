@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   reconcileSeenSubscriptionVersions,
   subscriptionFingerprint,
+  unrankedAfterRead,
 } from "../web/src/features/subscriptions/subscriptionUpdates";
 
 describe("subscription update tracking", () => {
@@ -55,4 +56,17 @@ describe("subscription update tracking", () => {
       "2026-12-16T00:00:00Z",
     );
   });
+});
+
+it("keeps both additions unranked if the list can contain a previous subscription under the same ID", () => {
+  const first = { id: "a" };
+  const second = { id: "b" };
+  const both = new Set([first.id, second.id]);
+  const remove = { project: first, subscribed: false };
+  const add = { project: first, subscribed: true };
+  const snapshot = [second, first];
+  expect(unrankedAfterRead(both, snapshot, [remove, add])).toEqual(both);
+  expect(unrankedAfterRead(both, snapshot, [add])).toEqual(new Set());
+  expect(unrankedAfterRead(both, [first], [add])).toEqual(new Set([second.id]));
+  expect(unrankedAfterRead(both, [], [])).toEqual(both);
 });

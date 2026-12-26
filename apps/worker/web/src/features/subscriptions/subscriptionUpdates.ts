@@ -105,6 +105,21 @@ function applySubscription(items: ProjectSummary[], { project, subscribed }: Sub
   return items.some((item) => item.id === project.id) ? items : [project, ...items];
 }
 
+// A list can prove the relative order of additions it contains. After a
+// removal and a re-add it may contain the old membership under the same ID,
+// so keep the whole group together until a fresh read can order it.
+export function unrankedAfterRead(
+  additions: ReadonlySet<string>,
+  items: readonly Pick<ProjectSummary, "id">[],
+  edits: readonly { project: Pick<ProjectSummary, "id">; subscribed: boolean }[],
+) {
+  const remaining = new Set(additions);
+  if (!edits.some(({ project, subscribed }) => !subscribed && additions.has(project.id))) {
+    for (const item of items) remaining.delete(item.id);
+  }
+  return remaining;
+}
+
 export function useSubscribedProjects(
   me: { id: string } | null,
   refresh: (id: string) => Promise<void>,
@@ -153,8 +168,7 @@ export function useSubscribedProjects(
     [scope, userId],
   );
 
-  // Concurrent PUTs return no timestamp. Only ask for ordering when no list
-  // observed either addition and all outstanding reads and writes have settled.
+  // PUTs return no timestamp. Recheck ambiguous order once the group settles.
   const takeOrderCheck = useCallback(() => {
     if (scope.writes.size || scope.pending) return false;
     const ambiguous = scope.unranked.size > 1;
@@ -172,9 +186,7 @@ export function useSubscribedProjects(
       try {
         const { items } = await api.subscriptions();
         if (!current()) return;
-        for (const item of items) {
-          if (!edits.some((edit) => !edit.subscribed && edit.project.id === item.id)) scope.unranked.delete(item.id);
-        }
+        scope.unranked = unrankedAfterRead(scope.unranked, items, edits);
         syncSubscriptionItems(edits.reduce(applySubscription, items));
         setRead({ scope, error: null });
       } catch (reason) {
