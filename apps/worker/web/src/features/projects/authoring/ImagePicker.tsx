@@ -20,6 +20,7 @@ export function ImagePicker({
   label,
   hint,
   uploadLabel,
+  uploadDisabled,
   disabled,
   currentUrl,
   currentAlt,
@@ -37,6 +38,7 @@ export function ImagePicker({
   label: string;
   hint: string;
   uploadLabel?: string;
+  uploadDisabled?: boolean;
   disabled: boolean;
   currentUrl: string | null;
   currentAlt: string;
@@ -229,7 +231,7 @@ export function ImagePicker({
                 : "inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors disabled:opacity-45"
             }
             onClick={onUpload}
-            disabled={disabled || !pending}
+            disabled={disabled || uploadDisabled || !pending}
           >
             {uploadLabel}
           </button>

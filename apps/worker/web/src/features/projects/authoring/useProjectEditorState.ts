@@ -246,7 +246,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const busy = writing || Boolean(recovery);
   const interactions = useEditorInteractions();
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
-  const cover = usePendingCover();
+  const cover = usePendingCover(props.checkCover);
   const clearCover = cover.clear;
   const localDeletion = useRef<string | null>(null);
   const archived = Boolean(entry.project.archivedAt);
@@ -360,7 +360,12 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setRecovery,
     cover,
     assets,
-    uploadCoverFile,
+    // Both direct upload and Save Draft include this same selection.
+    uploadCoverFile: (...args: Parameters<typeof uploadCoverFile>) => {
+      if (cover.requiresRead) throw new Error("上次上传未收到确认，请先读取最新封面。");
+      cover.markAttempt();
+      return uploadCoverFile(...args);
+    },
     onCoverUploaded,
     onRefresh,
     onNotice,

@@ -3,7 +3,7 @@ import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } fr
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
 import { IMAGE_HINT } from "./imageCompression";
-import type { usePendingImage } from "./usePendingImage";
+import type { usePendingCover } from "./usePendingImage";
 
 export function ProjectVisualsSection({
   canAuthor = true,
@@ -37,7 +37,7 @@ export function ProjectVisualsSection({
   archived?: boolean;
   readOnlyReason?: string | null;
   coverUrl: string | null;
-  cover: ReturnType<typeof usePendingImage>;
+  cover: ReturnType<typeof usePendingCover>;
   coverError?: ReactNode;
   posX: number;
   posY: number;
@@ -91,6 +91,7 @@ export function ProjectVisualsSection({
                   : "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
             }
             disabled={busy || frozen}
+            uploadDisabled={cover.requiresRead}
             currentUrl={coverUrl}
             currentAlt="当前封面"
             pending={cover.pending}

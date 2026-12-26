@@ -183,7 +183,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           }}
           onUploadCover={() => void actions.uploadCover()}
           setBusy={setBusy}
-          onRowVersionChange={setRowVersion}
+          onRowVersionChange={(version) => setRowVersion((current) => Math.max(current, version))}
           onRefresh={onRefresh}
           onNotice={onNotice}
           onError={onError}

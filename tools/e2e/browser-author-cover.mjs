@@ -30,6 +30,8 @@ export async function checkImageReplacement(page, editor) {
   }
 
   await checkGalleryRecovery(page, editor);
+  const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" });
+  await checkDetachedGallery(page, editor, row, png);
   const cover = editor.locator(".image-picker-cover");
   const pick = async (name) => {
     await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
@@ -58,7 +60,6 @@ export async function checkImageReplacement(page, editor) {
     (res) => new URL(res.url()).pathname.endsWith("/files/cover") && res.request().method() === "PUT",
   );
   await cover.getByRole("button", { name: "上传封面" }).click();
-  const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" });
   try {
     await committed.promise;
     await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
@@ -113,6 +114,10 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   await cover.getByRole("button", { name: "更新封面" }).click();
   const request = await received.promise;
   assert((await firstRead).ok(), "the first list read can succeed before the timed-out upload commits");
+  assert(
+    await cover.getByRole("button", { name: "更新封面" }).isDisabled(),
+    "verify the pending cover before retrying",
+  );
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   const confirmBack = page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true });
   await confirmBack.getByRole("button", { name: "放弃并返回", exact: true }).click();
@@ -133,6 +138,51 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   await openTab(editor, "封面与展示图");
   assert(Number(await zoom.inputValue()) === newZoom, "opening the draft re-reads the late committed crop");
   return newZoom;
+}
+
+async function checkDetachedGallery(page, editor, row, png) {
+  const slot = editor.locator("#gallery-file-1");
+  await slot.setInputFiles({ name: "late.png", mimeType: "image/png", buffer: png });
+  const release = Promise.withResolvers();
+  await page.route(
+    "**/gallery/1",
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const started = page.waitForRequest("**/gallery/1");
+    await editor.getByRole("button", { name: "上传展示图 2" }).click();
+    await started;
+    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+    await page.getByRole("button", { name: "放弃并返回", exact: true }).click();
+    await row.click();
+    await openTab(editor, "封面与展示图");
+    await editor.locator("#gallery-file-1:enabled").waitFor({ state: "attached" });
+  } finally {
+    release.resolve();
+  }
+  // Reopening before commit read an empty slot. Do not silently replace the image with a fresh write lock.
+  await editor.getByAltText("当前展示图 2").waitFor();
+  await editor.getByRole("button", { name: "替换展示图 2" }).waitFor();
+
+  // The delete succeeds, but the client never receives its receipt.
+  await page.route(
+    "**/gallery/1",
+    async (route) => {
+      const saved = await route.fetch();
+      assert(saved.ok(), "delete reached storage");
+      await route.fulfill({ status: 504, json: { error: { code: "internal", message: "Timeout" } } });
+    },
+    { times: 1 },
+  );
+  await editor.getByRole("button", { name: "移除当前图片" }).click();
+  await page.getByRole("button", { name: "确认移除", exact: true }).click();
+  await editor.getByRole("button", { name: "重新加载展示图" }).click();
+  await editor.locator("#gallery-file-1:enabled").waitFor({ state: "attached" });
+  await editor.getByRole("button", { name: "上传展示图 2" }).waitFor();
 }
 
 async function checkGalleryRecovery(page, editor) {
