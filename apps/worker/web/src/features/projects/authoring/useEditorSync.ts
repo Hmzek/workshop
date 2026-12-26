@@ -127,7 +127,10 @@ export function useEditorProjectSync(input: {
     const snapshot = projectForm(entry.project, entry);
     const saved = JSON.stringify(snapshot);
     const estimate = JSON.stringify(entry.tokenEstimate ?? null);
-    if (switching) {
+    // A review can freeze the same version after another editor replaced files
+    // or metadata. Reload the entire clean baseline before allowing a new fork.
+    const reviewed = !draftDirty && workingVersionId && entry.latestSubmission?.versionId === workingVersionId;
+    if (switching || reviewed) {
       resetAssets();
       clearCover();
       openedCoverUrl.current = entry.project.coverUrl;
@@ -154,6 +157,7 @@ export function useEditorProjectSync(input: {
     conflict,
     entry,
     switching,
+    workingVersionId,
     rowVersion,
     savedForm,
     draftDirty,

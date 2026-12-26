@@ -102,7 +102,7 @@ async function checkLateListConfirmation({ base, browser, observePage, api }, re
     await confirm.waitFor();
 
     // The other editor changes only the body. Neither the title nor the checklist count changes.
-    await putFile(api, file, original.replace("bar", "新版"), before);
+    const latest = await putFile(api, file, original.replace("bar", "新版"), before);
     const read = page.waitForResponse("**/me/projects");
     release.resolve();
     assert((await read).ok(), "the pending refresh sees the new revision");
@@ -110,11 +110,45 @@ async function checkLateListConfirmation({ base, browser, observePage, api }, re
     await open.click();
     if (remove) {
       assert((await input.inputValue()) === "" && !(await confirm.count()), "deletion requires fresh consent");
-    } else await confirm.waitFor();
+    } else {
+      await confirm.waitFor();
+      await checkSubmissionReadback(page, editor, confirm, draft, latest);
+    }
   } finally {
     release.resolve();
     await closeContext(context);
   }
+}
+
+async function checkSubmissionReadback(page, editor, confirm, draft, latest) {
+  const project = "/api/v1/projects/" + draft.project.id;
+  const submit = project + "/versions/" + draft.workingVersionId + "/submit";
+  const write = async (path, method, data, row) => {
+    const response = await page.request.fetch(new URL(path, page.url()).href, {
+      method,
+      data,
+      headers: { authorization: `Bearer ${tokens.author}`, "if-match": String(row) },
+    });
+    assert(response.ok(), "review setup " + path);
+    return response.json();
+  };
+  // A never reached the server. B edits and submits the very same version.
+  await page.route("**" + submit, (route) => route.fulfill({ status: 504 }), { times: 1 });
+  await confirm.click();
+  const verify = editor.getByRole("button", { name: "核对送审结果" });
+  await verify.waitFor();
+  const summary = "另一页已经修改的简介";
+  const patch = await write(project, "PATCH", { summary }, latest);
+  const review = await write(submit, "POST", { gate: "missing", acknowledged: true }, patch.rowVersion);
+  await write(project + "/submissions/" + review.submissionId + "/withdraw", "POST", undefined, review.rowVersion);
+  await verify.click();
+  await editor.getByRole("button", { name: "核对送审", exact: true, disabled: false }).waitFor();
+  await editor
+    .getByRole("tab", { name: /^作品资料/ })
+    .first()
+    .click();
+  const field = editor.getByRole("textbox", { name: /卡片简介/ });
+  assert((await field.inputValue()) === summary, "resuming edits must preserve B's submitted metadata");
 }
 
 async function checkSavedPreviews({ base, browser, observePage, api }) {

@@ -89,13 +89,15 @@ function runDraftWrite(
   const { session, isCurrent: active, selectionVer } = scope;
   const submit = command.kind === "submit";
   const carriedNotice = writeOpts?.tokenNotice ?? "";
+  function markSubmitted() {
+    options.setSubmittedVersionId(versionId);
+    options.setHistoryNonce((n) => n + 1);
+  }
   function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
     setRecovery(null);
     options.setRowVersion((n) => Math.max(n, rowVersion));
-    if (submit) {
-      options.setSubmittedVersionId(versionId);
-      options.setHistoryNonce((n) => n + 1);
-    } else markDraftUpload(options, selectionVer, command.kind, estimate, tokenNotice);
+    if (submit) markSubmitted();
+    else markDraftUpload(options, selectionVer, command.kind, estimate, tokenNotice);
   }
 
   async function write() {
@@ -137,7 +139,10 @@ function runDraftWrite(
         retry: write,
         onConfirmed: async (result) => {
           const tokenNotice = readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, result);
-          apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
+          // A record proves this version was submitted, not which tab submitted it.
+          // Only the editor sync can adopt its row together with the saved content.
+          if (submit) markSubmitted();
+          else apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
           await onRefresh({ confirmed: result });
           if (active())
             onNotice(
