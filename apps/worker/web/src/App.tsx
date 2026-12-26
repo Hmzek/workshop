@@ -6,6 +6,7 @@ import {
   formatUserErrorDetail,
   type HomeResponse,
   type ReportError,
+  subscribeSessionChange,
   type UserFacingError,
 } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
@@ -382,7 +383,15 @@ function WorkshopApp() {
   const agentTools = useAgentToolControls(me, view, setView);
   const enabled = view === "browse" && !isBanned && !direct;
   const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
-  const catalogue = useCatalogue({ query: nav.query, setQuery: nav.setQuery, enabled, setError, home, refresh });
+  const catalogue = useCatalogue({
+    query: nav.query,
+    setQuery: nav.setQuery,
+    onReady: nav.onCatalogueReady,
+    enabled,
+    setError,
+    home,
+    refresh,
+  });
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const host = useHostConnection({
     embedded,
@@ -735,7 +744,7 @@ function WorkshopApp() {
 
 export function App() {
   return (
-    <ConfirmProvider>
+    <ConfirmProvider subscribeReset={subscribeSessionChange}>
       <WorkshopApp />
     </ConfirmProvider>
   );

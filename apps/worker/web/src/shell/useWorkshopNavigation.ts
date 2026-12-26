@@ -93,7 +93,7 @@ export function useWorkshopNavigation(
   // Browser traversal must not silently tear down another modal (for
   // example, a preview, a sign-in prompt or a collection being edited).
   const covered = () => Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)'));
-  const { page, setPage, dismiss } = usePageHistory(
+  const { page, setPage, dismiss, onCatalogueReady } = usePageHistory(
     standalone &&
       !(
         import.meta.env.DEV &&
@@ -160,6 +160,7 @@ export function useWorkshopNavigation(
 
   return {
     ...useWorkshopLayout(view, detail),
+    onCatalogueReady,
     view,
     query,
     setQuery,

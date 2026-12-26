@@ -18,19 +18,11 @@ export function useProjectNavigation({
   const opener = useRef<HTMLElement | null>(null);
   const lookup = useSessionRequestGuard();
 
-  const previous = useRef({ scope, selected, top: 0 });
+  const previous = useRef({ scope, selected });
   useLayoutEffect(() => {
     const last = previous.current;
     if (last.scope !== scope || last.selected !== selected) lookup.invalidate();
-    const current = { scope, selected, top: last.selected ? last.top : window.scrollY };
-    previous.current = current;
-    // Mobile browsers can move the background while focusing a note. The
-    // embedded site also needs this correction and never uses browser history.
-    if (last.scope !== scope || !last.selected || last.selected.direct || selected) return;
-    const frame = requestAnimationFrame(() => {
-      if (Math.abs(window.scrollY - last.top) > 2) window.scrollTo({ top: last.top, behavior: "auto" });
-    });
-    return () => cancelAnimationFrame(frame);
+    previous.current = { scope, selected };
   }, [lookup, scope, selected]);
 
   const openProject = useCallback(

@@ -4,40 +4,59 @@ import { closePage, tokens } from "./harness.mjs";
 const INTERVAL = 30 * 60_000;
 const projectsRoute = /\/api\/v1\/projects(?:\?.*)?$/;
 
-async function checkCatalogueReturn({ base, browser, observePage, check }, initial) {
-  await check("return from subscriptions restores the same result, position and keyboard focus", async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-    try {
-      await observePage(page);
-      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
-      await page.route(projectsRoute, (route) =>
-        route.fulfill({ json: { items: initial, total: initial.length, nextCursor: null } }),
-      );
-      const url = base + "/?q=E2E";
-      await page.goto(url);
-      const nav = page.getByRole("navigation", { name: "个人导航" });
-      const title = page.getByRole("button", { name: "目录测试作品 12", exact: true });
-      for (const back of [
-        () => page.goBack(),
-        () => nav.getByRole("button", { name: "浏览工坊", exact: true }).click(),
-      ]) {
-        await title.evaluate((el) => el.scrollIntoView({ block: "center" }));
-        await title.focus();
-        const top = await title.evaluate((el) => el.getBoundingClientRect().top);
-        await nav.getByRole("button", { name: "我的订阅", exact: true }).click();
-        await page.getByRole("heading", { name: "我的订阅", exact: true }).waitFor();
-        await back();
-        await title.and(page.locator(":focus")).waitFor();
-        equal(page.url(), url);
-        ok(
-          Math.abs((await title.evaluate((el) => el.getBoundingClientRect().top)) - top) < 4,
-          "keeps the same reading position",
-        );
+async function checkCatalogueReturn({ base, browser, observePage, check }, initial, source) {
+  await check(
+    "returning from subscriptions and detail filters restores the same card, position and focus",
+    async () => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+      try {
+        await observePage(page);
+        await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+        const rows = initial.with(12, source);
+        await page.route(projectsRoute, (route) => {
+          const items = new URL(route.request().url()).searchParams.has("projectType") ? [source] : rows;
+          return route.fulfill({ json: { items, total: items.length, nextCursor: null } });
+        });
+        const url = base + "/?q=E2E";
+        await page.goto(url);
+        const nav = page.getByRole("navigation", { name: "个人导航" });
+        const title = page.getByRole("button", { name: source.title, exact: true });
+        const subscriptions = async (back) => {
+          await nav.getByRole("button", { name: "我的订阅", exact: true }).click();
+          await page.getByRole("heading", { name: "我的订阅", exact: true }).waitFor();
+          await back();
+        };
+        const viaCategory = async () => {
+          await title.click();
+          const detail = page.getByRole("dialog", { name: source.title, exact: true });
+          await detail.getByRole("region", { name: "项目分类" }).getByRole("button").first().click();
+          await page.waitForURL((location) => location.searchParams.has("type"));
+          await page.locator(".catalogue-grid .card").first().waitFor();
+          await page.goBack();
+          await detail.waitFor();
+          await page.goBack();
+        };
+        for (const visit of [
+          () => subscriptions(() => page.goBack()),
+          () => subscriptions(() => nav.getByRole("button", { name: "浏览工坊", exact: true }).click()),
+          viaCategory,
+        ]) {
+          await title.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          await title.focus();
+          const top = await title.evaluate((el) => el.getBoundingClientRect().top);
+          await visit();
+          await title.and(page.locator(":focus")).waitFor();
+          equal(page.url(), url);
+          ok(
+            Math.abs((await title.evaluate((el) => el.getBoundingClientRect().top)) - top) < 4,
+            "keeps the same reading position",
+          );
+        }
+      } finally {
+        await closePage(page);
       }
-    } finally {
-      await closePage(page);
-    }
-  });
+    },
+  );
 }
 
 export async function checkCatalogueRefresh({ api, base, browser, check, observePage, screenshot }) {
@@ -65,7 +84,7 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       await route.fulfill({ response: reply, json: home });
     });
 
-  await checkCatalogueReturn({ base, browser, observePage, check }, initial);
+  await checkCatalogueReturn({ base, browser, observePage, check }, initial, source);
 
   await check("catalogue refresh respects the reading position and switches pagination only on request", async () => {
     const deferred = [work(19), ...automatic.slice(0, -1)];

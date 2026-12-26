@@ -51,6 +51,14 @@ export function usePageHistory(
   const restoring = useRef<(() => void) | null>(null);
   const approved = useRef<number | null>(null);
   const replace = useRef(false);
+  const overlayTop = useRef(0);
+  const pending = useRef<{ page: WorkshopPage; visit: Visit } | null>(null);
+  const onCatalogueReady = useCallback(() => {
+    const target = pending.current;
+    if (target?.page !== page) return;
+    pending.current = null;
+    restore(target.visit, () => active.current === page && target.visit.session === getSessionGeneration());
+  }, [page]);
 
   // Capture the source before React removes the long list and the browser
   // clamps its scroll offset to the height of the new workspace.
@@ -61,9 +69,25 @@ export function usePageHistory(
   }, []);
 
   useLayoutEffect(() => {
-    if (!standalone) return;
     const previous = active.current;
+    // Traversals already chose their own visit, including its scroll target.
     if (previous === page) return;
+    active.current = page;
+    if (!previous?.detail && page.detail) overlayTop.current = window.scrollY;
+    if (
+      previous?.detail &&
+      !previous.detail.direct &&
+      !page.detail &&
+      previous.view === page.view &&
+      previous.query === page.query
+    ) {
+      // An embedded keyboard can move the background while editing a note.
+      requestAnimationFrame(() => {
+        if (active.current === page && Math.abs(window.scrollY - overlayTop.current) > 2)
+          window.scrollTo({ top: overlayTop.current, behavior: "auto" });
+      });
+    }
+    if (!standalone) return;
     const address = pageHref(page);
     const current = visits.current.get(position.current);
     const push = previous && !replace.current && (pageHref(previous) !== address || page.view !== previous.view);
@@ -83,7 +107,6 @@ export function usePageHistory(
       }
     }
     position.current = index;
-    active.current = page;
     visits.current.set(index, {
       view: page.view,
       query: page.query,
@@ -100,7 +123,7 @@ export function usePageHistory(
       back?.query === page.query &&
       back.session === getSessionGeneration()
     ) {
-      restore(back, () => active.current === page);
+      pending.current = { page, visit: back };
     }
   }, [page, standalone]);
 
@@ -150,7 +173,10 @@ export function usePageHistory(
     position.current = index;
     active.current = next;
     updatePage(next);
-    if (visit && !next.detail && !page.detail) restore(visit, () => active.current === next);
+    if (!visit || next.detail) return;
+    // Back may cross a filter change. Wait for the original cards, not their skeletons.
+    if (visit.view === "browse") pending.current = { page: next, visit };
+    else restore(visit, () => active.current === next && visit.session === getSessionGeneration());
   });
 
   useLayoutEffect(() => {
@@ -185,5 +211,5 @@ export function usePageHistory(
     setPage((current) => ({ ...current, detail: null }));
   }, [standalone, setPage]);
 
-  return { page, setPage, dismiss };
+  return { page, setPage, dismiss, onCatalogueReady };
 }

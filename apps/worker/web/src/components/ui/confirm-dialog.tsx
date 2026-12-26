@@ -115,7 +115,13 @@ function focusIfReachable(target: HTMLElement | null): void {
   }
 }
 
-export function ConfirmProvider({ children }: { children: ReactNode }) {
+export function ConfirmProvider({
+  children,
+  subscribeReset,
+}: {
+  children: ReactNode;
+  subscribeReset: (reset: () => void) => () => void;
+}) {
   const [active, setActive] = useState<ConfirmEntry | null>(null);
   const controllerRef = useRef<ReturnType<typeof createConfirmController> | null>(null);
   if (!controllerRef.current) {
@@ -123,7 +129,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   }
   const lastClosedRef = useRef<{ returnFocus: HTMLElement | null; confirmed: boolean } | null>(null);
 
-  useEffect(() => () => controllerRef.current?.cancelAll(), []);
+  useEffect(() => {
+    const reset = controllerRef.current!.cancelAll;
+    const unsubscribe = subscribeReset(reset);
+    return () => {
+      unsubscribe();
+      reset();
+    };
+  }, [subscribeReset]);
 
   const confirm = useCallback<ConfirmFn>((options) => {
     const returnFocus =

@@ -729,6 +729,23 @@ async function checkDetailInteractions(ctx, state) {
     // Later author-workspace coverage starts with this same reading-list fixture.
     const restored = await api(`/api/v1/me/subscriptions/${project.project.id}`, { method: "PUT" }, tokens.author);
     assert(restored.response.status === 204, "restore the author's subscription fixture");
+
+    await opener.click();
+    const note = detail.getByRole("textbox", { name: "本版体验文字" });
+    await note.fill("Unsubmitted note from the previous session");
+    await page.goBack();
+    const cancel = page.getByRole("dialog", { name: "放弃未保存的内容？" }).getByRole("button", { name: "取消" });
+    await cancel.waitFor();
+    const other = await context.newPage();
+    await other.goto(`${base}/api/v1/health`);
+    await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.owner);
+    await page
+      .getByRole("button", { name: /^账号菜单：E2E Owner/, includeHidden: true })
+      .waitFor({ state: "attached" });
+    await note.fill("New session");
+    await page.goBack();
+    await cancel.click();
+    assert((await note.inputValue()) === "New session", "switching accounts cancels the old confirmation only");
     await closeContext(context);
   });
 }

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -86,12 +87,14 @@ function appendUniqueProjects(previous: ProjectSummary[], incoming: ProjectSumma
 export function useCatalogue({
   query,
   setQuery,
+  onReady,
   enabled,
   setError,
   home,
   refresh,
 }: {
   query: CatalogueQuery;
+  onReady: () => void;
   setQuery: Dispatch<SetStateAction<CatalogueQuery>>;
   enabled: boolean;
   setError: ReportError;
@@ -150,6 +153,9 @@ export function useCatalogue({
     filters,
     effectivePeriod,
   });
+  useLayoutEffect(() => {
+    if (enabled && !listLoading && !refreshingPublications) onReady();
+  }, [enabled, listLoading, refreshingPublications, onReady]);
   const updateCounts = useCallback<CatalogueState["updateCounts"]>(
     (id, counts) => {
       setProjects((previous) => {

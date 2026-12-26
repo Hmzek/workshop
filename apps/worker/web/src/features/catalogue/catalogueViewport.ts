@@ -83,5 +83,6 @@ export function restoreReadingPosition(anchor: CatalogueAnchor | undefined, focu
   if (anchor?.kind === "card") restoreCatalogueAnchor(toolbar, grid, anchor);
   if (!focused) return;
   const card = grid.querySelector<HTMLElement>(`[data-project-id="${CSS.escape(focused)}"]`);
-  if (card) catalogueCardFocusTarget(toolbar, grid, card).focus({ preventScroll: true });
+  if (card && !card.contains(document.activeElement))
+    catalogueCardFocusTarget(toolbar, grid, card).focus({ preventScroll: true });
 }
