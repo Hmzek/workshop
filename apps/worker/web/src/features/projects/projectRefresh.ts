@@ -16,6 +16,22 @@ export function resolvedReview<T extends Review>(pending: Review | null, known: 
     return known;
 }
 
+// The project names the newest submission. History is complete, newest first.
+// A newer draft can coexist with a pending submission, but a new submission
+// always replaces the prior pending one. Never invent an outcome for the old one.
+export function reconcileHistory<T extends Review>(latest: T | null, history: T[]) {
+  const first = history[0];
+  if (latest && !history.some((item) => item.id === latest.id)) {
+    const settled = history.filter((item) => item.status !== "checking" && item.status !== "pending");
+    return { items: [latest, ...settled], refresh: "history" as const };
+  }
+  const needProject = first && (first.id !== latest?.id || resolvedReview(latest, first));
+  return {
+    items: history.map((item) => resolvedReview(item, latest) ?? item),
+    refresh: needProject ? ("project" as const) : null,
+  };
+}
+
 // A rejection resolves the submission without incrementing the project row.
 // Choose the complete project by version, then retain a decision only for that same submission.
 export function reconcileProjectRead<T extends ProjectRead>(current: T, incoming: T): T {

@@ -507,16 +507,18 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     session: number;
   } | null>(null);
 
-  function alreadyResolved(submission: AuthorSubmission) {
-    const history = options.submissions.find((item) => item.id === submission.id);
-    if (!resolvedReview(submission, entry.latestSubmission) && !resolvedReview(submission, history)) return false;
+  function withdrawalExpired(submission: AuthorSubmission) {
+    const first = options.submissions[0];
+    const latest = entry.latestSubmission;
+    const replaced = latest?.id !== submission.id || (first && first.id !== submission.id);
+    if (!replaced && !resolvedReview(submission, latest) && !resolvedReview(submission, first)) return false;
     setPendingWithdraw(null);
-    onNotice("这次提交已处理，无需撤回。");
+    onNotice(replaced ? "提交记录已更新，请重新核对后再操作。" : "这次提交已处理，无需撤回。");
     return true;
   }
 
   function requestWithdrawal(intent: "edit" | "only" | "history", submission = entry.latestSubmission) {
-    if (busy || bannerBusy || !submission || alreadyResolved(submission)) return;
+    if (busy || bannerBusy || !submission || withdrawalExpired(submission)) return;
     const action = intent === "edit" ? (projectState(entry).draft ? "reuse" : "create") : intent;
     setPendingWithdraw({ action, submission, rowVersion, workingVersionId, session: getSessionGeneration() });
   }
@@ -559,7 +561,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   async function confirmWithdrawSubmission(): Promise<void> {
     if (!pendingWithdraw || busy || bannerBusy) return;
     const { action, submission } = pendingWithdraw;
-    if (alreadyResolved(submission)) return;
+    if (withdrawalExpired(submission)) return;
     const scope = captureDraftFlushScope(assets);
     const { session, isCurrent } = scope;
     const id = entry.project.id;
@@ -567,12 +569,11 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       pendingWithdraw.session !== session ||
       pendingWithdraw.rowVersion !== rowVersion ||
       pendingWithdraw.workingVersionId !== workingVersionId ||
-      (action !== "history" &&
-        (entry.rowVersion !== rowVersion ||
-          entry.workingVersionId !== workingVersionId ||
-          entry.latestSubmission?.id !== submission.id))
+      (action !== "history" && (entry.rowVersion !== rowVersion || entry.workingVersionId !== workingVersionId))
     ) {
-      throw new Error("项目状态已变化，请取消后重新核对。");
+      setPendingWithdraw(null);
+      onNotice("项目状态已变化，请重新核对后再操作。");
+      return;
     }
     const setWithdrawing = action === "history" ? setBusy : setBannerBusy;
     setWithdrawing(true);

@@ -6,12 +6,12 @@ import {
   formatUserErrorDetail,
   type UserFacingError,
 } from "../../../api";
-import { resolvedReview } from "../projectRefresh";
+import { reconcileHistory } from "../projectRefresh";
 
-export function useSubmissionHistory(entry: AuthorProject, onRefresh: () => Promise<void>) {
+export function useSubmissionHistory(entry: AuthorProject, onRefresh: () => Promise<void>, refreshing = false) {
   const projectId = entry.project.id;
   const [history, setHistory] = useState<{ projectId: string; items: AuthorSubmission[] }>();
-  const submissions = history?.projectId === projectId ? history.items : [];
+  const review = history?.projectId === projectId ? reconcileHistory(entry.latestSubmission, history.items) : null;
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
   const [submissionError, setSubmissionError] = useState<UserFacingError | null>(null);
   const [historyNonce, setHistoryNonce] = useState(0);
@@ -40,23 +40,31 @@ export function useSubmissionHistory(entry: AuthorProject, onRefresh: () => Prom
     };
   }, [projectId, historyNonce]);
 
-  // History has no project lock or publication data. Re-read the project before unlocking it.
-  const latest = entry.latestSubmission;
-  const newerReview = resolvedReview(
-    latest,
-    submissions.find((item) => item.id === latest?.id),
-  );
-  useEffect(() => {
-    if (newerReview) void onRefresh();
-  }, [newerReview, onRefresh]);
-
   const retrySubmissions = useCallback(() => {
     setHistoryNonce((n) => n + 1);
   }, []);
+  // Only retry the stale read once per conflicting submission. Keep the
+  // existing manual retry available if the server is still behind.
+  const missing = review?.refresh === "history" ? entry.latestSubmission?.id : null;
+  useEffect(() => {
+    if (missing) retrySubmissions();
+  }, [missing, retrySubmissions]);
+
+  // History has no project lock or publication data. Let any in-flight
+  // write verification finish before requesting a complete project row.
+  const outdated = review?.refresh === "project" ? review.items[0]?.id : null;
+  const requested = useRef<string | null>(null);
+  useEffect(() => {
+    if (!outdated) requested.current = null;
+    else if (!refreshing && requested.current !== outdated) {
+      requested.current = outdated;
+      void onRefresh();
+    }
+  }, [outdated, refreshing, onRefresh]);
 
   return {
-    reviewOutdated: Boolean(newerReview),
-    submissions: submissions.map((item) => resolvedReview(item, latest) ?? item),
+    reviewOutdated: Boolean(outdated),
+    submissions: review?.items ?? [],
     submissionsLoading,
     submissionError,
     retrySubmissions,

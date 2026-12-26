@@ -11,6 +11,7 @@ import {
 } from "../web/src/features/projects/authoring/regexSelection";
 import { countProjects } from "../web/src/features/projects/projectList";
 import {
+  reconcileHistory,
   reconcileProjectRead,
   refreshedProjects,
   verifyProjectWrite,
@@ -113,6 +114,19 @@ it("keeps a review decision when list and editor reads for one project arrive ou
   const resubmitted = read(4, "pending", "b");
   expect(reconcileProjectRead(rejected, resubmitted)).toEqual(resubmitted);
   expect(reconcileProjectRead(resubmitted, rejected)).toEqual(resubmitted);
+});
+
+it("refreshes only the lagging side of the submission timeline", () => {
+  const a: { id: string; status: "pending" | "rejected" } = { id: "a", status: "pending" };
+  const b = { id: "b", status: "pending" } as const;
+  const rejected = { ...a, status: "rejected" } as const;
+  const history = [b, rejected];
+  expect(reconcileHistory(null, [a]).refresh).toBe("project");
+  expect(reconcileHistory(rejected, history).refresh).toBe("project");
+  expect(reconcileHistory(b, history).refresh).toBeNull();
+  expect(reconcileHistory(b, [a])).toEqual({ refresh: "history", items: [b] });
+  expect(reconcileHistory(rejected, [a]).items).toEqual([rejected]);
+  expect(reconcileHistory(a, [a])).toEqual({ refresh: null, items: [a] });
 });
 
 it("keeps a deleted project out of a lagging list response", () => {

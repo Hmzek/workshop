@@ -266,13 +266,14 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setWorkingVersionId,
     setRowVersion,
   });
-  const { readOnly, ensureEditableVersion } = access;
+  const history = useSubmissionHistory(entry, onRefresh, props.refreshing);
+  const { ensureEditableVersion } = access;
+  const readOnly = access.readOnly || history.reviewOutdated;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
   const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
   const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const coverUrl = useSavedImage(coverSource, api.authorCover);
-  const history = useSubmissionHistory(entry, onRefresh);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     assets.pending.worldbook?.raw,
