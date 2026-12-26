@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type AdminProject, api, formatUserError, type Recommendation } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useAdminLoad } from "./useAdminLoad";
 
+type RecommendationDraft = { project: Pick<AdminProject, "id" | "title">; comment: string } & (
+  | { kind: "add"; durationDays: 14 | 30 }
+  | { kind: "edit"; recommendationId: string }
+);
 type AdminRecommendationsOptions = { onError: (message: string) => void; onNotice: (message: string) => void };
 export function useAdminRecommendations({ onError, onNotice }: AdminRecommendationsOptions) {
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
@@ -13,9 +17,8 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
   const [recSearched, setRecSearched] = useState(false);
   const [recSearching, setRecSearching] = useState(false);
   const [recSearchError, setRecSearchError] = useState<string | null>(null);
-  const [selectedProject, setSelectedProject] = useState<AdminProject | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [comment, setComment] = useState("");
+  const [draft, setDraft] = useState<RecommendationDraft | null>(null);
+  const removedIds = useRef(new Set<string>());
   const { busy: recBusy, run: runRec } = useAsyncAction();
   const [recRefreshError, setRecRefreshError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Recommendation | null>(null);
@@ -40,36 +43,35 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     }
   }
 
-  function pickProject(project: AdminProject): void {
-    const existing = recommendations.find((item) => item.project.id === project.id);
+  function changeDraft(next: RecommendationDraft | null): void {
     searchGuard.invalidate();
     setRecSearching(false);
-    setSelectedProject(project);
-    setEditingId(null);
-    setComment(existing?.comment ?? "");
+    setRecSearchError(null);
+    setDraft(next);
+  }
+
+  function pickProject(project: AdminProject): void {
+    const existing = recommendations.find((item) => item.project.id === project.id);
+    changeDraft({ kind: "add", project, comment: existing?.comment ?? "", durationDays: 30 });
   }
 
   function editRecommendation(item: Recommendation): void {
-    searchGuard.invalidate();
-    setRecSearching(false);
-    setSelectedProject(null);
-    setEditingId(item.project.id);
-    setComment(item.comment);
+    changeDraft({ kind: "edit", project: item.project, recommendationId: item.id, comment: item.comment });
   }
 
-  function clearRecommendationForm(): void {
-    searchGuard.invalidate();
-    setRecSearching(false);
-    setSelectedProject(null);
-    setEditingId(null);
-    setComment("");
-  }
-
-  async function reloadRecommendationsList(isCurrent: () => boolean): Promise<void> {
+  async function reloadRecommendationsList(
+    isCurrent: () => boolean,
+    saved?: Pick<Recommendation, "id" | "comment">,
+  ): Promise<void> {
     try {
       const list = await api.recommendations();
       if (!isCurrent()) return;
-      setRecommendations(list.items);
+      // A successful public read may still predate the confirmed write.
+      if (saved && !list.items.some((row) => row.id === saved.id && row.comment === saved.comment)) {
+        setRecRefreshError("精选列表还没有显示这次更改，请稍后重新加载。");
+        return;
+      }
+      setRecommendations(list.items.filter((row) => !removedIds.current.has(row.id)));
       setRecRefreshError(null);
     } catch (value) {
       if (!isCurrent()) return;
@@ -81,31 +83,30 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     await runRec((isCurrent) => reloadRecommendationsList(isCurrent));
   }
 
-  async function saveRecommendation(durationDays: 14 | 30 = 30): Promise<void> {
-    const projectId = editingId ?? selectedProject?.id;
-    if (!projectId) return;
+  async function saveRecommendation(): Promise<void> {
+    if (!draft) return;
+    const projectId = draft.project.id;
     await runRec(async (isCurrent) => {
       try {
         const project = await api.project(projectId);
         if (!isCurrent()) return;
         if (!project.publishedVersionId) throw new Error("项目没有公开版本");
-        await api.updateRecommendation(projectId, {
-          comment,
+        const saved = await api.updateRecommendation(projectId, {
+          comment: draft.comment,
           projectVersionId: project.publishedVersionId,
-          ...(editingId ? {} : { durationDays }),
+          ...(draft.kind === "add" ? { durationDays: draft.durationDays } : {}),
         });
         if (!isCurrent()) return;
-        clearRecommendationForm();
+        changeDraft(null);
         setRecSearch("");
         setRecResults([]);
         setRecSearched(false);
         onNotice("编辑精选已保存。");
+        await reloadRecommendationsList(isCurrent, saved);
       } catch (value) {
         if (!isCurrent()) return;
         onError(`精选保存失败：${formatUserError(value)}`);
-        return;
       }
-      await reloadRecommendationsList(isCurrent);
     });
   }
 
@@ -117,7 +118,9 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
         await api.deleteRecommendation(target.project.id, target.id);
         if (!isCurrent()) return;
         setRemoveTarget(null);
-        if ((editingId ?? selectedProject?.id) === target.project.id) clearRecommendationForm();
+        removedIds.current.add(target.id);
+        setRecommendations((previous) => previous.filter((row) => row.id !== target.id));
+        if (draft?.kind === "edit" && draft.recommendationId === target.id) changeDraft(null);
         onNotice("编辑精选已移除。");
       } catch (value) {
         if (!isCurrent()) return;
@@ -129,12 +132,10 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
   }
   return {
     recommendations,
-    comment,
+    draft,
     editRecommendation,
     setRemoveTarget,
-    editingId,
-    selectedProject,
-    clearRecommendationForm,
+    clearRecommendationForm: () => changeDraft(null),
     recSearch,
     setRecSearch,
     searchRecommendationProjects,
@@ -143,7 +144,12 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     recResults,
     pickProject,
     recSearched,
-    setComment,
+    setComment: (comment: string) => {
+      if (draft) setDraft({ ...draft, comment });
+    },
+    setDurationDays: (durationDays: 14 | 30) => {
+      if (draft?.kind === "add") setDraft({ ...draft, durationDays });
+    },
     recBusy,
     recRefreshError,
     refreshRecommendations,

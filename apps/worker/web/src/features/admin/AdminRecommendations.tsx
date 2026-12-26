@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
@@ -18,11 +17,10 @@ import type { useAdminRecommendations } from "./useAdminRecommendations";
 
 export function AdminRecommendations({
   recommendations,
-  comment,
+  draft,
   editRecommendation,
   setRemoveTarget,
-  editingId,
-  selectedProject,
+  setDurationDays,
   clearRecommendationForm,
   recSearch,
   setRecSearch,
@@ -36,9 +34,8 @@ export function AdminRecommendations({
   recBusy,
   recRefreshError,
   refreshRecommendations,
-  saveRecommendation,
-}: ReturnType<typeof useAdminRecommendations>) {
-  const [durationDays, setDurationDays] = useState<14 | 30>(30);
+  onSave,
+}: Omit<ReturnType<typeof useAdminRecommendations>, "saveRecommendation"> & { onSave: () => void }) {
   if (recRefreshError) {
     return (
       <Card className={ADMIN_CARD_CLASS}>
@@ -106,15 +103,11 @@ export function AdminRecommendations({
           ))
         )}
       </div>
-      <h3 className={ADMIN_SUBHEADING_CLASS}>{editingId ? "编辑精选" : "添加精选"}</h3>
-      {editingId || selectedProject ? (
+      <h3 className={ADMIN_SUBHEADING_CLASS}>{draft?.kind === "edit" ? "编辑精选" : "添加精选"}</h3>
+      {draft ? (
         <FieldHint>
           已选项目：
-          <strong className="text-ink">
-            {editingId
-              ? recommendations.find((item) => item.project.id === editingId)?.project.title
-              : selectedProject?.title}
-          </strong>
+          <strong className="text-ink">{draft.project.title}</strong>
           <button
             type="button"
             className="ml-2 cursor-pointer border-0 bg-transparent p-0 font-inherit text-accent underline hover:text-accent-strong"
@@ -189,14 +182,14 @@ export function AdminRecommendations({
           ) : null}
         </>
       )}
-      {editingId || selectedProject ? (
+      {draft ? (
         <div className="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
-          {!editingId ? (
+          {draft.kind === "add" ? (
             <FieldLabel className="gap-1.5 font-normal text-muted">
               有效期
               <select
                 className={ADMIN_SELECT_CLASS}
-                value={durationDays}
+                value={draft.durationDays}
                 disabled={recBusy}
                 onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
               >
@@ -210,20 +203,20 @@ export function AdminRecommendations({
             <Input
               className={ADMIN_INPUT_CLASS}
               disabled={recBusy}
-              value={comment}
+              value={draft.comment}
               onChange={(event) => setComment(event.target.value)}
             />
           </FieldLabel>
         </div>
       ) : null}
-      {editingId || selectedProject ? (
+      {draft ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="default"
             className="max-sm:min-h-11"
-            disabled={recBusy || !comment.trim()}
-            onClick={() => void saveRecommendation(durationDays)}
+            disabled={recBusy || !draft.comment.trim()}
+            onClick={onSave}
           >
             {recBusy ? "保存中…" : "保存精选"}
           </Button>

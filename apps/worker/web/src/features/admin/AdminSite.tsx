@@ -16,8 +16,8 @@ export function AdminSite({
   setAnnouncementInput,
   siteText,
   setSiteText,
-  saveSite,
-}: ReturnType<typeof useAdminSite>) {
+  onSave,
+}: Omit<ReturnType<typeof useAdminSite>, "saveSite"> & { onSave: () => void }) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>
@@ -73,7 +73,7 @@ export function AdminSite({
       </details>
 
       <div>
-        <Button type="button" variant="default" className="max-sm:min-h-11" onClick={() => void saveSite()}>
+        <Button type="button" variant="default" className="max-sm:min-h-11" onClick={onSave}>
           保存站点设置
         </Button>
       </div>

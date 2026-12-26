@@ -61,10 +61,11 @@ export function useAdminProjects({
     setIncludeDeleted(applied.current.includeDeleted);
   }
 
-  async function toggleProjectVisibility(project: AdminProject): Promise<void> {
+  async function toggleProjectVisibility(project: AdminProject, isCurrent: () => boolean): Promise<void> {
     const next = project.visibility === "public" ? "private" : "public";
     try {
       const result = await api.setVisibility(project.id, project.rowVersion, next);
+      if (!isCurrent()) return;
       acceptWrite();
       setProjects((prev) =>
         prev.map((item) =>
@@ -73,14 +74,15 @@ export function useAdminProjects({
       );
       onNotice(next === "private" ? `已将《${project.title}》设为私有（下架）。` : `已恢复公开《${project.title}》。`);
     } catch (value) {
-      onError(`更新项目可见性失败：${formatUserError(value)}`);
+      if (isCurrent()) onError(`更新项目可见性失败：${formatUserError(value)}`);
     }
   }
 
-  async function toggleProjectArchive(project: AdminProject): Promise<void> {
+  async function toggleProjectArchive(project: AdminProject, isCurrent: () => boolean): Promise<void> {
     const next = !project.archivedAt;
     try {
       const result = await api.setArchive(project.id, project.rowVersion, next);
+      if (!isCurrent()) return;
       acceptWrite();
       setProjects((prev) =>
         prev.map((item) =>
@@ -89,25 +91,27 @@ export function useAdminProjects({
       );
       onNotice(next ? `已归档《${project.title}》。` : `已取消《${project.title}》的归档状态。`);
     } catch (value) {
-      onError(`更新项目归档状态失败：${formatUserError(value)}`);
+      if (isCurrent()) onError(`更新项目归档状态失败：${formatUserError(value)}`);
     }
   }
 
-  async function removeAdminProject(project: AdminProject): Promise<void> {
+  async function removeAdminProject(project: AdminProject, isCurrent: () => boolean): Promise<void> {
     try {
       await api.deleteProject(project.id, project.rowVersion);
+      if (!isCurrent()) return;
       acceptWrite();
       setProjects((prev) => prev.filter((item) => item.id !== project.id));
       if (applied.current.includeDeleted) void reloadAfterDelete();
       onNotice(`已删除项目《${project.title}》。`);
     } catch (value) {
-      onError(`删除项目失败：${formatUserError(value)}`);
+      if (isCurrent()) onError(`删除项目失败：${formatUserError(value)}`);
     }
   }
 
-  async function restoreAdminProject(project: AdminProject): Promise<void> {
+  async function restoreAdminProject(project: AdminProject, isCurrent: () => boolean): Promise<void> {
     try {
       const result = await api.restoreProject(project.id, project.rowVersion);
+      if (!isCurrent()) return;
       acceptWrite();
       setProjects((prev) =>
         prev.map((item) =>
@@ -118,7 +122,7 @@ export function useAdminProjects({
       );
       onNotice(`已恢复项目《${project.title}》，当前默认设为私有状态。`);
     } catch (value) {
-      onError(`恢复项目失败：${formatUserError(value)}`);
+      if (isCurrent()) onError(`恢复项目失败：${formatUserError(value)}`);
     }
   }
 

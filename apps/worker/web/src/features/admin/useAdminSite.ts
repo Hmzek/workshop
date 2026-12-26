@@ -53,7 +53,7 @@ export function useAdminSite({
     setSiteText(JSON.stringify(parsed.extra, null, 2));
   }
 
-  async function saveSite(): Promise<void> {
+  async function saveSite(isCurrent: () => boolean): Promise<void> {
     try {
       const built = buildSitePayload(siteText, communityInviteInput, announcementInput);
       if (!built.ok) {
@@ -61,10 +61,11 @@ export function useAdminSite({
         return;
       }
       const updated = await api.updateSite({ siteContent: built.siteContent });
+      if (!isCurrent()) return;
       hydrateSite(updated);
       onNotice("站点设置已保存。");
     } catch (value) {
-      onError(`站点设置保存失败：${formatUserError(value)}`);
+      if (isCurrent()) onError(`站点设置保存失败：${formatUserError(value)}`);
     }
   }
 

@@ -53,16 +53,16 @@ export function AdminTools({
     danger?: boolean;
     expectedInput?: string;
     expectedLabel?: string;
-    run: () => Promise<void>;
+    run: (isCurrent: () => boolean) => Promise<void>;
   } | null>(null);
   const { busy: writeBusy, run: runWrite } = useAsyncAction();
 
   async function confirmWrite(): Promise<void> {
     if (!pendingWrite) return;
     const task = pendingWrite;
-    await runWrite(async () => {
-      await task.run();
-      setPendingWrite(null);
+    await runWrite(async (isCurrent) => {
+      await task.run(isCurrent);
+      if (isCurrent()) setPendingWrite(null);
     });
   }
 
@@ -82,7 +82,7 @@ export function AdminTools({
   const projects = useAdminProjects({ onError, onNotice });
   const site = useAdminSite({ onError, onNotice });
   const auditState = useAdminAudit();
-  const { saveRecommendation } = recommendationsState;
+  const { draft, saveRecommendation } = recommendationsState;
   const loads = {
     site: site.load,
     projects: projects.load,
@@ -149,7 +149,7 @@ export function AdminTools({
       {section === "site" && ready ? (
         <AdminSite
           {...site}
-          saveSite={async () => {
+          onSave={() => {
             setPendingWrite({
               title: "保存站点设置",
               description: "社区邀请链接与顶部公告将立即生效。请确认输入内容。",
@@ -167,7 +167,7 @@ export function AdminTools({
             setPendingWrite({
               title: nextLabel,
               description: `确定将《${project.title}》${nextLabel}吗？`,
-              run: () => projects.toggleProjectVisibility(project),
+              run: (isCurrent) => projects.toggleProjectVisibility(project, isCurrent),
             });
           }}
           onToggleArchive={(project) => {
@@ -177,7 +177,7 @@ export function AdminTools({
               description: project.archivedAt
                 ? `确定取消《${project.title}》的归档状态吗？`
                 : `确定将《${project.title}》归档吗？归档后不会出现在「发现」推荐中，且无法提交新版本。`,
-              run: () => projects.toggleProjectArchive(project),
+              run: (isCurrent) => projects.toggleProjectArchive(project, isCurrent),
             });
           }}
           onDeleteProject={(project) => {
@@ -188,7 +188,7 @@ export function AdminTools({
               danger: true,
               expectedInput: project.title,
               expectedLabel: "请复制并输入以下项目名称以确认删除：",
-              run: () => projects.removeAdminProject(project),
+              run: (isCurrent) => projects.removeAdminProject(project, isCurrent),
             });
           }}
           onRestoreProject={(project) => {
@@ -196,7 +196,7 @@ export function AdminTools({
               title: "恢复项目",
               description: `确定恢复已删除项目《${project.title}》（作者：${project.author.name}）吗？恢复后项目默认处于私有状态，确认内容无误后再决定是否恢复公开。`,
               confirmLabel: "确认恢复",
-              run: () => projects.restoreAdminProject(project),
+              run: (isCurrent) => projects.restoreAdminProject(project, isCurrent),
             });
           }}
         />
@@ -212,11 +212,12 @@ export function AdminTools({
       {section === "recommendations" && ready ? (
         <AdminRecommendations
           {...recommendationsState}
-          saveRecommendation={async (days) => {
+          onSave={() => {
+            if (!draft) return;
             setPendingWrite({
               title: "保存编辑精选",
-              description: "保存对当前公开版本的推荐及评语。",
-              run: () => saveRecommendation(days),
+              description: `将以你的名义，为《${draft.project.title}》保存时的公开版本新增或更新推荐。其他人的推荐不受影响。`,
+              run: saveRecommendation,
             });
           }}
         />
