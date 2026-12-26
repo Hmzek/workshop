@@ -10,6 +10,7 @@ import {
   outcomeUnknown,
   type Recovery,
   recoverDraftWrite,
+  sendDraftWrite,
 } from "./draftWrite";
 import { mergedRegexUpload } from "./preview";
 import { coverAssetUrl, type useCoverWrites } from "./useCoverWrites";
@@ -179,7 +180,7 @@ export async function runRecoverableDraftFlush(
       void onRefresh().catch(() => undefined);
     } else if (target.forked || result.rowVersion > target.rowVersion) {
       void onRefresh().catch(() => {
-        noteWrite(id, Math.max(0, result.rowVersion - 1));
+        if (isCurrent()) noteWrite(id, Math.max(0, result.rowVersion - 1));
       });
     }
     return false;
@@ -225,9 +226,10 @@ export async function runRecoverableDraftFlush(
       result.savedMetadata = true;
     }
     try {
-      const receipt = await api.patchProject(id, before, metadataPayload(patch));
+      const receipt = await sendDraftWrite(id, before, isCurrent, () =>
+        api.patchProject(id, before, metadataPayload(patch)),
+      );
       if (!isCurrent()) return false;
-      if (receipt.rowVersion !== before + 1) throw new Error();
       apply(receipt.rowVersion);
       return true;
     } catch (error) {
@@ -261,11 +263,8 @@ export async function runRecoverableDraftFlush(
       }
       const { kind, file } = command;
       const before = result.rowVersion;
-      async function upload() {
-        const receipt = await api.uploadFile(id, versionId, before, kind, file);
-        if (!receipt || receipt.rowVersion !== before + 1) throw new Error();
-        return receipt;
-      }
+      const upload = () =>
+        sendDraftWrite(id, before, isCurrent, () => api.uploadFile(id, versionId, before, kind, file));
       function apply(
         receipt: Pick<AuthorProject, "rowVersion" | "authorTokenEstimate"> & { unmatchedTokenEntries?: number },
         recovered = false,

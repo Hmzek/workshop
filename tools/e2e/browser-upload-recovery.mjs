@@ -50,6 +50,50 @@ function makeRegexJson(name) {
   ]);
 }
 
+async function checkReopenBeforeReceipt(page, editor, project) {
+  const endpoint = "**/api/v1/projects/" + project.id;
+  const release = Promise.withResolvers();
+  let reads = 0;
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/me/projects")) reads++;
+    if (request.method() === "PATCH") writes++;
+  });
+  await page.route(
+    endpoint,
+    async (route) => {
+      const committed = await route.fetch();
+      assert(committed.ok(), "metadata committed before the editor closed");
+      await release.promise;
+      await route.fulfill({ status: 504, body: "lost receipt" });
+    },
+    { times: 1 },
+  );
+  const summary = editor.getByRole("textbox", { name: /卡片简介/ });
+  await editor
+    .getByRole("tab", { name: /^作品资料/ })
+    .first()
+    .click();
+  await summary.fill("关闭前保存的简介");
+  const response = page.waitForResponse(endpoint);
+  try {
+    await Promise.all([
+      page.waitForRequest(endpoint),
+      editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
+    ]);
+    await editor.getByRole("button", { name: "返回我的项目" }).click();
+    await page.getByRole("button", { name: "放弃并返回" }).click();
+    await editor.waitFor({ state: "hidden" });
+  } finally {
+    release.resolve();
+  }
+  await response;
+  const before = reads;
+  await page.locator(".workspace-project-row").filter({ hasText: project.title }).click();
+  assert((await summary.inputValue()) === "关闭前保存的简介", "reopen uses the stored draft after a late receipt");
+  assert(reads === before + 1 && writes === 1, "reopen verifies once and never resends the write");
+}
+
 export async function runUploadRecoveryChecks(ctx) {
   const { base, browser, observePage, api, check } = ctx;
 
@@ -117,6 +161,7 @@ export async function runUploadRecoveryChecks(ctx) {
       const rxRow = editor.getByRole("region", { name: "正则" });
       await wbRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });
       await rxRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });
+      await checkReopenBeforeReceipt(page, editor, project);
     } finally {
       await closeContext(context);
     }

@@ -2,7 +2,7 @@ import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import { type AuthorProject, api } from "../../../api";
 import { metadataPayload } from "../projectMetadata";
 import { captureDraftFlushScope, type DraftFlushOperation } from "./draftFlush";
-import { outcomeUnknown, recoverDraftWrite } from "./draftWrite";
+import { outcomeUnknown, recoverDraftWrite, sendDraftWrite } from "./draftWrite";
 import {
   createLazyVersionForker,
   type EditableVersionTarget,
@@ -65,9 +65,10 @@ export function useLazyVersionFork(input: {
     const scope = captureDraftFlushScope(operation.assets);
     const saved = workingVersionId ? operation.saved : operation.form;
     const create = async () => {
-      const receipt = await api.createVersion(projectId, rowVersion, metadataPayload(saved));
-      if (!receipt.versionId || receipt.versionId === workingVersionId || receipt.rowVersion !== rowVersion + 1)
-        throw new Error();
+      const receipt = await sendDraftWrite(projectId, rowVersion, scope.isCurrent, () =>
+        api.createVersion(projectId, rowVersion, metadataPayload(saved)),
+      );
+      if (!receipt.versionId || receipt.versionId === workingVersionId) throw new Error();
       return receipt;
     };
     function apply({ versionId, rowVersion: next }: { versionId: string; rowVersion: number }) {

@@ -37,6 +37,26 @@ export function noteWrite(id: string, before: number) {
   };
 }
 
+// Register before dispatch so closing the editor cannot hide an in-flight
+// write. A rejection is definitive, even if the editor has since closed.
+export async function sendDraftWrite<T extends { rowVersion: number }>(
+  id: string,
+  before: number,
+  active: () => boolean,
+  send: () => Promise<T>,
+): Promise<T> {
+  const clear = noteWrite(id, before);
+  try {
+    const receipt = await send();
+    if (!receipt || receipt.rowVersion !== before + 1) throw new Error();
+    if (active()) clear();
+    return receipt;
+  } catch (error) {
+    if (!outcomeUnknown(error)) clear();
+    throw error;
+  }
+}
+
 export function needsDraftRead(item: AuthorProject) {
   const pending = checking.get(item.project.id);
   return pending?.session === getSessionGeneration() && item.rowVersion <= pending.before;

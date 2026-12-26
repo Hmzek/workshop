@@ -11,7 +11,7 @@ import {
   runRecoverableDraftFlush,
   unmatchedTokenNotice,
 } from "./draftFlush";
-import { type DraftCommand, noteWrite, outcomeUnknown, recoverDraftWrite } from "./draftWrite";
+import { type DraftCommand, noteWrite, outcomeUnknown, recoverDraftWrite, sendDraftWrite } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
 import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
@@ -65,11 +65,9 @@ function runDraftWrite(
   const id = entry.project.id;
   const scope = captureDraftFlushScope(assets);
   const { session, isCurrent: active, selectionVer } = scope;
-  const clearMarker = noteWrite(id, before);
   const submit = command.kind === "submit";
   const carriedNotice = writeOpts?.tokenNotice ?? "";
   function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
-    clearMarker();
     setRecovery(null);
     options.setRowVersion((n) => Math.max(n, rowVersion));
     if (submit) {
@@ -79,12 +77,12 @@ function runDraftWrite(
   }
 
   async function write() {
-    const result =
+    const result = await sendDraftWrite(id, before, active, async () =>
       command.kind === "submit"
-        ? await api.submitProject(id, versionId, before, command.body)
-        : await api.uploadFile(id, versionId, before, command.kind, command.file);
+        ? api.submitProject(id, versionId, before, command.body)
+        : api.uploadFile(id, versionId, before, command.kind, command.file),
+    );
     if (!active()) return;
-    if (!result || result.rowVersion !== before + 1) throw new Error();
     const tokenNotice = unmatchedTokenNotice(result);
     apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined, tokenNotice);
     const notice = success + carriedNotice + tokenNotice;
@@ -100,11 +98,10 @@ function runDraftWrite(
     } catch (reason) {
       if (!active()) return;
       if (!outcomeUnknown(reason)) {
-        clearMarker();
         onError(formatUserError(reason) + carriedNotice);
         if (writeOpts?.flushedBeforeSubmit || writeOpts?.forkedBeforeWrite) {
           void onRefresh().catch(() => {
-            noteWrite(id, Math.max(0, before - 1));
+            if (active()) noteWrite(id, Math.max(0, before - 1));
           });
         }
         return;

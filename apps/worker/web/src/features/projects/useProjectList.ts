@@ -124,7 +124,7 @@ function useProjectCoverRows(
               select({ id, tab: "profile", nonce: selectionNonceRef.current });
             } else onError("无法读取已保存的封面状态，请重试。");
           });
-        } else if (verify) {
+        } else if (needsDraftRead(item)) {
           void readDraft(id)
             .then((snapshot) => {
               if (openingRequest.current !== request || session !== getSessionGeneration()) return;
