@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import { type AuthorProject, api } from "../../../api";
 import { metadataPayload } from "../projectMetadata";
 import { captureDraftFlushScope, type DraftFlushOperation } from "./draftFlush";
@@ -17,7 +17,6 @@ export function useLazyVersionFork(input: {
   archived: boolean;
   canAuthor: boolean;
   submittedVersionId: string | null;
-  localVersion: { current: string | null };
   setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
   setRowVersion: Dispatch<SetStateAction<number>>;
 }) {
@@ -28,11 +27,11 @@ export function useLazyVersionFork(input: {
     archived,
     canAuthor,
     submittedVersionId,
-    localVersion,
     setWorkingVersionId,
     setRowVersion,
   } = input;
   const projectId = entry.project.id;
+  const [confirmedReplacement, setConfirmedReplacement] = useState<string | null>(null);
   const access = resolveEditorVersionAccess({
     workingVersionId,
     publishedVersionId: entry.project.publishedVersionId ?? null,
@@ -50,7 +49,6 @@ export function useLazyVersionFork(input: {
   }, [projectId]);
 
   function acceptVersion(versionId: string, next: number) {
-    localVersion.current = versionId;
     setWorkingVersionId(versionId);
     setRowVersion((current) => Math.max(current, next));
   }
@@ -73,7 +71,10 @@ export function useLazyVersionFork(input: {
     };
     function apply({ versionId, rowVersion: next }: { versionId: string; rowVersion: number }) {
       if (!scope.isCurrent()) return;
-      if (!manual) acceptVersion(versionId, next);
+      // Only the specific draft the author agreed to create may replace
+      // unsaved input when the corresponding list snapshot is received.
+      if (manual) setConfirmedReplacement(versionId);
+      else acceptVersion(versionId, next);
       if (!workingVersionId) operation.setSavedForm(JSON.stringify(saved));
     }
 
@@ -120,5 +121,5 @@ export function useLazyVersionFork(input: {
     }
   }
 
-  return { ...access, ensureEditableVersion, acceptVersion };
+  return { ...access, ensureEditableVersion, acceptVersion, confirmedReplacement };
 }

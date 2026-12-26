@@ -1,6 +1,6 @@
 import type { CoverCrop } from "@workshop/contracts";
 import { CONTENT_CARRIER_LABELS } from "@workshop/domain";
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { AuthorCollection, AuthorProject, ReportRequiredError, UserFacingError } from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
@@ -36,7 +36,6 @@ import {
   applyWorldbookEstimate,
   readSavedMetadata,
   useEditorProjectSync,
-  useEditorWriteVersion,
   useInvalidateAssetsOnClose,
   useWorldbookTokenPreview,
 } from "./useEditorSync";
@@ -226,11 +225,11 @@ function useEditorWrites(entry: AuthorProject) {
   const pending = writing || Boolean(recovery);
   // Reopening can read the old version before a previous editor's request
   // commits. Its receipt cannot replace this form or give it a newer lock.
-  const outdated = useSyncExternalStore(
+  const staleWrite = useSyncExternalStore(
     subscribeDraftWrites,
     () => confirmedDraftVersion(entry.project.id) > Math.max(rowVersion, entry.rowVersion),
   );
-  return { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, outdated };
+  return { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, staleWrite };
 }
 
 export function useProjectEditorState(props: ProjectEditorProps) {
@@ -241,14 +240,12 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
   const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
-  const { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, outdated } =
+  const { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, staleWrite } =
     useEditorWrites(entry);
-  const busy = pending || outdated;
   const interactions = useEditorInteractions();
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const cover = usePendingCover(props.checkCover);
   const clearCover = cover.clear;
-  const localVersion = useRef<string | null>(null);
   const archived = Boolean(entry.project.archivedAt);
   const access = useLazyVersionFork({
     entry,
@@ -257,23 +254,14 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     archived,
     canAuthor,
     submittedVersionId,
-    localVersion,
     setWorkingVersionId,
     setRowVersion,
   });
   const { readOnly, ensureEditableVersion } = access;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
-  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
+  const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
   const { reset: resetAssets, worldbook, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
-  const { openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
-    entry,
-    workingVersionId,
-    savedForm,
-    hasPendingFiles,
-    busy,
-    setRowVersion,
-  );
   const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
     useDraftCoverAndHistory(entry.project.id, coverSource);
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
@@ -312,14 +300,16 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
 
   useBeforeUnload(dirty || interactions.membershipDirty || pending, onDirtyChange);
-  useEditorProjectSync({
-    busy,
+  const { openedCoverUrl, conflict, rejectCover } = useEditorProjectSync({
+    busy: pending || staleWrite,
     entry,
     workingVersionId,
     rowVersion,
-    localVersion,
-    openedCoverUrl,
-    openedTokenEstimate,
+    savedForm,
+    draftDirty: metadataDirty || hasPendingFiles || cover.checking || parsingAssets > 0,
+    verifyingCover: cover.requiresRead,
+    confirmedReplacement: access.confirmedReplacement,
+    setRowVersion,
     resetAssets,
     clearCover,
     setCoverSource,
@@ -327,6 +317,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setSavedForm,
     setWorkingVersionId,
   });
+  const outdated = staleWrite || conflict;
+  const busy = pending || outdated;
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
@@ -397,6 +389,9 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     busy,
     setBusy,
     pending: Boolean(cover.pending),
+    openedCoverUrl: openedCoverUrl.current,
+    pendingContent: assets.pendingKinds.length > 0 || parsingAssets > 0 || interactions.galleryPending,
+    onConflict: rejectCover,
     currentGeneration: () => assetGeneration.current,
     apply: (fresh, fields) =>
       applyRecoveredCover(fresh, fields, {

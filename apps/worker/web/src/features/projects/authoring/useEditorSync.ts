@@ -1,5 +1,14 @@
 import { summarizeWorldbookTokens } from "@workshop/domain";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AuthorProject } from "../../../api";
 import {
   authorTokenEstimateToForm,
@@ -9,72 +18,91 @@ import {
 } from "../projectMetadata";
 import { coverAssetUrl } from "./useCoverWrites";
 
+// Project identity and an explicit full reload remount the editor in MyProjects.
+// A list refresh alone must not replace local input or advance its write lock.
 export function useEditorProjectSync(input: {
   busy: boolean;
   entry: AuthorProject;
   workingVersionId: string | null;
   rowVersion: number;
-  localVersion: { current: string | null };
-  openedCoverUrl: { current: string | null };
-  openedTokenEstimate: { current: string };
+  savedForm: string;
+  draftDirty: boolean;
+  verifyingCover: boolean;
+  confirmedReplacement: string | null;
   resetAssets: () => void;
   clearCover: () => void;
   setCoverSource: Dispatch<SetStateAction<{ url: string | null; file?: File }>>;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   setSavedForm: Dispatch<SetStateAction<string>>;
   setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
+  setRowVersion: Dispatch<SetStateAction<number>>;
 }) {
   const {
     busy,
     entry,
     workingVersionId,
     rowVersion,
-    localVersion,
-    openedCoverUrl,
-    openedTokenEstimate,
+    savedForm,
+    draftDirty,
     resetAssets,
     clearCover,
     setCoverSource,
     setForm,
     setSavedForm,
     setWorkingVersionId,
+    setRowVersion,
   } = input;
-  const resetIdentity = useRef<{ projectId: string; versionId: string | null } | null>(null);
+  const openedCoverUrl = useRef(entry.project.coverUrl);
+  const openedTokenEstimate = useRef(JSON.stringify(entry.tokenEstimate ?? null));
+  const [coverConflict, setCoverConflict] = useState(false);
+  const switching = entry.workingVersionId !== workingVersionId;
+  const authorized = switching
+    ? input.confirmedReplacement && input.confirmedReplacement === entry.workingVersionId
+    : input.verifyingCover;
+  const conflict = coverConflict || (entry.rowVersion > rowVersion && draftDirty && !authorized);
+
   useEffect(() => {
-    if (
-      resetIdentity.current?.projectId === entry.project.id &&
-      (busy || resetIdentity.current.versionId === entry.workingVersionId)
+    if (busy || conflict || entry.rowVersion <= rowVersion) return;
+    const snapshot = projectForm(entry.project, entry);
+    const saved = JSON.stringify(snapshot);
+    const estimate = JSON.stringify(entry.tokenEstimate ?? null);
+    if (switching) {
+      resetAssets();
+      clearCover();
+      openedCoverUrl.current = entry.project.coverUrl;
+      openedTokenEstimate.current = estimate;
+      setCoverSource({ url: entry.project.coverUrl });
+      setForm(snapshot);
+      setSavedForm(saved);
+      setWorkingVersionId(entry.workingVersionId);
+    } else if (
+      draftDirty ||
+      entry.project.coverUrl !== openedCoverUrl.current ||
+      estimate !== openedTokenEstimate.current ||
+      saved !== savedForm
     ) {
+      // A local fork already adopted this version. A later cover read may
+      // confirm a different row, but only explicit recovery can drop the pick.
       return;
     }
-    const localReceipt = Boolean(localVersion.current && localVersion.current === workingVersionId);
-    if (localReceipt && entry.rowVersion < rowVersion && entry.workingVersionId !== workingVersionId) return;
-    resetIdentity.current = { projectId: entry.project.id, versionId: entry.workingVersionId };
-    localVersion.current = null;
-    if (localReceipt && workingVersionId === entry.workingVersionId && entry.rowVersion <= rowVersion) return;
-    resetAssets();
-    clearCover();
-    openedCoverUrl.current = entry.project.coverUrl;
-    openedTokenEstimate.current = JSON.stringify(entry.tokenEstimate ?? null);
-    setCoverSource({ url: entry.project.coverUrl });
-    setForm(projectForm(entry.project, entry));
-    setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
-    setWorkingVersionId(entry.workingVersionId);
+    setRowVersion((current) => Math.max(current, entry.rowVersion));
   }, [
     busy,
+    conflict,
     entry,
-    clearCover,
-    resetAssets,
-    workingVersionId,
+    switching,
     rowVersion,
-    openedCoverUrl,
-    openedTokenEstimate,
-    localVersion,
+    savedForm,
+    draftDirty,
+    resetAssets,
+    clearCover,
     setCoverSource,
     setForm,
     setSavedForm,
     setWorkingVersionId,
+    setRowVersion,
   ]);
+  return { openedCoverUrl, conflict, rejectCover: () => setCoverConflict(true) };
 }
 
 export function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
@@ -178,36 +206,4 @@ export function useWorldbookTokenPreview(
       ? ((rawForEstimate === rawForEntries ? entriesAnalysis : separateEstimateAnalysis)?.estimate ?? null)
       : (readOnlyEstimate ?? null),
   };
-}
-
-export function useEditorWriteVersion(
-  entry: AuthorProject,
-  workingVersionId: string | null,
-  savedForm: string,
-  hasPendingFiles: boolean,
-  busy: boolean,
-  setRowVersion: Dispatch<SetStateAction<number>>,
-) {
-  const rowVersionProjectId = useRef(entry.project.id);
-  const openedCoverUrl = useRef(entry.project.coverUrl);
-  const openedTokenEstimate = useRef(JSON.stringify(entry.tokenEstimate ?? null));
-  useEffect(() => {
-    if (rowVersionProjectId.current !== entry.project.id) {
-      rowVersionProjectId.current = entry.project.id;
-      openedTokenEstimate.current = JSON.stringify(entry.tokenEstimate ?? null);
-      setRowVersion(entry.rowVersion);
-      return;
-    }
-    if (busy) return;
-    if (
-      entry.workingVersionId !== workingVersionId ||
-      (!hasPendingFiles &&
-        entry.project.coverUrl === openedCoverUrl.current &&
-        JSON.stringify(entry.tokenEstimate ?? null) === openedTokenEstimate.current &&
-        JSON.stringify(projectForm(entry.project, entry)) === savedForm)
-    ) {
-      setRowVersion((current) => Math.max(current, entry.rowVersion));
-    }
-  }, [entry, workingVersionId, savedForm, hasPendingFiles, busy, setRowVersion]);
-  return { openedCoverUrl, openedTokenEstimate };
 }

@@ -17,6 +17,9 @@ export function useDraftCoverRecovery({
   busy,
   setBusy,
   pending,
+  openedCoverUrl,
+  pendingContent,
+  onConflict,
   currentGeneration,
   apply,
   onNotice,
@@ -30,6 +33,9 @@ export function useDraftCoverRecovery({
   busy: boolean;
   setBusy: Dispatch<SetStateAction<boolean>>;
   pending: boolean;
+  openedCoverUrl: string | null;
+  pendingContent: boolean;
+  onConflict: () => void;
   currentGeneration: () => number;
   apply: (fresh: AuthorProject, fields: ReturnType<typeof coverAndRest>["fields"]) => void;
   onNotice: (message: string) => void;
@@ -39,7 +45,8 @@ export function useDraftCoverRecovery({
   return async function readSavedCover() {
     if (busy || !workingVersionId) return;
     const previous = coverAndRest(JSON.parse(savedForm) as ProjectForm);
-    const hasUnsavedFraming = JSON.stringify(previous.fields) !== JSON.stringify(coverAndRest(form).fields);
+    const local = coverAndRest(form);
+    const hasUnsavedFraming = JSON.stringify(previous.fields) !== JSON.stringify(local.fields);
     const session = getSessionGeneration();
     const generation = currentGeneration();
     const active = () => session === getSessionGeneration() && generation === currentGeneration();
@@ -68,7 +75,18 @@ export function useDraftCoverRecovery({
         fresh.rowVersion < rowVersion ||
         JSON.stringify(previous.rest) !== JSON.stringify(next.rest)
       ) {
+        if (fresh && fresh.rowVersion > rowVersion) onConflict();
         onError("服务器上的其他资料或草稿已有变化。未保存的内容仍在此页，请先复制需要保留的文字，再重新打开项目核对。");
+        return;
+      }
+      // A row change alone may be another window's worldbook upload. Matching
+      // the previous cover also cannot prove which operation changed the row.
+      const protectingDraft = pendingContent || JSON.stringify(previous.rest) !== JSON.stringify(local.rest);
+      const coverChanged =
+        fresh.project.coverUrl !== openedCoverUrl || JSON.stringify(previous.fields) !== JSON.stringify(next.fields);
+      if (protectingDraft && fresh.rowVersion > rowVersion && (fresh.rowVersion !== rowVersion + 1 || !coverChanged)) {
+        onConflict();
+        onError("无法确认只有封面发生了变化。本页修改仍在，请先复制需要保留的文字，再重新打开项目核对。");
         return;
       }
       apply(fresh, next.fields);

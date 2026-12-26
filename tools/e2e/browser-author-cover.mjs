@@ -1,4 +1,4 @@
-import { assert } from "./harness.mjs";
+import { assert, tokens } from "./harness.mjs";
 
 async function openTab(editor, name) {
   await editor
@@ -13,6 +13,12 @@ export async function checkImageReplacement(page, editor) {
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
     "base64",
   );
+  const other = await page.context().newPage();
+  try {
+    await checkVersionRefresh(other, new URL(page.url()).origin, png);
+  } finally {
+    await other.close();
+  }
   for (const [id, upload] of [
     ["cover-file", "上传封面"],
     ["gallery-file-0", "上传展示图 1"],
@@ -85,6 +91,136 @@ export async function checkImageReplacement(page, editor) {
   await cover.getByRole("button", { name: "取消选择" }).click();
   assert((await zoom.inputValue()) === originalZoom, "cancel restores the saved cover framing");
   return checkUncertainCover(page, editor, row, cover, zoom, pick);
+}
+
+async function checkVersionRefresh(page, base, png) {
+  // A withdrawn submission provides a frozen source without publishing a test
+  // project in the catalogue shared by the rest of the browser suite.
+  async function write(path, method, data, before) {
+    const response = await page.request.fetch(base + "/api/v1/" + path, {
+      method,
+      data,
+      headers: { authorization: `Bearer ${tokens.author}`, ...(before ? { "if-match": String(before) } : {}) },
+    });
+    assert(response.ok(), `version refresh setup ${method} ${path} failed with ${response.status()}`);
+    return response.json();
+  }
+  const initial = "E2E 封面与展示图同步";
+  const created = await write("projects", "POST", { title: initial, projectType: "角色" });
+  const project = "projects/" + created.project.id;
+  const version = project + "/versions/" + created.workingVersionId;
+  const book = { entries: [{ uid: 1, key: ["渡口"], content: "<%_ var hold = 1; _%>" }] };
+  const file = await write(version + "/files/worldbook", "PUT", book, created.rowVersion);
+  const review = await write(version + "/submit", "POST", { gate: "missing", acknowledged: true }, file.rowVersion);
+  await write(project + "/submissions/" + review.submissionId + "/withdraw", "POST", undefined, review.rowVersion);
+
+  await page.goto(base);
+  await page.getByRole("button", { name: "我的项目", exact: true }).click();
+  await page.locator(".workspace-project-row").filter({ hasText: initial }).click();
+  const editor = page.getByRole("region", { name: / · 编辑项目$/ });
+  const title = editor.getByRole("textbox", { name: "标题", exact: true });
+  const save = editor.getByRole("button", { name: "保存草稿", exact: true });
+  const candidate = { name: "candidate.png", mimeType: "image/png", buffer: png };
+  let covers = 0;
+  let coverRow;
+  await page.route(
+    (url) => url.pathname.endsWith("/files/cover"),
+    async (route) => {
+      covers++;
+      const saved = await route.fetch();
+      assert(saved.ok(), "the new draft's cover was stored");
+      coverRow = (await saved.json()).rowVersion;
+      await route.fulfill({ status: 504, body: "lost cover receipt" });
+    },
+  );
+  await title.fill("保留封面以外的改动");
+  await openTab(editor, "封面与展示图");
+  await editor.locator("#cover-file").setInputFiles(candidate);
+  await editor.getByText(/candidate.png/).waitFor();
+  const [fork] = await Promise.all([page.waitForResponse("**/versions"), save.click()]);
+  assert(fork.status() === 201, "saving from the frozen source creates a new draft");
+  const read = editor.getByRole("button", { name: "读取最新封面" });
+  await read.click();
+  await page.getByRole("button", { name: "继续读取" }).click();
+  await editor.getByText(/candidate.png/).waitFor({ state: "hidden" });
+  await openTab(editor, "作品资料");
+  assert((await title.inputValue()) === "保留封面以外的改动", "cover recovery only clears the selected cover");
+  const [patch] = await Promise.all([page.waitForResponse("**/" + project), save.click()]);
+  assert(patch.ok() && covers === 1, "manual save uses the verified version without repeating the upload");
+
+  const stageDraft = async () => {
+    await title.fill("冲突时保留改动");
+    await openTab(editor, "版本更新与文件");
+    await editor.locator("#worldbook-file").setInputFiles({
+      name: "staged.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(book)),
+    });
+    await editor
+      .getByText(/staged.json/)
+      .first()
+      .waitFor();
+    await openTab(editor, "封面与展示图");
+    await editor.locator("#gallery-file-0:enabled").waitFor({ state: "attached" });
+  };
+  await stageDraft();
+  // Reading the same image must not accept another window's file update.
+  await editor.locator("#cover-file").setInputFiles(candidate);
+  const [lost] = await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname.endsWith("/files/cover")),
+    editor.getByRole("button", { name: "更新封面", exact: true }).click(),
+  ]);
+  assert(lost.status() === 504 && covers === 2, "the repeated cover was stored but its response was lost");
+  const other = await write(
+    project + "/versions/" + (await fork.json()).versionId + "/files/worldbook",
+    "PUT",
+    { entries: [{ uid: 2, key: ["另一页"], content: "另一页的世界书" }] },
+    coverRow,
+  );
+  await read.click();
+  await page.getByRole("button", { name: "继续读取" }).click();
+  await editor.getByText(/candidate.png/).waitFor();
+  await page
+    .getByText(/无法确认只有封面发生了变化/)
+    .first()
+    .waitFor();
+  assert(await save.isDisabled(), "a cover read must not unlock overwriting someone else's staged file");
+  await editor.getByRole("button", { name: "返回我的项目" }).click();
+  await page.getByRole("button", { name: "放弃并返回" }).click();
+  await page.goto(base);
+  await page.getByRole("button", { name: "我的项目", exact: true }).click();
+  await page.locator(".workspace-project-row").filter({ hasText: "保留封面以外的改动" }).click();
+  await stageDraft();
+  await write(project + "/versions", "POST", { title: "另一窗口的新版本" }, other.rowVersion);
+  await editor.locator("#gallery-file-0").setInputFiles(candidate);
+  const [conflict] = await Promise.all([
+    page.waitForResponse("**/gallery/0"),
+    editor.getByRole("button", { name: "上传展示图 1" }).click(),
+  ]);
+  assert(conflict.status() === 412, "the other editor changed the version");
+  assert(
+    Number(conflict.request().headers()["if-match"]) === other.rowVersion && covers === 2,
+    "the reopened project uses its verified row without retrying the cover",
+  );
+  const reload = editor.getByRole("button", { name: "重新加载展示图" });
+  await reload.click();
+  await editor.getByText(/项目已更新，请重新加载展示图/).waitFor();
+  await reload.click();
+  await editor
+    .getByText(/草稿已更新，请保留修改/)
+    .first()
+    .waitFor();
+  assert(await save.isDisabled(), "the original form cannot use the new version's write lock");
+  await openTab(editor, "版本更新与文件");
+  await editor
+    .getByText(/staged.json/)
+    .first()
+    .waitFor();
+  await openTab(editor, "作品资料");
+  assert((await title.inputValue()) === "冲突时保留改动", "a gallery read cannot replace the draft");
+  await editor.getByRole("button", { name: "返回我的项目" }).click();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  assert((await title.inputValue()) === "冲突时保留改动", "the dirty editor still protects navigation");
 }
 
 async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
