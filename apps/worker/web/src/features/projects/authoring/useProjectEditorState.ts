@@ -61,7 +61,7 @@ export interface ProjectEditorProps {
   badges?: ReactNode;
   collections?: AuthorCollection[];
   collectionsError?: UserFacingError | null;
-  collectionsLoading?: boolean;
+  refreshing?: boolean;
   onBack: () => void;
   onPreview?: (opener: HTMLElement) => void;
   onWithdrawn: RecordWithdrawal;
@@ -327,7 +327,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setWorkingVersionId,
   });
   const outdated = staleWrite || conflict;
-  const writeDisabled = pending || outdated;
+  const writeDisabled = pending || outdated || history.reviewOutdated;
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
@@ -468,7 +468,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     crop: resolveEditorCrop(cover, form),
     archived,
     readOnly,
-    readOnlyReason: resolveReadOnlyReason(lock),
+    readOnlyReason: history.reviewOutdated ? "审核结果已更新，请先刷新项目。" : resolveReadOnlyReason(lock),
     assets,
     parsingAssets,
     rowVersion,

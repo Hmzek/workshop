@@ -453,7 +453,7 @@ export function EditorSidebar({
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
   tabBadge: (id: EditorTabId) => string | null;
-  publicStatusLabel: string;
+  publicStatusLabel: string | null;
   isPublicLive: boolean;
   draftVersionLabel: string;
   onSelectTab: (id: EditorTabId) => void;
@@ -497,7 +497,13 @@ export function EditorSidebar({
         </div>
       </nav>
 
-      <div className="flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
+      <div
+        className={
+          publicStatusLabel === null
+            ? "hidden"
+            : "flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs"
+        }
+      >
         <div className="font-semibold text-ink">版本状态对照</div>
         <div className="flex items-center justify-between gap-2 text-muted">
           <span>线上公开</span>

@@ -55,6 +55,7 @@ export function useSubmissionHistory(entry: AuthorProject, onRefresh: () => Prom
   }, []);
 
   return {
+    reviewOutdated: Boolean(newerReview),
     submissions: submissions.map((item) => resolvedReview(item, latest) ?? item),
     submissionsLoading,
     submissionError,

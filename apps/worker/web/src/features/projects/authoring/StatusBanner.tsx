@@ -161,6 +161,7 @@ function SubmissionStatusBanner({
 /** Banner for the selected project's latest submission, with withdrawal or publication when eligible. */
 export function ProjectStatusBanner({
   entry,
+  reviewRefresh,
   busy,
   canAuthor = true,
   visibilityStale,
@@ -171,6 +172,7 @@ export function ProjectStatusBanner({
 }: {
   entry: AuthorProject;
   busy: boolean;
+  reviewRefresh?: { loading: boolean; refresh: () => Promise<void> };
   canAuthor?: boolean;
   visibilityStale: boolean;
   onPublish: () => void;
@@ -178,6 +180,28 @@ export function ProjectStatusBanner({
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
+  if (reviewRefresh) {
+    return (
+      <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-warning")} role="status">
+        <div className="min-w-0">
+          <strong className="text-[15px] font-semibold text-ink">审核结果已更新</strong>
+          <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
+            请刷新项目，核对最新版本和发布状态后再继续。
+          </p>
+        </div>
+        <div className={BANNER_ACTIONS_CLASS}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void reviewRefresh.refresh()}
+            disabled={reviewRefresh.loading}
+          >
+            {reviewRefresh.loading ? "正在刷新…" : "刷新项目"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   const submission = entry.latestSubmission;
   const publishedWorking = Boolean(
     entry.workingVersionId && entry.project.publishedVersionId === entry.workingVersionId,

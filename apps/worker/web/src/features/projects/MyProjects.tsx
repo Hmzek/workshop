@@ -177,7 +177,7 @@ export function MyProjects({
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
             collectionsError={collectionsError}
-            collectionsLoading={loading}
+            refreshing={loading}
             onBack={() => void closeEditor()}
             onPreview={onPreview ? (opener) => onPreview(selected.project, opener) : undefined}
             onWithdrawn={recordWithdrawal}

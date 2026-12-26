@@ -14,7 +14,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     entry,
     collections = [],
     collectionsError = null,
-    collectionsLoading = false,
+    refreshing: collectionsLoading = false,
     checkCover,
     visibilityRecovery,
     onRefresh,
