@@ -6,6 +6,7 @@ import { noteWrite, outcomeUnknown } from "./draftWrite";
 import type { EditorWriteState } from "./editorState";
 import { ImagePicker } from "./ImagePicker";
 import { usePendingImage } from "./usePendingImage";
+import { useSavedImage } from "./useSavedImage";
 
 type GalleryCheck = {
   slot: 0 | 1;
@@ -93,33 +94,6 @@ function useGalleryPicker(slots: Record<number, string> | null | undefined, slot
   return { ...picker, changed, select };
 }
 
-function useGallerySlotPreview(remotePath: string | null) {
-  const [preview, setPreview] = useState<{ path: string; url: string } | null>(null);
-  useEffect(() => {
-    if (!remotePath) {
-      setPreview(null);
-      return;
-    }
-    let active = true;
-    let objectUrl: string | null = null;
-    api
-      .galleryImage(remotePath)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setPreview({ path: remotePath, url: objectUrl });
-      })
-      .catch(() => {
-        if (active) setPreview(null);
-      });
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [remotePath]);
-  return preview?.path === remotePath ? preview.url : null;
-}
-
 async function sameImage(file: File, url: string) {
   const saved = await api.galleryImage(url);
   if (file.size !== saved.size) return false;
@@ -167,8 +141,8 @@ export function GallerySection({
     return () => onPendingChange?.(false);
   }, [hasPending, onPendingChange]);
 
-  const url0 = useGallerySlotPreview(slots?.[0] ?? null);
-  const url1 = useGallerySlotPreview(slots?.[1] ?? null);
+  const url0 = useSavedImage(slots?.[0] ?? null, api.galleryImage);
+  const url1 = useSavedImage(slots?.[1] ?? null, api.galleryImage);
 
   const mounted = useRef(true);
   useEffect(() => {

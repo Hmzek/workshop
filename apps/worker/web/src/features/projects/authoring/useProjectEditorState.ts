@@ -1,7 +1,13 @@
 import type { CoverCrop } from "@workshop/contracts";
 import { CONTENT_CARRIER_LABELS } from "@workshop/domain";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { AuthorCollection, AuthorProject, ReportRequiredError, UserFacingError } from "../../../api";
+import {
+  type AuthorCollection,
+  type AuthorProject,
+  api,
+  type ReportRequiredError,
+  type UserFacingError,
+} from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
 import { hasPendingDraftFiles } from "./draftFlush";
@@ -24,7 +30,6 @@ import { evaluateSubmissionReadiness } from "./submissionReadiness";
 import type { useCoverWrites } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { useDraftChecks } from "./useDraftChecks";
-import { useDraftCoverAndHistory } from "./useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./useDraftMetadataActions";
 import { type RecordWithdrawal, useDraftSubmissionActions } from "./useDraftSubmissionActions";
@@ -44,6 +49,8 @@ import { useLazyVersionFork } from "./useLazyVersionFork";
 import { usePendingCover } from "./usePendingImage";
 import { usePublishedBaseline } from "./usePublishedBaseline";
 import { type SavedEntries, useSavedEntries } from "./useSavedEntries";
+import { useSavedImage } from "./useSavedImage";
+import { useSubmissionHistory } from "./useSubmissionHistory";
 
 export interface ProjectEditorProps {
   canAuthor?: boolean;
@@ -264,8 +271,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
   const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
-  const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
-    useDraftCoverAndHistory(entry, coverSource, onRefresh);
+  const coverUrl = useSavedImage(coverSource, api.authorCover);
+  const history = useSubmissionHistory(entry, onRefresh);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     assets.pending.worldbook?.raw,
@@ -380,8 +387,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onEntryDeleted: access.acceptVersion,
     check,
     checkPending,
-    submissions,
-    setHistoryNonce,
+    submissions: history.submissions,
+    refreshSubmissions: history.retrySubmissions,
     setSubmittedVersionId,
     setConfirm: interactions.setConfirm,
     onWithdrawn: props.onWithdrawn,
@@ -466,10 +473,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     parsingAssets,
     rowVersion,
     setRowVersion,
-    submissions,
-    submissionsLoading,
-    submissionError,
-    retrySubmissions,
+    ...history,
     inventory,
     refreshCheck,
     check,

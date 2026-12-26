@@ -53,7 +53,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   check: LocalCheck | null;
   checkPending?: boolean;
   submissions: readonly AuthorSubmission[];
-  setHistoryNonce: Dispatch<SetStateAction<number>>;
+  refreshSubmissions: () => void;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: (open: boolean) => void;
   onWithdrawn: RecordWithdrawal;
@@ -92,7 +92,7 @@ function runDraftWrite(
   const carriedNotice = writeOpts?.tokenNotice ?? "";
   function markSubmitted() {
     options.setSubmittedVersionId(versionId);
-    options.setHistoryNonce((n) => n + 1);
+    options.refreshSubmissions();
   }
   function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
     setRecovery(null);
@@ -348,7 +348,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     assets,
     check,
     checkPending,
-    setHistoryNonce,
+    refreshSubmissions,
     setConfirm,
     onWithdrawn,
     onRefresh,
@@ -588,7 +588,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       setPendingWithdraw(null);
       onWithdrawn(id, result);
       if (action === "history") {
-        setHistoryNonce((value) => value + 1);
+        refreshSubmissions();
         await onRefresh();
         if (isCurrent()) onNotice("提交已撤回，线上公开版本不受影响。");
         return;
