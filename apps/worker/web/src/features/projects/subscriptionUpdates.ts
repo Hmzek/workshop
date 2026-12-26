@@ -1,7 +1,7 @@
 import { hasOwn } from "@workshop/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
-import { getSessionGeneration } from "../../lib/api-client";
+import { getSessionGeneration } from "../../lib/session";
 
 type PendingWrite = "stay-visible" | "remove-row";
 const EMPTY_WRITES: ReadonlyMap<string, PendingWrite> = new Map();

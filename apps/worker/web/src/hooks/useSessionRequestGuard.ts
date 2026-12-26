@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
-import { getSessionGeneration } from "../api";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { getSessionGeneration } from "../lib/session";
 
 export interface RequestGuardToken {
   isCurrent: () => boolean;
@@ -10,7 +10,7 @@ export function useSessionRequestGuard() {
   const generationRef = useRef(0);
   const mountedRef = useRef(true);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;

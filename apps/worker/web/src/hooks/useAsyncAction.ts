@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { formatUserErrorDetail, getSessionGeneration, type ReportRequiredError, withErrorPrefix } from "../api";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { formatUserErrorDetail, type ReportRequiredError, withErrorPrefix } from "../lib/api-errors";
+import { getSessionGeneration } from "../lib/session";
 
 /** Serializes an async mutation with busy state, session staleness guard, and normalized error handling. */
 export function useAsyncAction(onError?: ReportRequiredError) {
@@ -9,7 +10,7 @@ export function useAsyncAction(onError?: ReportRequiredError) {
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;

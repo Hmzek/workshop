@@ -68,8 +68,6 @@ import {
   formatEmbeddedApiError,
   formatUserError,
   formatUserErrorDetail,
-  getSessionGeneration,
-  hasSessionToken,
   jsonRequest,
   type ReportError,
   type ReportRequiredError,
@@ -77,12 +75,11 @@ import {
   requestJson,
   requestJsonWithHeaders,
   requestReleaseFile,
-  setSessionToken,
-  subscribeSessionChange,
   type UserFacingError,
   withErrorPrefix,
 } from "./lib/api-client";
 import { newId } from "./lib/newId";
+import { getSessionGeneration, hasSessionToken, setSessionToken, subscribeSessionChange } from "./lib/session";
 import { acquireTurnstileToken } from "./lib/turnstile";
 
 export type {
