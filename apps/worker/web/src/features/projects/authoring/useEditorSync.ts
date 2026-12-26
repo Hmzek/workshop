@@ -89,6 +89,7 @@ export function useEditorProjectSync(input: {
   verifyingCover: boolean;
   confirmedReplacement: string | null;
   resetAssets: () => void;
+  discardSavedPreviews: () => void;
   clearCover: () => void;
   setCoverSource: Dispatch<SetStateAction<{ url: string | null; file?: File }>>;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
@@ -104,6 +105,7 @@ export function useEditorProjectSync(input: {
     savedForm,
     draftDirty,
     resetAssets,
+    discardSavedPreviews,
     clearCover,
     setCoverSource,
     setForm,
@@ -143,6 +145,8 @@ export function useEditorProjectSync(input: {
       // A local fork already adopted this version. A later cover read may
       // confirm a different row, but only explicit recovery can drop the pick.
       return;
+    } else {
+      discardSavedPreviews();
     }
     setRowVersion((current) => Math.max(current, entry.rowVersion));
   }, [
@@ -154,6 +158,7 @@ export function useEditorProjectSync(input: {
     savedForm,
     draftDirty,
     resetAssets,
+    discardSavedPreviews,
     clearCover,
     setCoverSource,
     setForm,

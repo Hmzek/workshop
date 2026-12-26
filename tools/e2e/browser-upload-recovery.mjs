@@ -117,6 +117,69 @@ async function checkLateListConfirmation({ base, browser, observePage, api }, re
   }
 }
 
+async function checkSavedPreviews({ base, browser, observePage, api }) {
+  const title = "E2E 核对保存后的文件";
+  const draft = await createDraftProject(api, title);
+  const files = `/api/v1/projects/${draft.project.id}/versions/${draft.workingVersionId}/files/`;
+  const collection = await api(
+    "/api/v1/collections",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "E2E 预览核对" }),
+    },
+    tokens.author,
+  );
+  assert(collection.response.ok, "create collection for a list refresh");
+  const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title);
+  const tab = (name) => editor.getByRole("tab", { name }).first().click();
+  const upload = async (kind, name, body) => {
+    await editor
+      .locator("#" + kind + "-file")
+      .setInputFiles({ name: kind + ".json", mimeType: "application/json", buffer: Buffer.from(body) });
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith(files + kind)),
+      editor.getByRole("button", { name, exact: true }).click(),
+    ]);
+    assert(response.ok(), "save " + kind);
+    await editor.getByRole("button", { name: "核对送审", disabled: false }).waitFor();
+    return response;
+  };
+  try {
+    await upload("worldbook", "保存世界书", makeWorldbookJson("旧条目", "旧正文"));
+    const first = await upload("regex", "保存正则", makeRegexJson("原规则"));
+    await tab(/^合集、记录与管理/);
+    await editor.getByRole("checkbox", { name: /E2E 预览核对/ }).check();
+    const next = await putFile(
+      api,
+      files + "worldbook",
+      makeWorldbookJson("新条目", "新正文"),
+      (await first.json()).rowVersion,
+    );
+    await putFile(api, files + "regex", makeRegexJson("原规则").replace("bar", "另一页"), next);
+    await Promise.all([page.waitForResponse("**/draft"), editor.getByRole("button", { name: "保存合集归属" }).click()]);
+    await tab(/^进阶声明/);
+    const details = editor.locator("details").filter({ hasText: "按单个世界书条目微调" });
+    if (!(await details.evaluate((el) => el.open))) await details.locator("summary").click();
+    await editor
+      .getByRole("textbox", { name: /常态下限或单值$/ })
+      .first()
+      .waitFor();
+    assert(
+      await editor.getByRole("textbox", { name: /新条目 常态下限或单值$/ }).isVisible(),
+      "annotations follow the refreshed book, even with the same UID",
+    );
+    await tab(/^版本更新与文件/);
+    await upload("regex", "保存正则", makeRegexJson("新选规则"));
+    const stored = await api(files + "regex", {}, tokens.author);
+    assert(stored.response.ok, "read the saved regex");
+    const rules = JSON.parse(stored.body);
+    assert(rules.length === 1 && rules[0].scriptName === "新选规则", "a new pick cannot append a stale saved regex");
+  } finally {
+    await closeContext(context);
+  }
+}
+
 async function checkUnchangedInput({ base, browser, observePage, api }) {
   for (const field of ["世界书", "简介", "包含分类"]) {
     const metadata = field !== "世界书";
@@ -445,6 +508,7 @@ async function checkWithdrawalAfterMissedEdit({ base, browser, observePage, api 
 export async function runUploadRecoveryChecks(ctx) {
   const { base, browser, observePage, api, check } = ctx;
 
+  await check("a refreshed draft drops saved previews before annotating or appending", () => checkSavedPreviews(ctx));
   await check("a late list refresh cannot transfer submission or permanent deletion consent", async () => {
     await checkLateListConfirmation(ctx, false);
     await checkLateListConfirmation(ctx, true);

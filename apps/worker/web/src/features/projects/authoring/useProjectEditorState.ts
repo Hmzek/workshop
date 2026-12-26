@@ -262,14 +262,14 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const { readOnly, ensureEditableVersion } = access;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
   const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
-  const { reset: resetAssets, worldbook, parsingAssets, assetGeneration } = assets;
+  const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
     useDraftCoverAndHistory(entry.project.id, coverSource);
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
-    worldbook?.raw,
+    assets.pending.worldbook?.raw,
     inventory.rawAssets.worldbook,
     inventory.verifiedFiles?.worldbook,
     readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
@@ -313,6 +313,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     confirmedReplacement: access.confirmedReplacement,
     setRowVersion,
     resetAssets,
+    discardSavedPreviews: assets.discardSavedPreviews,
     clearCover,
     setCoverSource,
     setForm,
@@ -399,7 +400,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     pendingContent: assets.pendingKinds.length > 0 || parsingAssets > 0 || interactions.galleryPending,
     onConflict: rejectCover,
     currentGeneration: () => assetGeneration.current,
-    apply: (fresh, fields) =>
+    apply: (fresh, fields) => {
+      if (fresh.rowVersion > rowVersion) assets.discardSavedPreviews();
       applyRecoveredCover(fresh, fields, {
         openedCoverUrl,
         clearCover,
@@ -407,7 +409,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
         setForm,
         setSavedForm,
         setRowVersion,
-      }),
+      });
+    },
     onNotice,
     onError,
   });

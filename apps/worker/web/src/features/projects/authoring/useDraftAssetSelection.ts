@@ -222,6 +222,15 @@ export function useDraftAssetSelection(
     setSubmitNotice(null);
   }, [clearStart, clearWb]);
 
+  // A newer row read from outside this editor can replace any file without
+  // changing its name or count. Drop only acknowledged previews, including
+  // the selection used by regex append. Do not cancel the read that found it.
+  function discardSavedPreviews() {
+    if (wb.uploaded) removeWorldbook();
+    if (regexUploaded) clearAllRegex();
+    if (start.uploaded) removeStart();
+  }
+
   // Keep saved selections for preview. Only pending files override saved content during checks and writes.
   const pending = {
     worldbook: wb.uploaded ? null : wb.asset,
@@ -231,6 +240,7 @@ export function useDraftAssetSelection(
 
   return {
     reset,
+    discardSavedPreviews,
     pending,
     pendingKinds: CONTENT_CARRIER_KINDS.filter((kind) => pending[kind] !== null),
     worldbook: wb.asset,
