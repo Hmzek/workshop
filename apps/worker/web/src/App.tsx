@@ -300,7 +300,6 @@ function WorkshopApp() {
   );
   const subscriptions = useSubscribedProjects(
     isBanned ? null : me,
-    view,
     interactions.refresh,
     published.detail ?? selected?.summary ?? null,
   );

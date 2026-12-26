@@ -204,7 +204,7 @@ function BatchInstallDialog({
 export function Subscriptions({
   onOpen,
   onError,
-  subscriptionOverrides,
+  items,
   updatedIds,
   loadSubscriptions,
   onMarkSeen,
@@ -220,7 +220,7 @@ export function Subscriptions({
 }: {
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
-  subscriptionOverrides: Record<string, boolean>;
+  items: readonly ProjectSummary[];
   updatedIds?: ReadonlySet<string>;
   loadSubscriptions: () => Promise<ProjectSummary[]>;
   onMarkSeen?: (project: ProjectSummary) => void;
@@ -240,7 +240,6 @@ export function Subscriptions({
     },
   ) => Promise<BatchOperationSummary>;
 }) {
-  const [items, setItems] = useState<ProjectSummary[]>([]);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SubscriptionSortKey>("updated");
   const [selectedType, setSelectedType] = useState<string | null>(null);
@@ -258,9 +257,6 @@ export function Subscriptions({
     let active = true;
     setError(null);
     loadSubscriptions()
-      .then((items) => {
-        if (active) setItems(items);
-      })
       .catch((reason) => {
         if (active) {
           setError(formatUserError(reason));
@@ -275,11 +271,8 @@ export function Subscriptions({
   }, [reload, loadSubscriptions]);
 
   const subscribedItems = useMemo(
-    () =>
-      items.filter(
-        (project) => subscriptionOverrides[project.id] !== false && pendingWrites.get(project.id) !== "remove-row",
-      ),
-    [items, pendingWrites, subscriptionOverrides],
+    () => (loading || error ? [] : items.filter((project) => pendingWrites.get(project.id) !== "remove-row")),
+    [items, pendingWrites, loading, error],
   );
   const sortedSubscribedItems = useMemo(() => sortSubscriptions(subscribedItems, sort), [subscribedItems, sort]);
   const typeOptions = useMemo(() => summarizeSubscriptionTypes(subscribedItems), [subscribedItems]);

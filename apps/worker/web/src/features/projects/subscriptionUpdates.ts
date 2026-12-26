@@ -5,6 +5,7 @@ import { getSessionGeneration } from "../../lib/session";
 
 type PendingWrite = "stay-visible" | "remove-row";
 const EMPTY_WRITES: ReadonlyMap<string, PendingWrite> = new Map();
+const EMPTY_ITEMS: ProjectSummary[] = [];
 
 export type SubscriptionMutations = {
   pendingWrites: ReadonlyMap<string, PendingWrite>;
@@ -89,19 +90,23 @@ export function reconcileSeenSubscriptionVersions(
   return { nextSeen, updatedIds, changed };
 }
 
+// Both a live list and a late read must put new subscriptions first and keep
+// the server's relative order for untouched rows.
+function mergeSubscriptions(items: ProjectSummary[], edits: ReadonlyMap<string, ProjectSummary | null>) {
+  if (!edits.size) return items;
+  const added = [...edits.values()].filter((project) => project !== null).reverse();
+  return added.concat(items.filter((item) => !edits.has(item.id)));
+}
+
 export function useSubscribedProjects(
   me: { id: string } | null,
-  view: string,
   refresh: (id: string) => Promise<void>,
   viewedProject?: SubscriptionTrackable | null,
 ) {
   const userId = me?.id ?? null;
   const session = getSessionGeneration();
-  const [subscriptionOverrides, setSubscriptionOverrides] = useState<Record<string, boolean>>({});
-  const [subscribedIds, setSubscribedIds] = useState<Set<string>>(() => new Set());
   const [updatedSubscriptionIds, setUpdatedSubscriptionIds] = useState<Set<string>>(() => new Set());
   const seenRef = useRef<Record<string, string> | null>(null);
-  const itemsRef = useRef<SubscriptionTrackable[]>([]);
 
   // A mounted subscription page and the catalogue share a read. Only writes confirmed
   // while that read is pending take precedence over entries in its snapshot.
@@ -114,6 +119,9 @@ export function useSubscribedProjects(
     }),
     [userId, session],
   );
+  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; items: ProjectSummary[] } | null>(null);
+  const items = snapshot?.scope === scope ? snapshot.items : EMPTY_ITEMS;
+  const subscribedIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const [read, setRead] = useState<{ scope: typeof scope; status: "ready" | "failed" } | null>(null);
   const [writes, setWrites] = useState<{ scope: typeof scope; intents: ReadonlyMap<string, PendingWrite> } | null>(
     null,
@@ -121,9 +129,8 @@ export function useSubscribedProjects(
   const readStatus = read?.scope === scope ? read.status : "loading";
 
   const syncSubscriptionItems = useCallback(
-    (items: readonly SubscriptionTrackable[]): void => {
-      itemsRef.current = [...items];
-      setSubscribedIds(new Set(items.map((item) => item.id)));
+    (items: ProjectSummary[]): void => {
+      setSnapshot({ scope, items });
       if (!userId) {
         setUpdatedSubscriptionIds(new Set());
         return;
@@ -134,7 +141,7 @@ export function useSubscribedProjects(
       if (changed) writeSeenSubscriptionVersions(userId, nextSeen);
       setUpdatedSubscriptionIds(updatedIds);
     },
-    [userId],
+    [scope, userId],
   );
 
   const loadSubscriptions = useCallback((): Promise<ProjectSummary[]> => {
@@ -144,12 +151,7 @@ export function useSubscribedProjects(
     const result = api
       .subscriptions()
       .then(({ items }) => {
-        const merged = new Map(items.map((item) => [item.id, item]));
-        for (const [id, project] of edits) {
-          if (project) merged.set(id, project);
-          else merged.delete(id);
-        }
-        const current = [...merged.values()];
+        const current = mergeSubscriptions(items, edits);
         if (scope.session === getSessionGeneration() && scope.pending?.edits === edits) {
           syncSubscriptionItems(current);
           setRead({ scope, status: "ready" });
@@ -171,25 +173,13 @@ export function useSubscribedProjects(
 
   useEffect(() => {
     seenRef.current = userId ? readSeenSubscriptionVersions(userId) : null;
-    itemsRef.current = [];
-    setSubscribedIds(new Set());
+    setSnapshot(null);
     setUpdatedSubscriptionIds(new Set());
-    setSubscriptionOverrides({});
     if (userId) void loadSubscriptions().catch(() => {});
     return () => {
       scope.pending = null;
     };
   }, [scope, userId, loadSubscriptions]);
-
-  const latestView = useRef(view);
-  latestView.current = view;
-  const previousView = useRef(view);
-  useEffect(() => {
-    if (previousView.current !== view) {
-      previousView.current = view;
-      setSubscriptionOverrides({});
-    }
-  }, [view]);
 
   const markSubscriptionSeen = useCallback(
     (project: SubscriptionTrackable): void => {
@@ -214,13 +204,13 @@ export function useSubscribedProjects(
   const markAllSubscriptionsSeen = useCallback((): void => {
     if (!userId) return;
     const nextSeen: Record<string, string> = {};
-    for (const item of itemsRef.current) {
+    for (const item of items) {
       nextSeen[item.id] = subscriptionFingerprint(item);
     }
     seenRef.current = nextSeen;
     writeSeenSubscriptionVersions(userId, nextSeen);
     setUpdatedSubscriptionIds(new Set());
-  }, [userId]);
+  }, [items, userId]);
 
   useEffect(() => {
     if (viewedProject && subscribedIds.has(viewedProject.id)) {
@@ -229,21 +219,22 @@ export function useSubscribedProjects(
   }, [viewedProject, subscribedIds, markSubscriptionSeen]);
 
   const onSubscriptionChange = useCallback(
-    (projectId: string, subscribed: boolean, project?: ProjectSummary): void => {
+    (project: ProjectSummary, subscribed: boolean): void => {
       if (session !== getSessionGeneration()) return;
-      if (!subscribed || project) scope.pending?.edits.set(projectId, subscribed && project ? project : null);
+      const projectId = project.id;
+      const confirmed = subscribed ? project : null;
+      // Re-subscribing during one read moves this project to the newest position.
+      scope.pending?.edits.delete(projectId);
+      scope.pending?.edits.set(projectId, confirmed);
+      const edit = new Map([[projectId, confirmed]]);
+      setSnapshot((previous) => ({
+        scope,
+        items: mergeSubscriptions(previous?.scope === scope ? previous.items : EMPTY_ITEMS, edit),
+      }));
       void refresh(projectId);
-      setSubscribedIds((previous) => {
-        const next = new Set(previous);
-        if (subscribed) next.add(projectId);
-        else next.delete(projectId);
-        return next;
-      });
-      if (subscribed && project) {
-        itemsRef.current = [...itemsRef.current.filter((item) => item.id !== projectId), project];
+      if (subscribed) {
         markSubscriptionSeen(project);
-      } else if (!subscribed) {
-        itemsRef.current = itemsRef.current.filter((item) => item.id !== projectId);
+      } else {
         if (userId && seenRef.current && hasOwn(seenRef.current, projectId)) {
           const nextSeen = { ...seenRef.current };
           delete nextSeen[projectId];
@@ -257,8 +248,6 @@ export function useSubscribedProjects(
           return next;
         });
       }
-      if (latestView.current === "subs")
-        setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
     },
     [markSubscriptionSeen, refresh, scope, session, userId],
   );
@@ -275,7 +264,7 @@ export function useSubscribedProjects(
       try {
         await api.setSubscription(id, subscribed);
         if (!current()) return false;
-        onSubscriptionChange(id, subscribed, project);
+        onSubscriptionChange(project, subscribed);
         return true;
       } catch (reason) {
         if (current()) throw reason;
@@ -289,7 +278,7 @@ export function useSubscribedProjects(
   );
 
   return {
-    subscriptionOverrides,
+    items,
     pendingWrites: writes?.scope === scope ? writes.intents : EMPTY_WRITES,
     writeSubscription,
     subscribedIds,
