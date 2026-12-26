@@ -92,6 +92,44 @@ async function checkReopenBeforeReceipt(page, editor, project) {
   await page.locator(".workspace-project-row").filter({ hasText: project.title }).click();
   assert((await summary.inputValue()) === "关闭前保存的简介", "reopen uses the stored draft after a late receipt");
   assert(reads === before + 1 && writes === 1, "reopen verifies once and never resends the write");
+
+  // Reopening can also beat the original write to the server. Its eventual
+  // success cannot authorize saving another edit against the previous row.
+  const dispatch = Promise.withResolvers();
+  await page.route(
+    endpoint,
+    async (route) => {
+      await dispatch.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const save = editor.getByRole("button", { name: "保存草稿", exact: true });
+  const back = editor.getByRole("button", { name: "返回我的项目" });
+  const late = page.waitForResponse(endpoint);
+  try {
+    await summary.fill("上一页的保存请求");
+    await Promise.all([page.waitForRequest(endpoint), save.click()]);
+    await back.click();
+    await page.getByRole("button", { name: "放弃并返回" }).click();
+    await page.locator(".workspace-project-row").filter({ hasText: project.title }).click();
+    await summary.fill("重开后尚未保存");
+  } finally {
+    dispatch.resolve();
+  }
+  assert((await late).ok(), "the previous editor's save is accepted after reopening");
+  await editor.getByText("草稿已更新，请保留修改并重开项目").first().waitFor();
+  assert((await save.isDisabled()) && writes === 2, "a stale row cannot start another write");
+  await back.click();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  assert((await summary.inputValue()) === "重开后尚未保存", "a late receipt cannot erase later input");
+  await back.click();
+  await page.getByRole("button", { name: "放弃并返回" }).click();
+  await page.locator(".workspace-project-row").filter({ hasText: project.title }).click();
+  assert((await summary.inputValue()) === "上一页的保存请求", "explicit discard reopens the committed row");
+  await summary.fill("重新编辑的简介");
+  const [next] = await Promise.all([page.waitForResponse(endpoint), save.click()]);
+  assert(next.ok() && writes === 3, "the current row accepts an explicit save exactly once");
 }
 
 // The fork and the upload succeed, but the first editor's list is still
