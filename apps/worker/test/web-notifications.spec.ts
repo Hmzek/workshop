@@ -12,9 +12,11 @@ import {
   getCategoryKinds,
   groupInboxEntries,
   mergeNotificationPages,
+  type NotificationRead,
   partitionNotificationsByReadState,
   presentNotification,
   readMutedDotCategories,
+  reconcileNotificationPage,
   type StorageLike,
   shouldFoldNotificationBody,
   toggleMutedDotCategory,
@@ -199,6 +201,23 @@ describe("notificationModel", () => {
     const allInUnread = applyOptimisticReadAll(items, "unread", "2026-12-19T12:05:00.000Z");
     expect(allInUnread.items).toEqual([]);
     expect(allInUnread.unreadCount).toBe(0);
+  });
+
+  it("keeps confirmed reads over a late page without hiding newer or unrelated notices", () => {
+    const [approved, rejected, featured] = sampleNotifications();
+    const readAt = "2026-12-19T12:04:00.000Z";
+    const page = [approved!, rejected!, featured!, { ...approved!, id: "new", createdAt: readAt }];
+    const receipts = new Set<NotificationRead>([
+      { ids: new Set(["n-reject"]), readAt },
+      { kinds: ["submission_approved"], before: baseTime, readAt },
+    ]);
+    expect(reconcileNotificationPage(page, "all", receipts).map((item) => item.readAt)).toEqual([
+      readAt,
+      readAt,
+      null,
+      null,
+    ]);
+    expect(reconcileNotificationPage(page, "unread", receipts).map((item) => item.id)).toEqual(["n-discovery", "new"]);
   });
 
   it("computes header badge unread count excluding muted categories with safe fallback", () => {

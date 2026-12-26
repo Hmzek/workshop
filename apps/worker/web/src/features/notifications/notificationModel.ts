@@ -506,6 +506,40 @@ export function partitionNotificationsByReadState(items: readonly NotificationIt
   return { unread, read };
 }
 
+export type NotificationRead = { readAt: string } & (
+  | { ids: ReadonlySet<string> }
+  | { before: string; kinds?: readonly NotificationKind[] }
+);
+
+// A GET can start on either side of a read receipt. Replay only writes it overlaps,
+// using the same category and creation cutoff as the request, including on later pages.
+export function reconcileNotificationPage(
+  items: NotificationItem[],
+  filter: NotificationFilter,
+  reads: ReadonlySet<NotificationRead>,
+): NotificationItem[] {
+  if (!reads.size) return items;
+  const next: NotificationItem[] = [];
+  for (const item of items) {
+    let readAt = item.readAt;
+    if (!readAt) {
+      for (const read of reads) {
+        const affected =
+          "ids" in read
+            ? read.ids.has(item.id)
+            : item.createdAt <= read.before && (!read.kinds || read.kinds.includes(item.kind));
+        if (affected) {
+          readAt = read.readAt;
+          break;
+        }
+      }
+    }
+    if (filter === "unread" && readAt) continue;
+    next.push(readAt === item.readAt ? item : { ...item, readAt });
+  }
+  return next;
+}
+
 export function mergeNotificationPages(
   current: readonly NotificationItem[],
   incoming: readonly NotificationItem[],
