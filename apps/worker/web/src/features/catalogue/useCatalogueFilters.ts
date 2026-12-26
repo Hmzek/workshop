@@ -1,6 +1,7 @@
 import type { ProjectType } from "@workshop/domain";
-import { type Dispatch, type SetStateAction, useEffect, useReducer, useState } from "react";
-import { emptyTaxonomy, type TaxonomyFilters, taxonomyFilters } from "./taxonomyFilters";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import type { ProjectPeriod } from "../../api";
+import { emptyTaxonomy, type TaxonomyAction, type TaxonomyFilters, taxonomyFilters } from "./taxonomyFilters";
 
 export const SORTS = [
   ["published", "发布时间"],
@@ -11,11 +12,24 @@ export const SORTS = [
 
 export type CatalogueSort = (typeof SORTS)[number][0];
 
-export interface CatalogueFilters extends TaxonomyFilters {
+export interface CatalogueQuery extends TaxonomyFilters {
+  period: ProjectPeriod;
   search: string;
   sort: CatalogueSort;
   author: { id: string; name: string } | null;
   collection: { id: string; title: string } | null;
+}
+
+export const defaultCatalogueQuery: CatalogueQuery = {
+  ...emptyTaxonomy,
+  search: "",
+  sort: "published",
+  period: "7d",
+  author: null,
+  collection: null,
+};
+
+export interface CatalogueFilters extends CatalogueQuery {
   layout: "cards" | "list";
   compact: boolean;
   hasFilters: boolean;
@@ -24,10 +38,11 @@ export interface CatalogueFilters extends TaxonomyFilters {
   addTags: (values: readonly string[]) => void;
   toggleTag: (value: string) => void;
   removeTag: (value: string) => void;
-  setSearch: Dispatch<SetStateAction<string>>;
+  setSearch: (value: string) => void;
+  setPeriod: (value: ProjectPeriod) => void;
   setAuthor: (value: { id: string; name: string } | null) => void;
   setCollection: (value: { id: string; title: string } | null) => void;
-  setSort: Dispatch<SetStateAction<CatalogueSort>>;
+  setSort: (value: CatalogueSort) => void;
   setLayout: Dispatch<SetStateAction<"cards" | "list">>;
   setCompact: Dispatch<SetStateAction<boolean>>;
   clearFilters: () => void;
@@ -62,53 +77,31 @@ export function useCatalogueFilters(): CatalogueFilters {
       /* Storage may be unavailable in embeds. */
     }
   }, [compact]);
-  const [taxonomy, dispatch] = useReducer(taxonomyFilters, emptyTaxonomy);
-  const [author, setAuthorState] = useState<{ id: string; name: string } | null>(null);
-  const [collection, setCollectionState] = useState<{ id: string; title: string } | null>(null);
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<CatalogueSort>("published");
-
-  function setAuthor(value: { id: string; name: string } | null): void {
-    setAuthorState(value);
-    if (value) setCollectionState(null);
-  }
-
-  function setCollection(value: { id: string; title: string } | null): void {
-    setCollectionState(value);
-    if (value) setAuthorState(null);
-  }
-
-  function clearFilters(): void {
-    setSearch("");
-    dispatch({ type: "clear" });
-    setAuthorState(null);
-    setCollectionState(null);
-  }
-
+  const [query, setQuery] = useState(defaultCatalogueQuery);
+  const { search, projectTypes, includeContained, tags, author, collection } = query;
   const hasFilters = Boolean(
-    search.trim() ||
-      taxonomy.projectTypes.length ||
-      taxonomy.includeContained ||
-      author ||
-      collection ||
-      taxonomy.tags.length,
+    search.trim() || projectTypes.length || includeContained || author || collection || tags.length,
   );
+
+  function dispatch(action: TaxonomyAction) {
+    setQuery((current) => ({ ...current, ...taxonomyFilters(current, action) }));
+  }
+
   return {
-    search,
-    sort,
-    ...taxonomy,
+    ...query,
+    setSearch: (search) => setQuery((current) => ({ ...current, search })),
+    setPeriod: (period) => setQuery((current) => ({ ...current, period })),
+    setSort: (sort) => setQuery((current) => ({ ...current, sort })),
+    setAuthor: (author) =>
+      setQuery((current) => ({ ...current, author, collection: author ? null : current.collection })),
+    setCollection: (collection) =>
+      setQuery((current) => ({ ...current, collection, author: collection ? null : current.author })),
+    clearFilters: () => setQuery(({ sort, period }) => ({ ...defaultCatalogueQuery, sort, period })),
     setProjectTypes: (values: readonly ProjectType[]) => dispatch({ type: "primary", values }),
     setIncludeContained: (value: boolean) => dispatch({ type: "contained", value }),
     addTags: (values: readonly string[]) => dispatch({ type: "addTags", values }),
     toggleTag: (value: string) => dispatch({ type: "toggleTag", value }),
     removeTag: (value: string) => dispatch({ type: "removeTag", value }),
-    author,
-    collection,
-    setSearch,
-    clearFilters,
-    setAuthor,
-    setCollection,
-    setSort,
     layout,
     setLayout,
     compact,

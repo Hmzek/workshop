@@ -20,6 +20,18 @@ it("deduplicates a pasted tag list before applying the limit and frees a slot on
   expect(taxonomyFilters(next, { type: "toggleTag", value: "extra" }).tags).toEqual([...tags.slice(1), "extra"]);
 });
 
+it("keeps custom and general tags when multi-select collapses to the surviving project type", () => {
+  const multi = taxonomyFilters(
+    { ...emptyTaxonomy, includeContained: true, tags: ["人类", "战斗特化", "帝国", "自定义"] },
+    { type: "primary", values: ["角色", "系统核心"] },
+  );
+  expect(multi.tags).toEqual(["人类", "战斗特化", "帝国", "自定义"]);
+  const single = taxonomyFilters(multi, { type: "contained", value: false });
+  expect(single.projectTypes).toEqual(["系统核心"]);
+  expect(single.tags).toEqual(["战斗特化", "帝国", "自定义"]);
+  expect(taxonomyFilters(single, { type: "primary", values: [] }).tags).toEqual(single.tags);
+});
+
 it("protects a reordered collection through conflict recovery until the author accepts the latest copy", () => {
   const collection = {
     id: "c",

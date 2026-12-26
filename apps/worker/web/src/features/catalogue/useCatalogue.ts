@@ -30,8 +30,6 @@ type SettledCatalogue = CatalogueRequest & { firstPage: CatalogueFirstPage | nul
 
 export interface CatalogueState extends CatalogueFilters {
   total: number;
-  period: ProjectPeriod;
-  setPeriod: Dispatch<SetStateAction<CatalogueState["period"]>>;
   pageTags: string[];
   listLoading: boolean;
   refreshingPublications: boolean;
@@ -96,9 +94,8 @@ export function useCatalogue({
   refresh: PublicRefresh;
 }): CatalogueState {
   const [listRetry, setListRetry] = useState(0);
-  const [period, setPeriod] = useState<ProjectPeriod>("7d");
   const filters = useCatalogueFilters();
-  const { search, sort, projectTypes, includeContained, author, collection, tags } = filters;
+  const { search, sort, period, projectTypes, includeContained, author, collection, tags } = filters;
   const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
   const queryKey = JSON.stringify([
     search.trim(),
@@ -167,8 +164,6 @@ export function useCatalogue({
   return {
     ...filters,
     total,
-    period,
-    setPeriod,
     pageTags,
     listLoading,
     refreshingPublications,

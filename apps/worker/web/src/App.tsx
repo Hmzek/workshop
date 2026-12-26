@@ -1,6 +1,5 @@
-import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   formatEmbeddedApiError,
@@ -110,59 +109,6 @@ function useDiscoveryPoolById(discovery: HomeResponse["discovery"] | undefined) 
     ]),
   );
   return { discoveryPoolById, discoveryNow: now };
-}
-
-function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>) {
-  const {
-    setProjectTypes: rawSetProjectTypes,
-    setIncludeContained: rawSetIncludeContained,
-    removeTag,
-    tags,
-    projectTypes,
-  } = rawCatalogue;
-
-  const pruneOutOfScopePresetTags = useCallback(
-    (nextTypes: readonly ProjectType[]) => {
-      if (nextTypes.length === 0 || tags.length === 0) return;
-      const nextSet = new Set(nextTypes);
-      for (const tag of tags) {
-        const matchingGroups = PRESET_TAG_GROUPS.filter((group) => group.tags.includes(tag));
-        if (matchingGroups.length === 0) continue;
-        const allowed = matchingGroups.some(
-          (group) => group.projectTypes.length === 0 || group.projectTypes.some((type) => nextSet.has(type)),
-        );
-        if (!allowed) removeTag(tag);
-      }
-    },
-    [tags, removeTag],
-  );
-
-  const setProjectTypes = useCallback(
-    (values: readonly ProjectType[]) => {
-      rawSetProjectTypes(values);
-      pruneOutOfScopePresetTags(values);
-    },
-    [rawSetProjectTypes, pruneOutOfScopePresetTags],
-  );
-
-  const setIncludeContained = useCallback(
-    (value: boolean) => {
-      rawSetIncludeContained(value);
-      if (!value && projectTypes.length > 1) {
-        pruneOutOfScopePresetTags(projectTypes.slice(0, 1));
-      }
-    },
-    [rawSetIncludeContained, projectTypes, pruneOutOfScopePresetTags],
-  );
-
-  return useMemo(
-    () => ({
-      ...rawCatalogue,
-      setProjectTypes,
-      setIncludeContained,
-    }),
-    [rawCatalogue, setProjectTypes, setIncludeContained],
-  );
 }
 
 function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
@@ -435,7 +381,7 @@ function WorkshopApp() {
   const agentTools = useAgentToolControls(me, view, setView);
   const enabled = view === "browse" && !isBanned;
   const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
-  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
+  const catalogue = useCatalogue({ enabled, setError, home, refresh });
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const host = useHostConnection({
     embedded,
