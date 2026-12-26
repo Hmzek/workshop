@@ -289,9 +289,13 @@ async function checkReviewRefreshRace(page, entry) {
   const checking = { json: { items: [pending] } };
   await page.reload({ waitUntil: "networkidle" });
   await page.route(path, (route) => route.fulfill(checking));
+  // Keep both reads on the same snapshot. A real approval in history would
+  // trigger a separate editor refresh before the list polling race below.
+  const history = `**/api/v1/me/projects/${entry.project.id}/submissions`;
+  await page.route(history, (route) => route.fulfill({ json: { items: [pending.latestSubmission] } }), { times: 1 });
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
   const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" });
-  await row.getByText("审核中", { exact: true }).click();
+  await Promise.all([page.waitForResponse(history), row.getByText("审核中", { exact: true }).click()]);
   const editor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
   await editor.waitFor();
   await page.unroute(path);
