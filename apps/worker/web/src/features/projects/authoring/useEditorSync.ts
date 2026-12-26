@@ -10,10 +10,11 @@ import {
 import { coverAssetUrl } from "./useCoverWrites";
 
 export function useEditorProjectSync(input: {
+  busy: boolean;
   entry: AuthorProject;
   workingVersionId: string | null;
   rowVersion: number;
-  localDeletion: { current: string | null };
+  localVersion: { current: string | null };
   openedCoverUrl: { current: string | null };
   openedTokenEstimate: { current: string };
   resetAssets: () => void;
@@ -24,10 +25,11 @@ export function useEditorProjectSync(input: {
   setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
 }) {
   const {
+    busy,
     entry,
     workingVersionId,
     rowVersion,
-    localDeletion,
+    localVersion,
     openedCoverUrl,
     openedTokenEstimate,
     resetAssets,
@@ -41,14 +43,14 @@ export function useEditorProjectSync(input: {
   useEffect(() => {
     if (
       resetIdentity.current?.projectId === entry.project.id &&
-      resetIdentity.current.versionId === entry.workingVersionId
+      (busy || resetIdentity.current.versionId === entry.workingVersionId)
     ) {
       return;
     }
-    const localReceipt = Boolean(localDeletion.current && localDeletion.current === workingVersionId);
+    const localReceipt = Boolean(localVersion.current && localVersion.current === workingVersionId);
     if (localReceipt && entry.rowVersion < rowVersion && entry.workingVersionId !== workingVersionId) return;
     resetIdentity.current = { projectId: entry.project.id, versionId: entry.workingVersionId };
-    localDeletion.current = null;
+    localVersion.current = null;
     if (localReceipt && workingVersionId === entry.workingVersionId && entry.rowVersion <= rowVersion) return;
     resetAssets();
     clearCover();
@@ -59,6 +61,7 @@ export function useEditorProjectSync(input: {
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
   }, [
+    busy,
     entry,
     clearCover,
     resetAssets,
@@ -66,7 +69,7 @@ export function useEditorProjectSync(input: {
     rowVersion,
     openedCoverUrl,
     openedTokenEstimate,
-    localDeletion,
+    localVersion,
     setCoverSource,
     setForm,
     setSavedForm,
@@ -182,7 +185,7 @@ export function useEditorWriteVersion(
   workingVersionId: string | null,
   savedForm: string,
   hasPendingFiles: boolean,
-  hasRecovery: boolean,
+  busy: boolean,
   acknowledgedRowVersion: number | null,
   setRowVersion: Dispatch<SetStateAction<number>>,
 ) {
@@ -196,7 +199,7 @@ export function useEditorWriteVersion(
       setRowVersion(entry.rowVersion);
       return;
     }
-    if (hasRecovery) return;
+    if (busy) return;
     if (acknowledgedRowVersion !== null) {
       setRowVersion((current) => Math.max(current, acknowledgedRowVersion));
     }
@@ -209,6 +212,6 @@ export function useEditorWriteVersion(
     ) {
       setRowVersion((current) => Math.max(current, entry.rowVersion));
     }
-  }, [entry, workingVersionId, savedForm, hasPendingFiles, hasRecovery, acknowledgedRowVersion, setRowVersion]);
+  }, [entry, workingVersionId, savedForm, hasPendingFiles, busy, acknowledgedRowVersion, setRowVersion]);
   return { openedCoverUrl, openedTokenEstimate };
 }

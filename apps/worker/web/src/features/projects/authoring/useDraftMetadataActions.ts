@@ -8,7 +8,7 @@ import {
   hasPendingDraftFiles,
   runRecoverableDraftFlush,
 } from "./draftFlush";
-import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
+import type { EditorRefresh } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { regexUploadBlockReason } from "./regexSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
@@ -46,9 +46,7 @@ export function useDraftMetadataActions(
     busy: boolean;
     readOnly: boolean;
     ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
-    rowVersion: number;
     onBeforeLocate?: (field: MetadataField | null) => BeforeLocateResult;
-    onNotice: (message: string) => void;
   },
 ) {
   const {
@@ -62,7 +60,6 @@ export function useDraftMetadataActions(
     readOnly,
     ensureEditableVersion,
     setBusy,
-    rowVersion,
     cover,
     assets,
     onBeforeLocate,
@@ -111,10 +108,6 @@ export function useDraftMetadataActions(
       } catch (reason) {
         if (!isCurrent()) return;
         if (!feedback.reject(reason)) onError(formatUserError(reason));
-        if (outcomeUnknown(reason)) {
-          noteWrite(entry.project.id, rowVersion);
-          void onRefresh().catch(() => undefined);
-        }
         return;
       }
       if (!target || !isCurrent()) return;
@@ -125,7 +118,7 @@ export function useDraftMetadataActions(
         return;
       }
       await runRecoverableDraftFlush(options, scope, target, {
-        flushOptions: { patchMetadataWhenIdle: !target.forked },
+        patchMetadataWhenIdle: !target.forked,
         reject: feedback.reject,
         onNoResult: () => void onRefresh().catch(() => undefined),
         onComplete: async (result, finalReadback) => {

@@ -549,7 +549,7 @@ export function RecoveryFooter({
             onClick={() => void recovery.verify()}
             disabled={writing}
           >
-            {recovery.submit ? "核对送审结果" : "核对上传结果"}
+            {recovery.verifyLabel}
           </button>
           {recovery.retry && retryAllowed ? (
             <button
@@ -558,7 +558,7 @@ export function RecoveryFooter({
               disabled={writing}
               className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-surface-raised px-3.5 text-compact font-medium text-ink transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
             >
-              {recovery.submit ? "重试送审" : "重试上传"}
+              {recovery.retryLabel}
             </button>
           ) : null}
         </div>

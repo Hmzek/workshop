@@ -1,6 +1,8 @@
 import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import { type AuthorProject, api } from "../../../api";
-import { metadataPayload, type ProjectForm } from "../projectMetadata";
+import { metadataPayload } from "../projectMetadata";
+import { captureDraftFlushScope, type DraftFlushOperation } from "./draftFlush";
+import { outcomeUnknown, recoverDraftWrite } from "./draftWrite";
 import {
   createLazyVersionForker,
   type EditableVersionTarget,
@@ -15,7 +17,7 @@ export function useLazyVersionFork(input: {
   archived: boolean;
   canAuthor: boolean;
   submittedVersionId: string | null;
-  localDeletion: { current: string | null };
+  localVersion: { current: string | null };
   setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
   setRowVersion: Dispatch<SetStateAction<number>>;
 }) {
@@ -26,7 +28,7 @@ export function useLazyVersionFork(input: {
     archived,
     canAuthor,
     submittedVersionId,
-    localDeletion,
+    localVersion,
     setWorkingVersionId,
     setRowVersion,
   } = input;
@@ -47,26 +49,65 @@ export function useLazyVersionFork(input: {
     forkerRef.current?.reset();
   }, [projectId]);
 
-  const ensureEditableVersion = (savedFormObj: ProjectForm): Promise<EditableVersionTarget | null> => {
-    if (!forkerRef.current) {
-      forkerRef.current = createLazyVersionForker();
-    }
-    return forkerRef.current.ensureEditableVersion(
-      {
-        projectId,
-        workingVersionId,
-        rowVersion,
-        workingVersionFrozen: access.workingVersionFrozen,
-        lazyForkEligible: access.lazyForkEligible,
-      },
-      (id, expectedRowVersion) => api.createVersion(id, expectedRowVersion, metadataPayload(savedFormObj)),
-      ({ versionId, rowVersion: nextRowVersion }) => {
-        localDeletion.current = versionId;
-        setWorkingVersionId(versionId);
-        setRowVersion((current) => Math.max(current, nextRowVersion));
-      },
-    );
-  };
+  function acceptVersion(versionId: string, next: number) {
+    localVersion.current = versionId;
+    setWorkingVersionId(versionId);
+    setRowVersion((current) => Math.max(current, next));
+  }
 
-  return { ...access, ensureEditableVersion };
+  async function ensureEditableVersion(operation: DraftFlushOperation): Promise<EditableVersionTarget | null> {
+    if (access.readOnly) return null;
+    const scope = captureDraftFlushScope(operation.assets);
+    const saved = workingVersionId ? operation.saved : operation.form;
+    const create = async () => {
+      const receipt = await api.createVersion(projectId, rowVersion, metadataPayload(saved));
+      if (!receipt.versionId || receipt.versionId === workingVersionId || receipt.rowVersion !== rowVersion + 1)
+        throw new Error();
+      return receipt;
+    };
+    function apply({ versionId, rowVersion: next }: { versionId: string; rowVersion: number }) {
+      if (!scope.isCurrent()) return;
+      acceptVersion(versionId, next);
+      if (!workingVersionId) operation.setSavedForm(JSON.stringify(saved));
+    }
+
+    try {
+      if (!workingVersionId) {
+        const first = await create();
+        apply(first);
+        return { ...first, forked: true };
+      }
+      forkerRef.current ??= createLazyVersionForker();
+      return await forkerRef.current.ensureEditableVersion(
+        {
+          projectId,
+          workingVersionId,
+          rowVersion,
+          workingVersionFrozen: access.workingVersionFrozen,
+          lazyForkEligible: access.lazyForkEligible,
+        },
+        create,
+        apply,
+      );
+    } catch (error) {
+      if (!scope.isCurrent()) return null;
+      if (!outcomeUnknown(error)) throw error;
+      recoverDraftWrite(operation, scope, {
+        command: { kind: "version" },
+        versionId: workingVersionId,
+        before: rowVersion,
+        saved,
+        coverUrl: operation.coverUrl,
+        onConfirmed: async (draft) => {
+          if (!draft.workingVersionId) return;
+          apply({ versionId: draft.workingVersionId, rowVersion: draft.rowVersion });
+          await operation.onRefresh({ confirmed: draft });
+          if (scope.isCurrent()) operation.onNotice("已核对到新版本，已保留本页修改。请确认后继续操作。");
+        },
+      });
+      return null;
+    }
+  }
+
+  return { ...access, ensureEditableVersion, acceptVersion };
 }

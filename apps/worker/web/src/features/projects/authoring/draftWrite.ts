@@ -1,6 +1,6 @@
 import { normalizeUploadedProjectContent } from "@workshop/domain";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
-import { type ProjectForm, projectForm } from "../projectMetadata";
+import { metadataPayload, type ProjectForm, projectForm } from "../projectMetadata";
 
 export type EditorRefresh =
   | "publication"
@@ -11,8 +11,10 @@ export type EditorRefresh =
 export type DraftCommand =
   | { kind: "submit"; body: Parameters<typeof api.submitProject>[3] }
   | { kind: "worldbook" | "regex" | "start"; file: File };
+type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata" };
 export type Recovery = {
-  submit: boolean;
+  verifyLabel: string;
+  retryLabel: string;
   message: string;
   verify: () => Promise<void>;
   retry?: (() => Promise<void>) | undefined;
@@ -73,10 +75,10 @@ async function historicalSubmission(original: AuthorProject, versionId: string, 
   };
 }
 
-export async function readBack(
-  command: DraftCommand,
+async function readBack(
+  command: DraftWrite,
   original: AuthorProject,
-  versionId: string,
+  versionId: string | null,
   before: number,
   saved: ProjectForm,
   coverUrl: string | null,
@@ -85,6 +87,28 @@ export async function readBack(
   const id = original.project.id;
   const draft = await readDraft(id);
   if (!active() || !draft || draft.rowVersion < before) return "changed";
+  if (command.kind === "version" || command.kind === "metadata") {
+    const next = draft.workingVersionId;
+    if (draft.rowVersion === before && next === versionId) return "unchanged";
+    // A version fork copies the saved form, not pending edits. A PATCH stays on
+    // the same draft. Neither receipt grants permission to finish later steps.
+    if (
+      draft.rowVersion !== before + 1 ||
+      !next ||
+      (command.kind === "version" ? next === versionId : next !== versionId) ||
+      draft.latestSubmission?.versionId === next ||
+      draft.project.publishedVersionId === next ||
+      draft.project.publishedVersionId !== original.project.publishedVersionId ||
+      draft.project.archivedAt ||
+      draft.project.visibility !== original.project.visibility ||
+      draft.project.coverUrl !== coverUrl
+    )
+      return "changed";
+    return JSON.stringify(metadataPayload(projectForm(draft.project, draft))) === JSON.stringify(metadataPayload(saved))
+      ? draft
+      : "changed";
+  }
+  if (!versionId) return "changed";
   if (draft.workingVersionId !== versionId) {
     if (command.kind === "submit" && draft.workingVersionId && draft.rowVersion > before)
       return historicalSubmission(original, versionId, saved.versionLabel);
@@ -112,4 +136,94 @@ export async function readBack(
   if (!active() || JSON.stringify(stored) !== JSON.stringify(expected)) return "changed";
   const latest = await readDraft(id);
   return latest?.rowVersion === draft.rowVersion && latest.workingVersionId === versionId ? draft : "changed";
+}
+
+const receiptLabels = {
+  submit: ["送审结果", "重试送审", "未收到送审结果。请先核对，避免重复提交。"],
+  upload: ["上传结果", "重试上传", "未收到上传结果。请先核对，避免重复上传。"],
+  version: ["新版本", "继续编辑", "未收到建稿结果。请先核对，避免重复创建。"],
+  metadata: ["保存结果", "继续编辑", "未收到资料保存结果。请先核对，避免重复保存。"],
+} as const;
+
+export function recoverDraftWrite(
+  context: {
+    entry: AuthorProject;
+    setRecovery: (next: Recovery | null) => void;
+    setBusy: (busy: boolean) => void;
+    onError: (message: string) => void;
+  },
+  scope: { session: number; isCurrent: () => boolean },
+  request: {
+    command: DraftWrite;
+    versionId: string | null;
+    before: number;
+    saved: ProjectForm;
+    coverUrl: string | null;
+    onConfirmed: (draft: AuthorProject) => Promise<void>;
+    retry?: () => Promise<void>;
+  },
+) {
+  const { entry, setRecovery, setBusy, onError } = context;
+  const { session, isCurrent } = scope;
+  const { command, versionId, before, saved, coverUrl, onConfirmed, retry } = request;
+  const kind =
+    command.kind === "worldbook" || command.kind === "regex" || command.kind === "start" ? "upload" : command.kind;
+  const [subject, retryLabel, message] = receiptLabels[kind];
+  const clearMarker = noteWrite(entry.project.id, before);
+  let running = false;
+  const prompt = (message: string, unchanged = false) =>
+    setRecovery({
+      verifyLabel: "核对" + subject,
+      retryLabel,
+      message,
+      verify: () => run(false),
+      retry: unchanged ? () => run(true) : undefined,
+    });
+
+  async function run(repeat: boolean) {
+    if (running || !isCurrent()) return;
+    running = true;
+    setBusy(true);
+    try {
+      if (repeat) {
+        // Version and metadata writes only unlock editing. Any further action
+        // needs a new click and remains conditional on the original rowVersion.
+        if (!retry) {
+          setRecovery(null);
+          return;
+        }
+        try {
+          await retry();
+          if (isCurrent()) clearMarker();
+        } catch {
+          if (isCurrent()) prompt("重试后仍需核对服务器记录，请勿重复操作。");
+        }
+        return;
+      }
+      let result: Awaited<ReturnType<typeof readBack>>;
+      try {
+        result = await readBack(command, entry, versionId, before, saved, coverUrl, isCurrent);
+      } catch {
+        if (isCurrent()) prompt("暂时读不到服务器上的草稿。请稍后重新核对，不会重复写入。");
+        return;
+      }
+      if (!isCurrent()) return;
+      if (result === "unchanged") {
+        prompt("仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本" + (retry ? "重试。" : "继续编辑。"), true);
+      } else if (result === "changed") {
+        prompt("服务器上的草稿与本次操作不符，未覆盖任何资料。请复制未保存的文字，再返回列表重新打开项目核对。");
+      } else if ("history" in result) {
+        prompt(result.history);
+      } else {
+        clearMarker();
+        setRecovery(null);
+        await onConfirmed(result);
+      }
+    } finally {
+      running = false;
+      if (session === getSessionGeneration()) setBusy(false);
+    }
+  }
+  onError("");
+  prompt(message);
 }

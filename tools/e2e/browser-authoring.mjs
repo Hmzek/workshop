@@ -390,8 +390,82 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
     );
     assert(entry?.latestSubmission?.checkStatus === "done", "resubmit checker completed");
     await checkReviewRefreshRace(page, entry);
+    await checkInterruptedDraftSave(page, entry);
     await closeContext(context);
   });
+}
+
+// Reuse the approved project. The first edit forks a draft while an older list
+// is in flight. Lose both receipts after the Worker actually committed.
+async function checkInterruptedDraftSave(page, entry) {
+  const id = entry.project.id;
+  const list = "**/api/v1/me/projects";
+  const release = Promise.withResolvers();
+  await page.route(
+    list,
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ json: { items: [entry] } });
+    },
+    { times: 1 },
+  );
+  const writes = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/projects/" + id) && request.method() !== "GET") writes.push(request.method());
+  });
+  for (const path of ["/versions", ""]) {
+    await page.route(
+      "**/projects/" + id + path,
+      async (route) => {
+        const committed = await route.fetch();
+        assert(committed.ok(), "committed before losing receipt: " + committed.status());
+        await route.fulfill({ status: 504, body: "lost receipt" });
+      },
+      { times: 1 },
+    );
+  }
+
+  const editor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
+  const save = editor.getByRole("button", { name: "保存草稿", disabled: false });
+  const summary = editor.getByRole("textbox", { name: /卡片简介/ });
+  try {
+    await Promise.all([page.waitForRequest(list), page.getByRole("button", { name: "刷新", exact: true }).click()]);
+    await page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" }).click();
+    await summary.fill("新草稿简介");
+    await openEditorTab(editor, "版本更新与文件");
+    await editor.locator("#worldbook-file").setInputFiles({
+      name: "pending.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 1, key: ["new"], content: "新稿" }] })),
+    });
+    await editor.getByRole("button", { name: "撤销 pending.json" }).waitFor();
+    await save.click();
+    await editor.getByRole("button", { name: "核对新版本" }).click();
+    await save.waitFor();
+    const late = page.waitForResponse(list);
+    release.resolve();
+    await (await late).finished();
+  } finally {
+    release.resolve();
+  }
+  await openEditorTab(editor, "作品资料");
+  assert(
+    (await summary.inputValue()) === "新草稿简介" && writes.join() === "POST",
+    "late list preserves the unsaved edit",
+  );
+  await save.click();
+  await editor.getByRole("button", { name: "核对保存结果" }).click();
+  await save.waitFor();
+  await openEditorTab(editor, "版本更新与文件");
+  await editor.getByRole("button", { name: "撤销 pending.json" }).waitFor();
+  assert(writes.join() === "POST,PATCH", "metadata verification cannot replay the write or start an upload");
+  const [upload] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith("/files/worldbook") && response.request().method() === "PUT",
+    ),
+    save.click(),
+  ]);
+  assert(upload.ok() && writes.join() === "POST,PATCH,PUT", "explicit save only uploads the remaining file");
 }
 
 async function checkPendingMembership(page, collectionId, deletedId, api) {

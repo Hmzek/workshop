@@ -248,7 +248,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const cover = usePendingCover(props.checkCover);
   const clearCover = cover.clear;
-  const localDeletion = useRef<string | null>(null);
+  const localVersion = useRef<string | null>(null);
   const archived = Boolean(entry.project.archivedAt);
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const access = useLazyVersionFork({
@@ -258,7 +258,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     archived,
     canAuthor,
     submittedVersionId,
-    localDeletion,
+    localVersion,
     setWorkingVersionId,
     setRowVersion,
   });
@@ -272,7 +272,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     workingVersionId,
     savedForm,
     hasPendingFiles,
-    Boolean(recovery),
+    busy,
     props.acknowledgedRowVersion ?? null,
     setRowVersion,
   );
@@ -315,10 +315,11 @@ export function useProjectEditorState(props: ProjectEditorProps) {
 
   useBeforeUnload(dirty || interactions.membershipDirty || busy, onDirtyChange);
   useEditorProjectSync({
+    busy,
     entry,
     workingVersionId,
     rowVersion,
-    localDeletion,
+    localVersion,
     openedCoverUrl,
     openedTokenEstimate,
     resetAssets,
@@ -338,7 +339,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
   const worldbookEstimateDirty =
     metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
-  const sharedDraftWrite = {
+  const draftWrite = {
     entry,
     form,
     saved: savedFormObj,
@@ -352,7 +353,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     workingVersionId,
     busy,
     readOnly,
-    ensureEditableVersion: () => ensureEditableVersion(savedFormObj),
     setBusy,
     rowVersion,
     setRowVersion,
@@ -371,6 +371,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   };
+  const sharedDraftWrite = { ...draftWrite, ensureEditableVersion: () => ensureEditableVersion(draftWrite) };
   const { save, feedback } = useDraftMetadataActions({
     ...sharedDraftWrite,
     onBeforeLocate: (field) =>
@@ -379,12 +380,9 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const actions = useDraftSubmissionActions({
     ...sharedDraftWrite,
     metadataFeedback: feedback,
-    setWorkingVersionId,
     dirty,
     galleryPending: interactions.galleryPending,
-    onEntryDeleted: (versionId) => {
-      localDeletion.current = versionId;
-    },
+    onEntryDeleted: access.acceptVersion,
     check,
     checkPending,
     setHistoryNonce,

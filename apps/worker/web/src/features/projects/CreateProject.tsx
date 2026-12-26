@@ -12,6 +12,7 @@ import {
   fieldToCreateTab,
   resolveCreateStatus,
 } from "./authoring/CreateProjectPanels";
+import { outcomeUnknown } from "./authoring/draftWrite";
 import {
   AUTHORING_MOBILE_TABS_CLASS,
   AuthoringHeaderFrame,
@@ -198,7 +199,11 @@ export function CreateProject({
         } catch (coverError) {
           if (!active()) return;
           onDirtyChange?.(false);
-          onError(`草稿已创建，但封面上传失败，请在编辑页重试：${formatUserError(coverError)}`);
+          onError(
+            outcomeUnknown(coverError)
+              ? "草稿已创建，封面上传结果尚未确认。请先在编辑页核对封面，避免重复上传。"
+              : `草稿已创建，但封面上传失败，请在编辑页重试：${formatUserError(coverError)}`,
+          );
           onCreated(created.project.id);
           return;
         }

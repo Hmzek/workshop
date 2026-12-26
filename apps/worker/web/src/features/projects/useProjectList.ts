@@ -217,6 +217,16 @@ function useObservedPublication(listedItems: readonly AuthorProject[], hasLoaded
   }, [hasLoaded, listedItems]);
 }
 
+// A project-specific verification can finish while a complete list is still
+// in flight. Keep newer receipts without resurrecting absent or deleted rows.
+function mergeProjectRead(current: AuthorProject[], incoming: AuthorProject[]) {
+  const known = new Map(current.map((item) => [item.project.id, item]));
+  return incoming.map((item) => {
+    const previous = known.get(item.project.id);
+    return previous && previous.rowVersion > item.rowVersion ? previous : item;
+  });
+}
+
 function usePendingSubmissionPoll(
   pendingId: string | null | undefined,
   loading: boolean,
@@ -239,7 +249,7 @@ function usePendingSubmissionPoll(
         const result = await api.myProjects();
         if (cancelled || session !== getSessionGeneration()) return;
         if (generation === refreshGeneration.current) {
-          setItems(result.items);
+          setItems((current) => mergeProjectRead(current, result.items));
           const resolved = result.items.some((item) => {
             const sub = item.latestSubmission;
             return sub !== null && sub.id === pendingId && (sub.status === "approved" || sub.status === "rejected");
@@ -410,7 +420,7 @@ export function useProjectList({
         if (projectsSettled.status === "fulfilled") {
           const projectResult = projectsSettled.value;
           const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
-          setItems(nextItems);
+          setItems((current) => mergeProjectRead(current, nextItems));
           setHasLoaded(true);
           setLoadError(null);
           setStaleVisibility(new Set());
