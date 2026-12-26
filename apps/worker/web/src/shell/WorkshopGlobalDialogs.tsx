@@ -623,10 +623,7 @@ export function WorkshopGlobalDialogs({
             }
           >
             <SubmissionTokenDialog
-              open={tokenDialogOpen}
-              onOpenChange={(nextOpen) => {
-                if (!nextOpen) onCloseSubmissionToken();
-              }}
+              onClose={onCloseSubmissionToken}
               returnFocusSelector={tokenDialogReturnFocusSelector}
             />
           </Suspense>

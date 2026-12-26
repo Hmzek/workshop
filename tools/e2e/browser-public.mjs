@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { checkAccountMenu, checkTokenClipboard } from "./browser-account.mjs";
 import { checkCatalogueRefresh } from "./browser-catalogue-refresh.mjs";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
@@ -545,51 +546,6 @@ async function checkSortTabs(ctx, state) {
   });
 }
 
-async function checkAccountMenu({ browser, base, observePage, check }) {
-  await check("account menu keeps the narrow header readable and logout deliberate", async () => {
-    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, reducedMotion: "reduce" });
-    await observePage(page);
-    await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    const trigger = page.getByRole("button", { name: /^账号菜单/ });
-    const inbox = page.getByRole("button", { name: /^收件箱/ });
-    const submissionToken = page.getByRole("button", { name: "投稿令牌" });
-    const logout = page.getByRole("button", { name: "退出登录" });
-    await trigger.waitFor();
-    assert(
-      await page.locator(".site-header h1").evaluate((title) => {
-        const brand = title.closest(".header-brand");
-        return (
-          title.scrollWidth <= title.clientWidth &&
-          title.getBoundingClientRect().right <= brand.getBoundingClientRect().right
-        );
-      }),
-      "full Workshop title fits in the brand area",
-    );
-    assert(!(await logout.isVisible()), "logout is not a top-level action");
-    await trigger.press("Enter");
-    await page.keyboard.press("Tab");
-    await inbox.waitFor();
-    assert(await inbox.evaluate((el) => el === document.activeElement), "first Tab reaches inbox");
-    await page.keyboard.press("Tab");
-    await submissionToken.waitFor();
-    assert(
-      await submissionToken.evaluate((el) => el === document.activeElement),
-      "second Tab reaches submission token",
-    );
-    await page.keyboard.press("Tab");
-    await logout.waitFor();
-    assert(await logout.evaluate((el) => el === document.activeElement), "third Tab reaches logout");
-    await page.keyboard.press("Escape");
-    assert(await trigger.evaluate((el) => el === document.activeElement), "Escape restores avatar focus");
-    await trigger.click();
-    await logout.waitFor();
-    await page.locator(".header-brand").click();
-    await logout.waitFor({ state: "hidden" });
-    await closePage(page);
-  });
-}
-
 async function checkSubscriptionDiscard(page, row, detail) {
   const open = row.getByRole("button", { name: "打开详情", exact: true });
   const comment = detail.getByRole("textbox", { name: "本版体验文字", exact: true });
@@ -912,6 +868,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkMobileBrowseAndDetail(ctx);
   await checkLazyDialogSplitting(ctx);
   await checkAccountMenu(ctx);
+  await checkTokenClipboard(ctx);
   await checkMigrationDownload(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);
