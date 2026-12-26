@@ -26,14 +26,12 @@ export interface InstalledWorkspaceCommand {
 
 export function useInstalledWorkspaceCommands({
   setView,
-  clearSavedScroll,
-  setSelected,
+  closeDetail,
   setInstallTarget,
   prepareInstallInspection,
 }: {
   setView: (view: "installed") => Promise<boolean>;
-  clearSavedScroll: () => void;
-  setSelected: (project: null) => void;
+  closeDetail: () => void;
   setInstallTarget: (target: null) => void;
   prepareInstallInspection: () => void;
 }) {
@@ -64,8 +62,7 @@ export function useInstalledWorkspaceCommands({
   const inspectInstall = () => {
     void setView("installed").then((moved) => {
       if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
+      closeDetail();
       setInstallTarget(null);
       prepareInstallInspection();
       issueInstalledCommand("mods");
@@ -74,11 +71,10 @@ export function useInstalledWorkspaceCommands({
   const openWorldbookManager = useCallback(() => {
     void setView("installed").then((moved) => {
       if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
+      closeDetail();
       issueInstalledCommand("worldbooks");
     });
-  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
+  }, [closeDetail, issueInstalledCommand, setView]);
   const openWorldbookEntriesForItem = useCallback(
     (item: {
       instance: { projectId: string; location: { worldbook: string | null } };
@@ -86,8 +82,7 @@ export function useInstalledWorkspaceCommands({
     }) => {
       void setView("installed").then((moved) => {
         if (!moved) return;
-        clearSavedScroll();
-        setSelected(null);
+        closeDetail();
         issueInstalledCommand("worldbooks", {
           projectFilter: {
             projectId: item.instance.projectId,
@@ -97,14 +92,13 @@ export function useInstalledWorkspaceCommands({
         });
       });
     },
-    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
+    [closeDetail, issueInstalledCommand, setView],
   );
   const openUnmanagedGroup = useCallback(
     (group: InstallUnmanagedGroup) => {
       void setView("installed").then((moved) => {
         if (!moved) return;
-        clearSavedScroll();
-        setSelected(null);
+        closeDetail();
         if (group.kind === "worldbook") {
           issueInstalledCommand("worldbooks", {
             projectFilter: {
@@ -123,7 +117,7 @@ export function useInstalledWorkspaceCommands({
         }
       });
     },
-    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
+    [closeDetail, issueInstalledCommand, setView],
   );
   return {
     installedCommand,

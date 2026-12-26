@@ -3,6 +3,8 @@ import type { ProjectSummary } from "../api";
 import { useConfirm } from "../components/ui/confirm-dialog";
 import type { DetailExitState } from "../features/projects/useDetailExitState";
 
+import type { PublishedRead } from "../features/projects/usePublishedDetail";
+
 type Entry = {
   key: string;
   scope: string;
@@ -48,7 +50,7 @@ export function useCatalogueDetailHistory({
   onSaving: () => void;
   scope: string;
   opener: { current: HTMLElement | null };
-  open: (project: ProjectSummary | null) => void;
+  open: (project: ProjectSummary, initial?: PublishedRead) => void;
   close: () => void;
 }) {
   const confirm = useConfirm();
@@ -64,7 +66,7 @@ export function useCatalogueDetailHistory({
   }, [scope]);
 
   const openCatalogueDetail = useCallback(
-    (project: ProjectSummary | null) => {
+    (project: ProjectSummary, initial?: PublishedRead) => {
       if (standalone && project?.visibility === "public") {
         try {
           const key = crypto.getRandomValues(new Uint32Array(4)).join("-");
@@ -76,7 +78,7 @@ export function useCatalogueDetailHistory({
           entry.current = null;
         }
       }
-      open(project);
+      open(project, initial);
     },
     [open, scope, standalone],
   );

@@ -1,6 +1,6 @@
 import { assert, closeContext, sleep, tokens } from "./harness.mjs";
 
-async function checkOwnerAdminTools(ctx) {
+async function checkOwnerAdminTools(ctx, otherProjectId) {
   const { base, browser, observePage, screenshot, check } = ctx;
 
   await check("browser owner admin tools", async () => {
@@ -49,6 +49,7 @@ async function checkOwnerAdminTools(ctx) {
       "admin index separates primary and included types",
     );
     await screenshot(page, "admin-project-taxonomy");
+    await checkSupersededDetail(page, indexedProject, otherProjectId);
 
     const search = page.getByRole("textbox", { name: "搜索" });
     await search.fill("  E2E Project  ");
@@ -76,6 +77,44 @@ async function checkOwnerAdminTools(ctx) {
     await screenshot(page, "admin-audit");
     await closeContext(context);
   });
+}
+
+async function checkSupersededDetail(page, current, otherProjectId) {
+  const path = `**/api/v1/projects/${otherProjectId}`;
+  const release = Promise.withResolvers();
+  await page.route(
+    path,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const open = (row) => row.getByRole("button", { name: "查看详情", exact: true }).click();
+    await Promise.all([
+      page.waitForRequest(path),
+      open(page.locator(".project-list .member-row").filter({ hasText: "E2E Sort" })),
+    ]);
+    await open(current);
+    const dialog = page.getByRole("dialog", { name: "E2E Project", exact: true });
+    const note = dialog.getByRole("textbox", { name: "本版体验文字" });
+    await note.fill("正在编辑第二件作品");
+    const response = page.waitForResponse(path);
+    release.resolve();
+    const stale = await response;
+    await stale.finished();
+    await page.evaluate(() => new Promise((paint) => requestAnimationFrame(() => requestAnimationFrame(paint))));
+    assert(
+      stale.ok() && (await dialog.isVisible()) && (await note.inputValue()) === "正在编辑第二件作品",
+      "a late successful lookup cannot discard the next project's note",
+    );
+    await note.fill("");
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+  } finally {
+    release.resolve();
+  }
 }
 
 async function checkProjectWriteRecovery(page, row, search) {
@@ -414,7 +453,7 @@ async function checkAdminRejects(ctx, state) {
 }
 
 export async function runAdminReviewChecks(ctx, state) {
-  await checkOwnerAdminTools(ctx);
+  await checkOwnerAdminTools(ctx, state.mixedProject.id);
   await checkReviewRecheckSelection(ctx);
   await checkAdminApproves(ctx, state);
   await checkAdminRejects(ctx, state);

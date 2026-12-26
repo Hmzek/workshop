@@ -1,7 +1,7 @@
 import type { InstallUnmanagedGroup } from "@workshop/contracts";
-import type { ErrorInfo, ReactNode, RefObject } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { Component, lazy, Suspense } from "react";
-import { api, formatUserErrorDetail, type ProjectSummary, type ReportError } from "../api";
+import type { ProjectSummary, ReportError } from "../api";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import type { InstalledItem } from "../features/installed/Installed";
@@ -118,8 +118,8 @@ export function WorkshopWorkspaces({
   setError,
   setNotice,
   subscriptions,
-  detailOpener,
-  setSelected,
+  onOpenProject,
+  onOpenProjectById,
   reviewer,
   installedAvailable,
   installedItems,
@@ -171,8 +171,8 @@ export function WorkshopWorkspaces({
   setError: ReportError;
   setNotice: (message: string | null) => void;
   subscriptions: ReturnType<typeof useSubscribedProjects>;
-  detailOpener: RefObject<HTMLElement | null>;
-  setSelected: (project: ProjectSummary | null) => void;
+  onOpenProject: (project: ProjectSummary, opener?: HTMLElement) => void;
+  onOpenProjectById: (projectId: string) => void;
   reviewer: boolean;
   installedAvailable: boolean;
   installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
@@ -210,15 +210,6 @@ export function WorkshopWorkspaces({
   children: ReactNode;
 }) {
   const coverWrites = useCoverWrites();
-  const openProjectById = (projectId: string) => {
-    void api
-      .project(projectId)
-      .then((detail) => {
-        detailOpener.current = null;
-        setSelected(detail);
-      })
-      .catch((reason) => setError(formatUserErrorDetail(reason)));
-  };
   const hostContextError = formatHostContextError(context?.error);
   const canManageSubmissionToken = Boolean(me && !me.banned);
   if (view === "toolbox") {
@@ -279,10 +270,7 @@ export function WorkshopWorkspaces({
         onPendingSubmissionResolved={onPendingSubmissionResolved}
         onCreate={() => void setView("create")}
         onOpenAgentSkill={onOpenAgentSkill}
-        onPreview={(project, opener) => {
-          detailOpener.current = opener;
-          setSelected(project);
-        }}
+        onPreview={onOpenProject}
         onError={setError}
         onNotice={(message) => {
           setNotice(message);
@@ -311,17 +299,14 @@ export function WorkshopWorkspaces({
             targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
           })
         }
-        onOpen={(project, opener) => {
-          detailOpener.current = opener;
-          setSelected(project);
-        }}
+        onOpen={onOpenProject}
         onError={setError}
       />
     </DeferredView>
   ) : view === "admin" && reviewer ? (
     <DeferredView key="admin" title="审核面板">
       <ReviewWorkbench
-        onOpenProject={openProjectById}
+        onOpenProject={onOpenProjectById}
         onDirtyChange={onDirtyChange}
         onError={setError}
         onNotice={(message) => {
@@ -336,7 +321,7 @@ export function WorkshopWorkspaces({
         canManageRoles={me.role === "owner"}
         currentUserId={me.id}
         currentUserRole={me.role}
-        onOpenProject={openProjectById}
+        onOpenProject={onOpenProjectById}
         onError={setError}
         onNotice={(message) => {
           setNotice(message);
@@ -385,8 +370,7 @@ export function WorkshopWorkspaces({
             }}
             onOpen={(item) => {
               if (!item.project) return;
-              detailOpener.current = null;
-              setSelected(item.project);
+              onOpenProject(item.project);
             }}
             onOpenWorldbookEntries={worldbookManagerSupported ? onOpenWorldbookEntries : undefined}
             onOpenUnmanagedGroup={worldbookManagerSupported ? onOpenUnmanagedGroup : undefined}

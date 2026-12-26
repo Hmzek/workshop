@@ -3,12 +3,9 @@ import { clsx } from "clsx";
 import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
-  api,
   formatEmbeddedApiError,
   formatUserErrorDetail,
-  getSessionGeneration,
   type HomeResponse,
-  type ProjectSummary,
   type ReportError,
   type UserFacingError,
 } from "./api";
@@ -24,8 +21,6 @@ import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWor
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
-import type { NotificationAction } from "./features/notifications/notificationModel";
-import { useInboxNotifications } from "./features/notifications/useInboxNotifications";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
@@ -34,14 +29,15 @@ import { Discovery } from "./features/projects/Discovery";
 import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
-import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
+import { useDetailExitState } from "./features/projects/useDetailExitState";
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
-import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
+import { useInboxNavigation } from "./shell/useInboxNavigation";
+import { useProjectNavigation } from "./shell/useProjectNavigation";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
 import { useWorkshopSession } from "./shell/useWorkshopSession";
@@ -264,215 +260,6 @@ function useAppFeedback() {
   };
 }
 
-function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
-  const [selected, setSelected] = useState<ProjectSummary | null>(null);
-  const savedScrollYRef = useRef<number | null>(null);
-  const clearSavedScroll = useCallback(() => {
-    savedScrollYRef.current = null;
-  }, []);
-  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    if (project) savedScrollYRef.current = window.scrollY;
-    setSelected(project);
-  }, []);
-  const closeProjectDetail = useCallback(() => {
-    if (discordPrompt) return;
-    setSelected(null);
-    const savedY = savedScrollYRef.current;
-    savedScrollYRef.current = null;
-    if (savedY !== null) {
-      requestAnimationFrame(() => {
-        if (Math.abs(window.scrollY - savedY) > 2) {
-          window.scrollTo({ top: savedY, behavior: "auto" });
-        }
-      });
-    }
-  }, [discordPrompt]);
-  return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
-}
-
-function useInboxNavigation({
-  me,
-  unreadNotificationsCount,
-  unreadNotificationsByKind,
-  completePolicy,
-  reviewer,
-  selected,
-  detailOpener,
-  setView,
-  setSelected,
-  setInitialProjectSelection,
-  setNotice,
-  setError,
-  leaveCatalogueDetail,
-  openCatalogueDetail,
-  readDetailExitState,
-}: {
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  unreadNotificationsCount: number;
-  unreadNotificationsByKind: ReturnType<typeof useWorkshopSession>["unreadNotificationsByKind"];
-  completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
-  reviewer: boolean;
-  selected: ProjectSummary | null;
-  detailOpener: { current: HTMLElement | null };
-  setView: ReturnType<typeof useWorkshopNavigation>["setView"];
-  setSelected: (project: ProjectSummary | null) => void;
-  setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
-  setNotice: (message: string | null) => void;
-  setError: ReportError;
-  leaveCatalogueDetail: (finish?: () => void) => void;
-  openCatalogueDetail: (project: ProjectSummary | null) => void;
-  readDetailExitState: () => DetailExitState;
-}) {
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const [policyCompletedSeq, setPolicyCompletedSeq] = useState(0);
-  const inbox = useInboxNotifications({
-    me,
-    initialUnreadCount: unreadNotificationsCount,
-    initialUnreadByKind: unreadNotificationsByKind,
-    policyCompletedSeq,
-    open: inboxOpen,
-  });
-  const handleCompletePolicy = useCallback(
-    (nextPolicy: Parameters<typeof completePolicy>[0]) => {
-      completePolicy(nextPolicy);
-      setPolicyCompletedSeq((count) => count + 1);
-    },
-    [completePolicy],
-  );
-  useEffect(() => {
-    if (!me || me.banned) {
-      setInboxOpen(false);
-      setPolicyCompletedSeq(0);
-    }
-  }, [me]);
-  const selectionNonceRef = useRef(0);
-  const projectLookupSeqRef = useRef(0);
-
-  const setInboxOpenSafe = useCallback((open: boolean) => {
-    if (!open) projectLookupSeqRef.current += 1;
-    setInboxOpen(open);
-  }, []);
-
-  useEffect(
-    () => () => {
-      projectLookupSeqRef.current += 1;
-    },
-    [],
-  );
-
-  const openAuthorProject = useCallback(
-    async (projectId: string, tab: EditorTabId = "release"): Promise<boolean> => {
-      if (!(await setView("projects"))) return false;
-      selectionNonceRef.current += 1;
-      setInitialProjectSelection({ id: projectId, tab, nonce: selectionNonceRef.current });
-      return true;
-    },
-    [setInitialProjectSelection, setView],
-  );
-
-  const editProject = useCallback(
-    (project: ProjectSummary) => {
-      void setView("projects").then((moved) => {
-        if (!moved) return;
-        selectionNonceRef.current += 1;
-        setInitialProjectSelection({ id: project.id, tab: "profile", nonce: selectionNonceRef.current });
-      });
-    },
-    [setInitialProjectSelection, setView],
-  );
-
-  const detailSaving = () => {
-    if (!selected || readDetailExitState() !== "saving") return false;
-    setNotice("请等待当前项目详情保存完成后再跳转。");
-    return true;
-  };
-
-  const transitionFromInbox = (apply: () => void): void => {
-    if (detailSaving()) return;
-    if (!selected) {
-      apply();
-      return;
-    }
-    const seq = ++projectLookupSeqRef.current;
-    const session = getSessionGeneration();
-    setInboxOpen(false);
-    requestAnimationFrame(() => {
-      if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-      leaveCatalogueDetail(apply);
-    });
-  };
-
-  const handleInboxNavigate = (action: NotificationAction): void => {
-    if (action.kind === "author_project") {
-      transitionFromInbox(() => {
-        void openAuthorProject(action.projectId, action.tab).then((moved) => {
-          if (moved) {
-            setSelected(null);
-            setInboxOpen(false);
-          }
-        });
-      });
-      return;
-    }
-    if (action.kind === "author_projects") {
-      transitionFromInbox(() => {
-        void setView("projects").then((moved) => {
-          if (moved) {
-            setSelected(null);
-            setInboxOpen(false);
-          }
-        });
-      });
-      return;
-    }
-    if (action.kind === "review_workbench") {
-      if (!reviewer) return;
-      transitionFromInbox(() => {
-        void setView("admin").then((moved) => {
-          if (moved) {
-            setSelected(null);
-            setInboxOpen(false);
-          }
-        });
-      });
-      return;
-    }
-    if (detailSaving()) return;
-    const seq = ++projectLookupSeqRef.current;
-    const session = getSessionGeneration();
-    void api
-      .project(action.projectId)
-      .then((detail) => {
-        if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-        setInboxOpen(false);
-        requestAnimationFrame(() => {
-          if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-          leaveCatalogueDetail(() => {
-            detailOpener.current = null;
-            openCatalogueDetail(detail);
-          });
-        });
-      })
-      .catch((reason) => {
-        if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-        if (reason instanceof ApiError && reason.status === 404) {
-          setNotice("该项目当前未公开或已删除，可在「我的项目」中查看。");
-          return;
-        }
-        setError(formatUserErrorDetail(reason));
-      });
-  };
-
-  return {
-    inboxOpen,
-    setInboxOpen: setInboxOpenSafe,
-    inbox,
-    handleCompletePolicy,
-    handleEditProject: editProject,
-    handleInboxNavigate,
-  };
-}
-
 function useAgentToolControls(
   me: ReturnType<typeof useWorkshopSession>["me"],
   view: ReturnType<typeof useWorkshopNavigation>["view"],
@@ -587,9 +374,6 @@ function WorkshopApp() {
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
-  const detailOpener = useRef<HTMLElement | null>(null);
-  const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
-    useSelectedProjectDetail(discordPrompt);
   const {
     error,
     errorDetail,
@@ -666,7 +450,15 @@ function WorkshopApp() {
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(host.context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const published = usePublishedDetail(isBanned ? undefined : selected?.id);
+  const detail = useProjectNavigation({
+    standalone: !embedded && window.top === window,
+    scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
+    readDetailExitState,
+    setNotice,
+    setError,
+  });
+  const { selected, openProject } = detail;
+  const published = usePublishedDetail(isBanned ? undefined : selected?.id, selected?.initial);
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
     published.detail?.publishedVersionId,
@@ -676,7 +468,7 @@ function WorkshopApp() {
     isBanned ? null : me,
     view,
     interactions.refresh,
-    selected ? (published.detail?.id === selected.id ? published.detail : selected) : null,
+    published.detail ?? selected?.summary ?? null,
   );
   useHomeErrorSync(home, setError);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
@@ -689,33 +481,21 @@ function WorkshopApp() {
     openUnmanagedGroup,
   } = useInstalledWorkspaceCommands({
     setView,
-    clearSavedScroll,
-    setSelected,
+    closeDetail: detail.reset,
     setInstallTarget: host.setInstallTarget,
     prepareInstallInspection: host.prepareInstallInspection,
   });
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
-    standalone: !embedded && window.top === window,
-    detailId: selected?.id ?? null,
-    readDetailExitState,
-    onSaving: () => setNotice("正在保存评分或推荐，请稍等。"),
-    scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
-    opener: detailOpener,
-    open: openProjectDetail,
-    close: closeProjectDetail,
-  });
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
-    leaveCatalogueDetail(() => {
+    detail.leave(() => {
       const leavingView = view;
       void setView("browse").then((moved) => {
         if (!moved) return;
-        clearSavedScroll();
         if (mode === "replace" || leavingView !== "browse") clearFilters();
         apply?.();
-        setSelected(null);
+        detail.reset();
       });
     });
   };
@@ -726,15 +506,11 @@ function WorkshopApp() {
       unreadNotificationsByKind,
       completePolicy,
       reviewer,
-      selected,
-      detailOpener,
+      detail,
       setView,
-      setSelected,
       setInitialProjectSelection,
       setNotice,
-      setError,
-      leaveCatalogueDetail,
-      openCatalogueDetail,
+
       readDetailExitState,
     });
 
@@ -844,10 +620,7 @@ function WorkshopApp() {
                 homeStatus={home.status}
                 snapshot={discoverySnapshot}
                 now={discoveryNow}
-                onOpen={(project, opener) => {
-                  detailOpener.current = opener;
-                  openCatalogueDetail(project);
-                }}
+                onOpen={openProject}
                 onAuthor={(value) => browseWith(() => setAuthor(value))}
               />
             </div>
@@ -869,8 +642,8 @@ function WorkshopApp() {
             setError={setError}
             setNotice={setNotice}
             subscriptions={subscriptions}
-            detailOpener={detailOpener}
-            setSelected={openProjectDetail}
+            onOpenProject={openProject}
+            onOpenProjectById={detail.openProjectById}
             reviewer={reviewer}
             installedAvailable={installedAvailable}
             installedItems={installedItems}
@@ -926,8 +699,7 @@ function WorkshopApp() {
               onEditProject={handleEditProject}
               setError={setError}
               pushToast={pushToast}
-              detailOpener={detailOpener}
-              setSelected={openCatalogueDetail}
+              onOpenProject={openProject}
               onDiscordPrompt={setDiscordPrompt}
             />
           </WorkshopWorkspaces>
@@ -938,7 +710,7 @@ function WorkshopApp() {
                 key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
                 published={published}
                 interactions={interactions}
-                onClose={() => leaveCatalogueDetail()}
+                onClose={() => detail.leave()}
                 reportDetailExitState={reportDetailExitState}
                 onInstall={host.install}
                 onUpdate={host.requestUpdate}
@@ -958,7 +730,7 @@ function WorkshopApp() {
                 currentUser={me}
                 installing={host.installing || host.installTarget !== null}
                 installBlock={host.installBlock}
-                opener={detailOpener}
+                opener={detail.opener}
               />
             </DeferredView>
           ) : null}

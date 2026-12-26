@@ -235,8 +235,7 @@ export function WorkshopCatalogue({
   onEditProject,
   setError,
   pushToast,
-  detailOpener,
-  setSelected,
+  onOpenProject,
   onDiscordPrompt,
 }: {
   catalogue: CatalogueState;
@@ -258,8 +257,7 @@ export function WorkshopCatalogue({
   onEditProject: (project: ProjectSummary) => void;
   setError: ReportError;
   pushToast: (input: ToastInput) => void;
-  detailOpener: RefObject<HTMLElement | null>;
-  setSelected: (project: ProjectSummary | null) => void;
+  onOpenProject: (project: ProjectSummary, opener: HTMLElement) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
   const {
@@ -378,14 +376,6 @@ export function WorkshopCatalogue({
     const target = card ? catalogueCardFocusTarget(toolbar, grid, card) : headingRef.current;
     target?.focus({ preventScroll: true });
   }, [hasUpdate, toolbarRef, gridRef]);
-
-  const handleOpenProject = useCallback(
-    (item: ProjectSummary, opener: HTMLElement) => {
-      detailOpener.current = opener;
-      setSelected(item);
-    },
-    [detailOpener, setSelected],
-  );
 
   const handleToggleSubscription = useCallback(
     (project: ProjectSummary, trigger: HTMLElement | null) => {
@@ -635,7 +625,7 @@ export function WorkshopCatalogue({
                 discoveryPool={discoveryPoolById.get(project.id)}
                 canEdit={isAuthor}
                 canHide={canHide}
-                onOpen={handleOpenProject}
+                onOpen={onOpenProject}
                 onAuthor={setAuthor}
                 onDiscordPrompt={onDiscordPrompt}
                 onInstall={handleInstall}
