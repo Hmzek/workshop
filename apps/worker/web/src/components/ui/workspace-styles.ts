@@ -19,7 +19,4 @@ export const WS_ACTIONS = "flex flex-wrap items-center gap-2 max-[560px]:w-full 
 export const WS_STATE = "my-5 text-sm leading-relaxed text-muted";
 export const WS_EMPTY =
   "my-5 grid justify-items-start gap-1.5 rounded-lg border border-dashed border-border-strong px-6 py-7 text-sm leading-relaxed text-muted";
-export const WS_CHECK_ROW =
-  "collection-check-row flex min-h-9 cursor-pointer flex-row items-center gap-2.5 rounded-md px-2 py-1 text-sm text-ink hover:bg-white/5";
-export const WS_CHECKBOX = "m-0 size-4 flex-none accent-[var(--accent)]";
 export const WS_FIELD_LABEL = "grid gap-1.5 text-compact text-muted";

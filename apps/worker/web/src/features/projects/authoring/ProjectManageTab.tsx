@@ -5,7 +5,7 @@ import type {
   ReportRequiredError,
   UserFacingError,
 } from "../../../api";
-import { ProjectCollectionsField } from "../../collections/CollectionsManager";
+import { ProjectCollectionsField } from "../../collections/ProjectCollectionsField";
 import type { EditorRefresh } from "./draftWrite";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ProjectDangerZone, type VisibilityRecovery } from "./ProjectDangerZone";

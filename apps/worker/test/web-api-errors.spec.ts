@@ -15,6 +15,7 @@ const errorStatePath = "../web/src/components/ui/error-state.tsx";
 const confirmDialogPath = "../web/src/components/ui/confirm-dialog.tsx";
 const dialogPath = "../web/src/components/ui/dialog.tsx";
 const collectionsManagerPath = "../web/src/features/collections/CollectionsManager.tsx";
+const projectCollectionsPath = "../web/src/features/collections/ProjectCollectionsField.tsx";
 const inboxDialogPath = "../web/src/features/notifications/InboxDialog.tsx";
 const submissionHistoryPath = "../web/src/features/projects/authoring/SubmissionHistory.tsx";
 const reviewQueuePath = "../web/src/features/review/ReviewQueue.tsx";
@@ -31,11 +32,11 @@ const { ConfirmProvider } = (await import(confirmDialogPath)) as {
 const { Dialog } = (await import(dialogPath)) as {
   Dialog: ComponentType<{ open?: boolean; children?: unknown }>;
 };
-const { CollectionsManager, CollectionProjectsFieldset, ProjectCollectionsField } = (await import(
-  collectionsManagerPath
-)) as {
+const { CollectionsManager, CollectionProjectsFieldset } = (await import(collectionsManagerPath)) as {
   CollectionsManager: ComponentType<Record<string, unknown>>;
   CollectionProjectsFieldset: ComponentType<Record<string, unknown>>;
+};
+const { ProjectCollectionsField } = (await import(projectCollectionsPath)) as {
   ProjectCollectionsField: ComponentType<Record<string, unknown>>;
 };
 const { InboxDialogContent } = (await import(inboxDialogPath)) as {

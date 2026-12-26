@@ -1,16 +1,6 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import {
-  ApiError,
-  type AuthorCollection,
-  type AuthorProject,
-  api,
-  formatUserErrorDetail,
-  getSessionGeneration,
-  type ReportRequiredError,
-  type UserFacingError,
-} from "../../api";
+import type { AuthorProject, UserFacingError } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -22,8 +12,6 @@ import { Textarea } from "../../components/ui/textarea";
 import {
   WS_ACTIONS,
   WS_BTN,
-  WS_CHECK_ROW,
-  WS_CHECKBOX,
   WS_DANGER_BTN,
   WS_HEADING,
   WS_KICKER,
@@ -32,13 +20,8 @@ import {
   WS_STATE,
   WS_TITLE,
 } from "../../components/ui/workspace-styles";
-import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import { collectionMembership } from "./collectionMembership";
+import { CollectionChoice, CollectionConflict } from "./CollectionFields";
 import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
-
-function focusConflict(element: HTMLDivElement | null) {
-  element?.focus();
-}
 
 export function CollectionProjectsFieldset({
   projects,
@@ -78,19 +61,14 @@ export function CollectionProjectsFieldset({
       ) : (
         <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
           {projects.map((item) => (
-            <label key={item.project.id} className={WS_CHECK_ROW}>
-              <input
-                type="checkbox"
-                className={WS_CHECKBOX}
-                checked={selectedIds.includes(item.project.id)}
-                disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
-                onChange={() => onToggleProject(item.project.id)}
-              />
-              <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{item.project.title}</span>
-              <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
-                {item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
-              </small>
-            </label>
+            <CollectionChoice
+              key={item.project.id}
+              title={item.project.title}
+              info={item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
+              checked={selectedIds.includes(item.project.id)}
+              disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
+              onChange={() => onToggleProject(item.project.id)}
+            />
           ))}
         </div>
       )}
@@ -245,19 +223,17 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
           </DialogHeader>
           <div className="grid max-h-[65dvh] min-h-0 flex-[0_1_auto] content-start gap-3 overflow-y-auto px-5 py-4 max-md:max-h-none max-md:flex-1">
             {conflict ? (
-              <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
-                <Alert tone="warning" className="wrap-anywhere">
-                  合集已在其他地方更新。本次未保存，下方仍是你的草稿。
-                  <br />
-                  {conflict === "loading"
-                    ? "正在读取最新版…"
-                    : conflict === "failed"
-                      ? "读取失败，请重试。"
-                      : latest
-                        ? `最新版：《${latest.title}》，共 ${latest.projectIds.length} 个项目。请载入后重新核对。`
-                        : "该合集已不可用，请先复制需要保留的内容。"}
-                </Alert>
-              </div>
+              <CollectionConflict key={conflict} className="wrap-anywhere">
+                合集已在其他地方更新。本次未保存，下方仍是你的草稿。
+                <br />
+                {conflict === "loading"
+                  ? "正在读取最新版…"
+                  : conflict === "failed"
+                    ? "读取失败，请重试。"
+                    : latest
+                      ? `最新版：《${latest.title}》，共 ${latest.projectIds.length} 个项目。请载入后重新核对。`
+                      : "该合集已不可用，请先复制需要保留的内容。"}
+              </CollectionConflict>
             ) : null}
             {editing === "create" && collectionsFull ? (
               <p className="m-0 text-compact text-warning" role="status">
@@ -342,206 +318,6 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
       />
-    </section>
-  );
-}
-
-export function ProjectCollectionsField({
-  canAuthor = true,
-  projectId,
-  initialCollectionIds,
-  collections,
-  collectionsError = null,
-  collectionsLoading = false,
-  busy,
-  setBusy,
-  onSaved,
-  onReloadMemberships,
-  onDirtyChange,
-  onNotice,
-  onError,
-}: {
-  canAuthor?: boolean;
-  projectId: string;
-  initialCollectionIds: string[];
-  collections: AuthorCollection[];
-  collectionsError?: UserFacingError | null;
-  collectionsLoading?: boolean;
-  busy: boolean;
-  setBusy: (busy: boolean) => void;
-  onSaved: (collectionIds: string[]) => Promise<void>;
-  onReloadMemberships: () => Promise<void>;
-  onDirtyChange: (dirty: boolean) => void;
-  onNotice: (message: string) => void;
-  onError: ReportRequiredError;
-}) {
-  const { begin } = useSessionRequestGuard();
-  const [edits, setEdits] = useState(() => new Map<string, boolean>());
-  const [selectionRemoved, setSelectionRemoved] = useState(false);
-  const [recovery, setRecovery] = useState<"stale" | "read-failed" | "reloaded" | null>(null);
-  const conflict = recovery === "reloaded" ? null : recovery;
-  const { selected, unavailable, remaining, removed, changed, canApply } = useMemo(
-    () => collectionMembership(projectId, initialCollectionIds, collections, edits),
-    [projectId, initialCollectionIds, collections, edits],
-  );
-  useEffect(() => {
-    if (removed) setSelectionRemoved(true);
-    if (remaining.size !== edits.size) setEdits(remaining);
-  }, [edits, remaining, removed]);
-  useEffect(() => {
-    onDirtyChange(changed);
-    return () => onDirtyChange(false);
-  }, [changed, onDirtyChange]);
-
-  function toggle(id: string, checked: boolean): void {
-    setSelectionRemoved(false);
-    const next = new Map(edits);
-    if (checked === initialCollectionIds.includes(id)) next.delete(id);
-    else next.set(id, checked);
-    setEdits(next);
-  }
-
-  const canSave = canAuthor && !busy && !conflict && canApply;
-
-  async function readLatestMemberships(): Promise<void> {
-    if (!conflict || busy) return;
-    setBusy(true);
-    try {
-      await onReloadMemberships();
-      setRecovery("reloaded");
-    } catch {
-      setRecovery("read-failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function retryCollectionsLoad(): Promise<void> {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await onReloadMemberships();
-    } catch {
-      // collectionsError is updated by onReloadMemberships.
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function saveMembership(): Promise<void> {
-    if (!canSave) return;
-    const request = begin();
-    const session = getSessionGeneration();
-    setBusy(true);
-    try {
-      const { collectionIds } = await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
-      if (request.isCurrent()) {
-        setSelectionRemoved(false);
-        setRecovery(null);
-        onNotice("项目所属合集已更新。");
-      }
-      // The author's list can outlive this editor and still needs the confirmed membership.
-      if (session === getSessionGeneration()) await onSaved(collectionIds);
-    } catch (reason) {
-      if (!request.isCurrent()) return;
-      if (reason instanceof ApiError && reason.status === 412) {
-        setRecovery("stale");
-      } else {
-        onError(formatUserErrorDetail(reason));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="grid min-w-0 gap-3 text-sm text-ink">
-      <h3 className="m-0 text-base font-semibold text-ink">所属作品合集</h3>
-      {conflict ? (
-        <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
-          <Alert tone="warning" className="flex flex-col gap-1.5">
-            <span>
-              项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
-              <br />
-              {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
-            </span>
-            {conflict === "read-failed" ? (
-              <>
-                <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
-                <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
-              </>
-            ) : null}
-          </Alert>
-        </div>
-      ) : recovery === "reloaded" ? (
-        <p className="m-0 text-compact text-muted" role="status">
-          已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
-        </p>
-      ) : null}
-      {selectionRemoved ? (
-        <p className="m-0 text-compact text-warning" role="status">
-          有勾选的合集已不可用，已从本次选择中移除。
-        </p>
-      ) : null}
-      {!conflict && !collectionsLoading && collectionsError && collections.length > 0 ? (
-        <InlineErrorBanner
-          title="合集列表刷新失败"
-          error={collectionsError}
-          onRetry={() => void retryCollectionsLoad()}
-          retrying={busy}
-        />
-      ) : null}
-      {collectionsLoading && collections.length === 0 ? (
-        <p className={WS_STATE} role="status">
-          正在加载合集…
-        </p>
-      ) : collectionsError && collections.length === 0 ? (
-        <LoadErrorPanel
-          title="无法加载作品合集"
-          description="暂时无法读取您的合集列表，当前作品的合集归属不会丢失。"
-          error={collectionsError}
-          retrying={busy}
-          onRetry={() => void retryCollectionsLoad()}
-        />
-      ) : collections.length === 0 ? (
-        <p className={WS_MUTED}>暂无合集，可在「我的项目」页面新建系列合集。</p>
-      ) : (
-        <>
-          <p className={WS_MUTED}>勾选所属合集，保存后立即生效：</p>
-          <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
-            {collections.map((collection) => (
-              <label key={collection.id} className={WS_CHECK_ROW}>
-                <input
-                  type="checkbox"
-                  className={WS_CHECKBOX}
-                  checked={selected.has(collection.id)}
-                  disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.has(collection.id))}
-                  onChange={(event) => toggle(collection.id, event.target.checked)}
-                />
-                <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{collection.title}</span>
-                {unavailable.has(collection.id) ? (
-                  <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
-                    已满，最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品
-                  </small>
-                ) : null}
-              </label>
-            ))}
-          </div>
-        </>
-      )}
-      {canAuthor && (collections.length > 0 || conflict) ? (
-        <div className="flex flex-wrap gap-2">
-          {conflict ? (
-            <Button type="button" disabled={busy} onClick={() => void readLatestMemberships()}>
-              {busy ? "读取中…" : "读取最新归属"}
-            </Button>
-          ) : (
-            <Button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
-              保存合集归属
-            </Button>
-          )}
-        </div>
-      ) : null}
     </section>
   );
 }

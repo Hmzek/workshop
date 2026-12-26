@@ -122,6 +122,60 @@ function CollectionSkeletons() {
   );
 }
 
+function useCollectionDirectory(search: string, onError: (message: string | null) => void) {
+  const [items, setItems] = useState<CollectionSummary[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [pending, setPending] = useState<"first" | "more" | null>("first");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Directory reads are public. Only the search or a newer page request supersedes them.
+  const generation = useRef(0);
+  const load = useCallback(
+    async (cursor?: string) => {
+      const request = ++generation.current;
+      setPending(cursor ? "more" : "first");
+      setLoadError(null);
+      if (!cursor) {
+        setItems([]);
+        setNextCursor(null);
+        onError(null);
+      }
+      try {
+        const result = await api.collections({ search, cursor });
+        if (generation.current !== request) return;
+        setItems((previous) => {
+          if (!cursor) return result.items;
+          const seen = new Set(previous.map((item) => item.id));
+          return previous.concat(result.items.filter((item) => !seen.has(item.id)));
+        });
+        setNextCursor(result.nextCursor);
+      } catch (reason) {
+        if (generation.current === request) setLoadError(formatUserError(reason));
+      } finally {
+        if (generation.current === request) setPending(null);
+      }
+    },
+    [search, onError],
+  );
+  useEffect(() => {
+    void load();
+    return () => {
+      generation.current += 1;
+    };
+  }, [load]);
+  function loadMore() {
+    if (nextCursor && !pending) void load(nextCursor);
+  }
+  return {
+    items,
+    nextCursor,
+    loading: pending === "first",
+    loadingMore: pending === "more",
+    loadError,
+    load,
+    loadMore,
+  };
+}
+
 export function CollectionsDirectory({
   onOpenCollection,
   onOpenAuthor,
@@ -133,66 +187,10 @@ export function CollectionsDirectory({
 }) {
   const [searchDraft, setSearchDraft] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
-  const [items, setItems] = useState<CollectionSummary[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const generationRef = useRef(0);
-
-  const loadInitial = useCallback(
-    (search: string) => {
-      const generation = ++generationRef.current;
-      setItems([]);
-      setNextCursor(null);
-      setLoadingMore(false);
-      setLoading(true);
-      setLoadError(null);
-      onError(null);
-      api
-        .collections({ search: search || undefined })
-        .then((result) => {
-          if (generation !== generationRef.current) return;
-          setItems(result.items);
-          setNextCursor(result.nextCursor);
-          setLoading(false);
-        })
-        .catch((reason: unknown) => {
-          if (generation !== generationRef.current) return;
-          setLoadError(formatUserError(reason));
-          setLoading(false);
-        });
-    },
-    [onError],
+  const { items, nextCursor, loading, loadingMore, loadError, load, loadMore } = useCollectionDirectory(
+    submittedSearch,
+    onError,
   );
-
-  useEffect(() => {
-    loadInitial(submittedSearch);
-  }, [submittedSearch, loadInitial]);
-
-  const handleLoadMore = useCallback(() => {
-    if (!nextCursor || loading || loadingMore) return;
-    const generation = generationRef.current;
-    setLoadingMore(true);
-    setLoadError(null);
-    api
-      .collections({ search: submittedSearch || undefined, cursor: nextCursor })
-      .then((result) => {
-        if (generation !== generationRef.current) return;
-        setItems((previous) => {
-          const seen = new Set(previous.map((item) => item.id));
-          const appended = result.items.filter((item) => !seen.has(item.id));
-          return appended.length > 0 ? [...previous, ...appended] : previous;
-        });
-        setNextCursor(result.nextCursor);
-        setLoadingMore(false);
-      })
-      .catch((reason: unknown) => {
-        if (generation !== generationRef.current) return;
-        setLoadError(formatUserError(reason));
-        setLoadingMore(false);
-      });
-  }, [submittedSearch, nextCursor, loading, loadingMore]);
 
   return (
     <section className="flex min-w-0 flex-col gap-4.5" aria-label="作品合集目录">
@@ -255,7 +253,7 @@ export function CollectionsDirectory({
         >
           <p className="m-0 text-base text-ink">合集列表加载失败</p>
           <p className="mb-2 mt-0 text-sm text-dim">{loadError}</p>
-          <Button type="button" variant="secondary" onClick={() => loadInitial(submittedSearch)}>
+          <Button type="button" variant="secondary" onClick={() => void load()}>
             重新加载
           </Button>
         </div>
@@ -297,7 +295,7 @@ export function CollectionsDirectory({
           {loadError ? (
             <div className="flex flex-col items-center gap-2.5 text-sm text-danger" role="alert">
               <span>{loadError}</span>
-              <button type="button" className={CATALOGUE_LOAD_MORE_BTN_CLASS} onClick={handleLoadMore}>
+              <button type="button" className={CATALOGUE_LOAD_MORE_BTN_CLASS} onClick={loadMore}>
                 重试加载更多
               </button>
             </div>
@@ -307,7 +305,7 @@ export function CollectionsDirectory({
               className={CATALOGUE_LOAD_MORE_BTN_CLASS}
               disabled={loadingMore}
               aria-busy={loadingMore}
-              onClick={handleLoadMore}
+              onClick={loadMore}
             >
               {loadingMore ? (
                 <>
