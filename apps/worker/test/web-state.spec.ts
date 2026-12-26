@@ -10,7 +10,11 @@ import {
   regexView,
 } from "../web/src/features/projects/authoring/regexSelection";
 import { countProjects } from "../web/src/features/projects/projectList";
-import { refreshedProjects, verifyProjectWrite } from "../web/src/features/projects/projectRefresh";
+import {
+  reconcileProjectRead,
+  refreshedProjects,
+  verifyProjectWrite,
+} from "../web/src/features/projects/projectRefresh";
 
 import { pageHref, publicPage } from "../web/src/shell/workshopPage";
 
@@ -94,6 +98,21 @@ it("does not acknowledge a stale read or a different working version as the save
   expect(verifyProjectWrite([item], receipt)).toBe("pending");
   expect(verifyProjectWrite([{ ...item, rowVersion: 5 }], receipt)).toBe("confirmed");
   expect(verifyProjectWrite([{ ...item, rowVersion: 6, workingVersionId: "new" }], receipt)).toBe("superseded");
+});
+
+it("keeps a review decision when list and editor reads for one project arrive out of order", () => {
+  function read(rowVersion: number, status: "checking" | "pending" | "rejected", id = "a") {
+    return { rowVersion, title: `v${rowVersion}`, latestSubmission: { id, status } };
+  }
+  const rejected = read(3, "rejected");
+  for (const pending of [read(3, "pending"), read(4, "checking")]) {
+    const expected = { ...pending, latestSubmission: rejected.latestSubmission };
+    expect(reconcileProjectRead(rejected, pending)).toEqual(expected);
+    expect(reconcileProjectRead(pending, rejected)).toEqual(expected);
+  }
+  const resubmitted = read(4, "pending", "b");
+  expect(reconcileProjectRead(rejected, resubmitted)).toEqual(resubmitted);
+  expect(reconcileProjectRead(resubmitted, rejected)).toEqual(resubmitted);
 });
 
 it("keeps a deleted project out of a lagging list response", () => {

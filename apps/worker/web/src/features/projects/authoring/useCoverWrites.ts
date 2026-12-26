@@ -1,6 +1,7 @@
 import type { UploadResponse } from "@workshop/contracts";
 import { useState } from "react";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
+import { reconcileProjectRead } from "../projectRefresh";
 
 export type CoverWrite = {
   operation: symbol;
@@ -63,12 +64,9 @@ export function useCoverWrites() {
       if (snapshot && snapshot.rowVersion < (write.receipt?.rowVersion ?? write.before)) return;
       setWrites((current) => {
         const previous = current.get(id);
-        if (
-          previous?.operation !== write.operation ||
-          (snapshot && previous.snapshot && previous.snapshot.rowVersion > snapshot.rowVersion)
-        )
-          return current;
-        return new Map(current).set(id, { ...previous, snapshot });
+        if (previous?.operation !== write.operation) return current;
+        const read = snapshot && previous.snapshot ? reconcileProjectRead(previous.snapshot, snapshot) : snapshot;
+        return new Map(current).set(id, { ...previous, snapshot: read });
       });
       return snapshot;
     } catch {
@@ -79,10 +77,9 @@ export function useCoverWrites() {
   return { writes, upload, reconcile };
 }
 
-export function coverListItem(item: AuthorProject, write: CoverWrite | undefined): AuthorProject {
-  if (write?.snapshot && write.snapshot.rowVersion > item.rowVersion) {
-    return { ...write.snapshot, collectionIds: item.collectionIds };
-  }
+export function coverListItem(listed: AuthorProject, write: CoverWrite | undefined): AuthorProject {
+  const item = write?.snapshot ? reconcileProjectRead(write.snapshot, listed) : listed;
+  if (item.rowVersion > listed.rowVersion) return { ...item, collectionIds: listed.collectionIds };
   const receipt = write?.receipt;
   if (!write || !receipt || item.rowVersion !== write.before || item.workingVersionId !== write.versionId) return item;
   // Never pair unsynchronized metadata or a different version with the receipt's write lock.

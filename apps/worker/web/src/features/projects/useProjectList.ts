@@ -21,7 +21,7 @@ import { useArchiveReload } from "./authoring/useArchiveReload";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import type { RecordWithdrawal } from "./authoring/useDraftSubmissionActions";
 import { projectState, publicPublicationSignature } from "./projectList";
-import { afterWithdrawal, refreshedProjects, verifyProjectWrite } from "./projectRefresh";
+import { afterWithdrawal, reconcileProjectRead, refreshedProjects, verifyProjectWrite } from "./projectRefresh";
 
 function useProjectCoverRows(
   listed: AuthorProject[],
@@ -223,7 +223,7 @@ function mergeProjectRead(current: AuthorProject[], incoming: AuthorProject[]) {
   const known = new Map(current.map((item) => [item.project.id, item]));
   return incoming.map((item) => {
     const previous = known.get(item.project.id);
-    return previous && previous.rowVersion > item.rowVersion ? previous : item;
+    return previous ? reconcileProjectRead(previous, item) : item;
   });
 }
 
@@ -376,9 +376,7 @@ export function useProjectList({
       if (typeof scope === "object" && "confirmed" in scope) {
         const draft = scope.confirmed;
         setItems((current) =>
-          current.map((item) =>
-            item.project.id === draft.project.id && item.rowVersion <= draft.rowVersion ? draft : item,
-          ),
+          current.map((item) => (item.project.id === draft.project.id ? reconcileProjectRead(item, draft) : item)),
         );
         return;
       }
@@ -443,9 +441,7 @@ export function useProjectList({
 
   function updateCheckedDraft(latest: AuthorProject) {
     setItems((current) =>
-      current.map((item) =>
-        item.project.id === latest.project.id && item.rowVersion < latest.rowVersion ? latest : item,
-      ),
+      current.map((item) => (item.project.id === latest.project.id ? reconcileProjectRead(item, latest) : item)),
     );
     onNotice("项目已更新，请核对后再操作。");
   }
