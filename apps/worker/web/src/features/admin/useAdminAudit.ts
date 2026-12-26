@@ -52,5 +52,16 @@ export function useAdminAudit() {
     setAuditAction(parsed);
     void loadAudit(parsed);
   }
-  return { auditBusy, loadAudit, auditAction, changeAuditAction, audit, auditCursor, auditLoadingMore, auditError };
+  return {
+    auditBusy,
+    refreshAudit: () => loadAudit(auditAction),
+    // A failed page keeps its cursor. Retry appends that page, while refresh starts over.
+    loadNextPage: () => loadAudit(auditAction, auditCursor ?? undefined),
+    auditAction,
+    changeAuditAction,
+    audit,
+    auditCursor,
+    auditLoadingMore,
+    auditError,
+  };
 }

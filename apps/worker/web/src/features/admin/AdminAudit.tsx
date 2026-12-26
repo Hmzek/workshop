@@ -62,7 +62,8 @@ function auditReason(detail: JsonValue): string | null {
 
 export function AdminAudit({
   auditBusy,
-  loadAudit,
+  refreshAudit,
+  loadNextPage,
   auditAction,
   changeAuditAction,
   audit,
@@ -79,7 +80,7 @@ export function AdminAudit({
           size="sm"
           className="max-sm:min-h-11"
           disabled={auditBusy}
-          onClick={() => void loadAudit(auditAction)}
+          onClick={() => void refreshAudit()}
         >
           刷新
         </Button>
@@ -100,7 +101,11 @@ export function AdminAudit({
         </select>
       </FieldLabel>
       {auditError ? (
-        <InlineErrorBanner error={auditError} retrying={auditBusy} onRetry={() => void loadAudit(auditAction)} />
+        <InlineErrorBanner
+          error={auditError}
+          retrying={auditBusy || auditLoadingMore}
+          onRetry={() => void loadNextPage()}
+        />
       ) : null}
       <div className="grid grid-cols-1 gap-2">
         {audit.length === 0 ? (
@@ -146,7 +151,7 @@ export function AdminAudit({
           type="button"
           className="w-full max-sm:min-h-11"
           disabled={auditLoadingMore}
-          onClick={() => void loadAudit(auditAction, auditCursor)}
+          onClick={() => void loadNextPage()}
         >
           {auditLoadingMore ? "加载中…" : "加载更多审计"}
         </Button>

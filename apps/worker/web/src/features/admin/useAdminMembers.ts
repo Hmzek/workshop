@@ -1,16 +1,19 @@
+import type { Role } from "@workshop/contracts";
 import { useEffect, useRef, useState } from "react";
 import { type AdminMember, ApiError, api, formatUserError, subscribeSessionChange } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useAdminLoad } from "./useAdminLoad";
 
-type Role = "member" | "reviewer" | "owner";
-
 const ROLE_LABELS: Record<Role, string> = {
   member: "成员",
   reviewer: "审核员",
   owner: "站长",
 };
+
+export function memberRoleLabel(role: string): string {
+  return ROLE_LABELS[role as Role] ?? role;
+}
 
 function roleErrorMessage(value: unknown): string {
   if (value instanceof ApiError) {
@@ -65,6 +68,7 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
     const req = beginMemberLoad();
     memberLoadingRef.current = true;
     setMemberLoadingMore(true);
+    setMemberError(null);
     try {
       const result = await api.adminMembers(memberCursor);
       if (!req.isCurrent()) return;

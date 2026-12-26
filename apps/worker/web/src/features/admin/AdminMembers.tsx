@@ -1,3 +1,4 @@
+import type { Role } from "@workshop/contracts";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
@@ -11,15 +12,7 @@ import {
   ADMIN_SECTION_TITLE_CLASS,
   ADMIN_SELECT_CLASS,
 } from "./adminStyles";
-import type { useAdminMembers } from "./useAdminMembers";
-
-type Role = "member" | "reviewer" | "owner";
-
-const ROLE_LABELS: Record<Role, string> = {
-  member: "成员",
-  reviewer: "审核员",
-  owner: "站长",
-};
+import { memberRoleLabel, type useAdminMembers } from "./useAdminMembers";
 
 export function AdminMembers({
   canManageRoles,
@@ -90,7 +83,7 @@ export function AdminMembers({
                     {isBanned ? <span className="status text-xs text-danger"> · 已封禁</span> : null}
                   </strong>
                   <small className="mt-0.5 block text-xs text-muted">
-                    {ROLE_LABELS[member.role as Role] ?? member.role} · {member.id}
+                    {memberRoleLabel(member.role)} · {member.id}
                     {isBanned && member.banReason ? ` · 封禁原因：${member.banReason}` : ""}
                   </small>
                 </span>
@@ -107,7 +100,7 @@ export function AdminMembers({
                     </select>
                   ) : (
                     <span className="status shrink-0 whitespace-nowrap text-xs text-muted">
-                      {ROLE_LABELS[member.role as Role] ?? member.role}
+                      {memberRoleLabel(member.role)}
                     </span>
                   )}
                   <span className="inline-flex min-w-14 justify-end empty:max-sm:hidden">

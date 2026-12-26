@@ -1,17 +1,9 @@
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { FieldLabel } from "../../components/ui/field";
 import { Input } from "../../components/ui/input";
-import type { useAdminMembers } from "./useAdminMembers";
+import { memberRoleLabel, type useAdminMembers } from "./useAdminMembers";
 
 import type { useAdminRecommendations } from "./useAdminRecommendations";
-
-type Role = "member" | "reviewer" | "owner";
-
-const ROLE_LABELS: Record<Role, string> = {
-  member: "成员",
-  reviewer: "审核员",
-  owner: "站长",
-};
 
 export function AdminConfirmations({
   memberActions,
@@ -41,9 +33,9 @@ export function AdminConfirmations({
         title="确认修改成员角色"
         description={
           pendingRole
-            ? `将把 ${pendingRole.member.globalName || pendingRole.member.username} 的角色从「${
-                ROLE_LABELS[pendingRole.member.role as Role] ?? pendingRole.member.role
-              }」改为「${ROLE_LABELS[pendingRole.role]}」。该成员的所有会话将被撤销，需要重新登录。`
+            ? `将把 ${pendingRole.member.globalName || pendingRole.member.username} 的角色从「${memberRoleLabel(
+                pendingRole.member.role,
+              )}」改为「${memberRoleLabel(pendingRole.role)}」。该成员的所有会话将被撤销，需要重新登录。`
             : undefined
         }
         confirmLabel="确认修改"
