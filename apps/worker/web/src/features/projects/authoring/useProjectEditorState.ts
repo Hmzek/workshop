@@ -401,6 +401,9 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onConflict: rejectCover,
     currentGeneration: () => assetGeneration.current,
     apply: (fresh, fields) => {
+      // A cover read can also observe a review or a first publication. Refresh
+      // the project (including the danger zone) in the same update as the lock.
+      void onRefresh({ confirmed: fresh });
       if (fresh.rowVersion > rowVersion) assets.discardSavedPreviews();
       applyRecoveredCover(fresh, fields, {
         openedCoverUrl,

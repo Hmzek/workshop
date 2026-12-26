@@ -270,6 +270,45 @@ async function checkVersionRefresh(page, base, png) {
   await first.locator("input").setInputFiles(candidate);
   const [retry] = await Promise.all([page.waitForResponse("**/gallery/0"), replace.click()]);
   assert(retry.ok(), "after seeing the current image the author can explicitly replace it");
+  await checkPublishedCoverRead(page, editor, candidate, created.project.id);
+}
+
+async function checkPublishedCoverRead(page, editor, candidate, id) {
+  await page.route(
+    (u) => u.pathname.endsWith("/files/cover"),
+    (r) => r.fulfill({ status: 504 }),
+    { times: 1 },
+  );
+  await editor.locator("#cover-file").setInputFiles(candidate);
+  await Promise.all([
+    page.waitForResponse("**/me/projects"),
+    editor.getByRole("button", { name: /^(更新|上传)封面$/ }).click(),
+  ]);
+  await editor.getByRole("button", { name: "读取最新封面" }).click();
+  // Simulate first publication between the two reads without changing the shared catalogue.
+  await page.route(
+    "**/me/projects",
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const item = json.items.find((p) => p.project.id === id);
+      item.rowVersion += 2;
+      item.project.publishedVersionId = item.workingVersionId;
+      item.project.visibility = "public";
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "继续读取" }).click();
+  await editor.getByText(/candidate.png/).waitFor({ state: "hidden" });
+  await openTab(editor, "合集、记录与管理");
+  await editor.locator("summary", { hasText: "项目可见性与危险操作" }).click();
+  assert(!(await editor.getByRole("button", { name: "删除项目…", exact: true }).count()), "not an unpublished draft");
+  await editor.getByRole("button", { name: "删除整个项目…" }).click();
+  await page
+    .getByRole("dialog", { name: "删除整个项目" })
+    .getByText(/仅自己可见/)
+    .waitFor();
 }
 
 async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
