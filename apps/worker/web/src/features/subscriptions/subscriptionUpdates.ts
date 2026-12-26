@@ -96,12 +96,13 @@ export function reconcileSeenSubscriptionVersions(
   return { nextSeen, updatedIds, changed };
 }
 
-// Both a live list and a late read must put new subscriptions first and keep
-// the server's relative order for untouched rows.
-function mergeSubscriptions(items: ProjectSummary[], edits: ReadonlyMap<string, ProjectSummary | null>) {
-  if (!edits.size) return items;
-  const added = [...edits.values()].filter((project) => project !== null).reverse();
-  return added.concat(items.filter((item) => !edits.has(item.id)));
+type SubscriptionEdit = { project: ProjectSummary; subscribed: boolean };
+
+// A list response may already include the write. Preserve that position, even if
+// the write receipt arrives later. Removing and then adding is a new position.
+function applySubscription(items: ProjectSummary[], { project, subscribed }: SubscriptionEdit) {
+  if (!subscribed) return items.filter((item) => item.id !== project.id);
+  return items.some((item) => item.id === project.id) ? items : [project, ...items];
 }
 
 export function useSubscribedProjects(
@@ -121,7 +122,8 @@ export function useSubscribedProjects(
       userId,
       session,
       writes: new Map<string, PendingWrite>(),
-      pending: null as Map<string, ProjectSummary | null> | null,
+      pending: null as SubscriptionEdit[] | null,
+      unranked: new Set<string>(),
     }),
     [userId, session],
   );
@@ -151,28 +153,43 @@ export function useSubscribedProjects(
     [scope, userId],
   );
 
+  // Concurrent PUTs return no timestamp. Only ask for ordering when no list
+  // observed either addition and all outstanding reads and writes have settled.
+  const takeOrderCheck = useCallback(() => {
+    if (scope.writes.size || scope.pending) return false;
+    const ambiguous = scope.unranked.size > 1;
+    scope.unranked.clear();
+    return ambiguous;
+  }, [scope]);
+
   const loadSubscriptions = useCallback(
-    async (reportError?: ReportRequiredError) => {
+    async function readList(reportError?: ReportRequiredError, keepVisible = false) {
       if (!scope.userId || scope.session !== getSessionGeneration() || scope.pending) return;
-      const edits = new Map<string, ProjectSummary | null>();
+      const edits: SubscriptionEdit[] = [];
       scope.pending = edits;
       const current = () => scope.pending === edits && scope.session === getSessionGeneration();
-      setRead(null);
+      if (!keepVisible) setRead(null);
       try {
         const { items } = await api.subscriptions();
         if (!current()) return;
-        syncSubscriptionItems(mergeSubscriptions(items, edits));
+        for (const item of items) {
+          if (!edits.some((edit) => !edit.subscribed && edit.project.id === item.id)) scope.unranked.delete(item.id);
+        }
+        syncSubscriptionItems(edits.reduce(applySubscription, items));
         setRead({ scope, error: null });
       } catch (reason) {
-        if (!current()) return;
+        if (!current() || keepVisible) return;
         const error = formatUserErrorDetail(reason);
         setRead({ scope, error });
         reportError?.(error);
       } finally {
-        if (scope.pending === edits) scope.pending = null;
+        if (scope.pending === edits) {
+          scope.pending = null;
+          if (takeOrderCheck()) void readList(undefined, true);
+        }
       }
     },
-    [scope, syncSubscriptionItems],
+    [scope, syncSubscriptionItems, takeOrderCheck],
   );
 
   useEffect(() => {
@@ -226,14 +243,12 @@ export function useSubscribedProjects(
     (project: ProjectSummary, subscribed: boolean): void => {
       if (session !== getSessionGeneration()) return;
       const projectId = project.id;
-      const confirmed = subscribed ? project : null;
-      // Re-subscribing during one read moves this project to the newest position.
-      scope.pending?.delete(projectId);
-      scope.pending?.set(projectId, confirmed);
-      const edit = new Map([[projectId, confirmed]]);
+      const edit = { project, subscribed };
+      scope.pending?.push(edit);
+      if (!subscribed) scope.unranked.delete(projectId);
       setSnapshot((previous) => ({
         scope,
-        items: mergeSubscriptions(previous?.scope === scope ? previous.items : EMPTY_ITEMS, edit),
+        items: applySubscription(previous?.scope === scope ? previous.items : EMPTY_ITEMS, edit),
       }));
       void refresh(projectId);
       if (subscribed) {
@@ -264,6 +279,7 @@ export function useSubscribedProjects(
       // Only the list's own gesture removes its row before confirmation. A detail sheet
       // may still need its list opener for keyboard focus when it closes mid-request.
       scope.writes.set(id, !subscribed && hideSubscriptionRow ? "remove-row" : "stay-visible");
+      if (subscribed) scope.unranked.add(id);
       setWrites({ scope, intents: new Map(scope.writes) });
       try {
         await api.setSubscription(id, subscribed);
@@ -271,14 +287,18 @@ export function useSubscribedProjects(
         onSubscriptionChange(project, subscribed);
         return true;
       } catch (reason) {
+        if (subscribed) scope.unranked.delete(id);
         if (current()) throw reason;
         return false;
       } finally {
         scope.writes.delete(id);
-        if (current()) setWrites({ scope, intents: new Map(scope.writes) });
+        if (current()) {
+          setWrites({ scope, intents: new Map(scope.writes) });
+          if (takeOrderCheck()) void loadSubscriptions(undefined, true);
+        }
       }
     },
-    [onSubscriptionChange, scope, session, userId],
+    [onSubscriptionChange, scope, session, userId, takeOrderCheck, loadSubscriptions],
   );
 
   return {
