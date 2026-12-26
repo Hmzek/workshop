@@ -96,6 +96,55 @@ function MigrationResultPreview({ result, onDownload }: { result: MigrationPrevi
   );
 }
 
+type MigrationFile =
+  | { name: string; status: "reading" | "empty" }
+  | { name: string; status: "failed"; error: string }
+  | { name: string; status: "ready"; value: unknown };
+
+function useMigrationFile() {
+  const [source, setSource] = useState<MigrationFile | null>(null);
+  const selection = useRef(0);
+
+  useEffect(
+    () => () => {
+      selection.current++;
+    },
+    [],
+  );
+
+  async function select(file: File | null) {
+    const id = ++selection.current;
+    if (!file) {
+      setSource(null);
+      return;
+    }
+
+    const { name } = file;
+    setSource({ name, status: "reading" });
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (error) {
+      if (id === selection.current) {
+        setSource({
+          name,
+          status: "failed",
+          error: `读取文件失败：${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      return;
+    }
+    if (id !== selection.current) return;
+    try {
+      setSource(text.trim() ? { name, status: "ready", value: parseMigrationSource(text) } : { name, status: "empty" });
+    } catch (error) {
+      setSource({ name, status: "failed", error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  return { source, select };
+}
+
 export function FormatMigratorPanel() {
   const [kind, setKind] = useState<MigrationKind>("worldbook");
   const [direction, setDirection] = useState<MigrationDirection>("to-legacy");
@@ -104,9 +153,7 @@ export function FormatMigratorPanel() {
   const [defaultGroup, setDefaultGroup] = useState("");
   const [debouncedDefaultGroup, setDebouncedDefaultGroup] = useState("");
   const [legacyWorldCategory, setLegacyWorldCategory] = useState<"事件" | "扩展">("扩展");
-  const [fileName, setFileName] = useState<string>("");
-  const [parsedSource, setParsedSource] = useState<{ value: unknown } | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
+  const { source, select } = useMigrationFile();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -114,77 +161,35 @@ export function FormatMigratorPanel() {
     return () => window.clearTimeout(timer);
   }, [defaultGroup]);
 
-  async function handleFileSelect(file: File | undefined): Promise<void> {
-    if (!file) return;
-    setReadError(null);
-    setFileName(file.name);
-    let text: string;
-    try {
-      text = await file.text();
-    } catch (error) {
-      setParsedSource(null);
-      setReadError(`读取文件失败：${error instanceof Error ? error.message : String(error)}`);
-      return;
-    }
-    if (!text.trim()) {
-      setParsedSource(null);
-      return;
-    }
-    try {
-      setParsedSource({ value: parseMigrationSource(text) });
-    } catch (error) {
-      setParsedSource(null);
-      setReadError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
   const effectiveDefaultGroup = kind === "worldbook" && direction === "to-new" ? debouncedDefaultGroup : "";
-
-  const evaluation = useMemo<{ result: MigrationPreviewResult | null; error: string | null }>(() => {
-    if (!parsedSource) return { result: null, error: null };
+  const preview = useMemo(() => {
+    if (source?.status !== "ready") return null;
+    const options = {
+      kind,
+      direction,
+      prefixMode,
+      defaultCategory,
+      defaultGroup: effectiveDefaultGroup,
+      legacyWorldCategory,
+      fileName: source.name,
+    };
     try {
-      const result = migrateParsedJson(parsedSource.value, {
-        kind,
-        direction,
-        prefixMode,
-        defaultCategory,
-        defaultGroup: effectiveDefaultGroup,
-        legacyWorldCategory,
-        fileName: fileName || undefined,
-      });
-      return { result, error: null };
+      return { result: migrateParsedJson(source.value, options), options };
     } catch (error) {
-      return { result: null, error: error instanceof Error ? error.message : String(error) };
+      return { error: error instanceof Error ? error.message : String(error) };
     }
-  }, [
-    parsedSource,
-    kind,
-    direction,
-    prefixMode,
-    defaultCategory,
-    effectiveDefaultGroup,
-    legacyWorldCategory,
-    fileName,
-  ]);
+  }, [source, kind, direction, prefixMode, defaultCategory, effectiveDefaultGroup, legacyWorldCategory]);
 
-  const activeError = readError ?? evaluation.error;
+  const activeError = source?.status === "failed" ? source.error : preview?.error;
 
   function handleDownload(): void {
-    if (!parsedSource || !evaluation.result) return;
-    let exportResult = evaluation.result;
+    if (source?.status !== "ready" || !preview?.result) return;
+    let result = preview.result;
     if (kind === "worldbook" && direction === "to-new" && defaultGroup !== debouncedDefaultGroup) {
       setDebouncedDefaultGroup(defaultGroup);
-      exportResult = migrateParsedJson(parsedSource.value, {
-        kind,
-        direction,
-        prefixMode,
-        defaultCategory,
-        defaultGroup,
-        legacyWorldCategory,
-        fileName: fileName || undefined,
-      });
+      result = migrateParsedJson(source.value, { ...preview.options, defaultGroup });
     }
-    downloadJsonFile(serializeMigrationOutput(exportResult.output), exportResult.suggestedFileName);
+    downloadJsonFile(serializeMigrationOutput(result.output), result.suggestedFileName);
   }
 
   return (
@@ -309,7 +314,7 @@ export function FormatMigratorPanel() {
         <div className="flex items-center gap-3">
           <FileJson aria-hidden="true" className="h-5 w-5 text-muted-foreground" />
           <div className="space-y-0.5">
-            <p className="text-sm font-medium text-foreground">{fileName || "选择本地 JSON 文件开始转换"}</p>
+            <p className="text-sm font-medium text-foreground">{source?.name || "选择本地 JSON 文件开始转换"}</p>
             <p className="text-xs text-muted-foreground">全程在浏览器本地处理，不会上传服务器，也不会修改酒馆数据。</p>
           </div>
         </div>
@@ -320,25 +325,17 @@ export function FormatMigratorPanel() {
             accept=".json,application/json"
             className="hidden"
             onChange={(event) => {
-              void handleFileSelect(event.target.files?.[0]);
+              const file = event.target.files?.[0];
+              if (file) void select(file);
               event.target.value = "";
             }}
           />
           <Button type="button" size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
             <Upload aria-hidden="true" className="h-4 w-4" />
-            {fileName ? "重新选择文件" : "选择 JSON 文件"}
+            {source ? "重新选择文件" : "选择 JSON 文件"}
           </Button>
-          {parsedSource || fileName ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setParsedSource(null);
-                setFileName("");
-                setReadError(null);
-              }}
-            >
+          {source ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => void select(null)}>
               清空
             </Button>
           ) : null}
@@ -354,7 +351,7 @@ export function FormatMigratorPanel() {
         </p>
       ) : null}
 
-      {evaluation.result ? <MigrationResultPreview result={evaluation.result} onDownload={handleDownload} /> : null}
+      {preview?.result ? <MigrationResultPreview result={preview.result} onDownload={handleDownload} /> : null}
     </div>
   );
 }

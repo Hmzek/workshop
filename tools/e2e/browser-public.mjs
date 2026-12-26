@@ -9,6 +9,7 @@ import {
 } from "./browser-discovery-refresh.mjs";
 import { checkLazyDialogSplitting } from "./browser-lazy-dialogs.mjs";
 import { checkMobileDiscoveryAndDetailSheet } from "./browser-mobile-gestures.mjs";
+import { checkMigrationDownload } from "./browser-toolbox.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, closeContext, closePage, sleep, tokens } from "./harness.mjs";
 
@@ -1003,6 +1004,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkMobileBrowseAndDetail(ctx);
   await checkLazyDialogSplitting(ctx);
   await checkAccountMenu(ctx);
+  await checkMigrationDownload(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);
   await checkCatalogueRefresh(ctx);
