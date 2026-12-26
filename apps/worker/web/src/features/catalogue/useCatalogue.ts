@@ -21,6 +21,7 @@ import {
 } from "../../api";
 import type { HomeLoadState, PublicRefresh } from "../../shell/useWorkshopHome";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
+import type { CatalogueQuery } from "./catalogueQuery";
 import { catalogueHeaderBottom } from "./catalogueViewport";
 import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 import { type CatalogueFirstPage, cataloguePublicationKey, useCatalogueUpdates } from "./useCatalogueUpdates";
@@ -83,18 +84,22 @@ function appendUniqueProjects(previous: ProjectSummary[], incoming: ProjectSumma
 }
 
 export function useCatalogue({
+  query,
+  setQuery,
   enabled,
   setError,
   home,
   refresh,
 }: {
+  query: CatalogueQuery;
+  setQuery: Dispatch<SetStateAction<CatalogueQuery>>;
   enabled: boolean;
   setError: ReportError;
   home: HomeLoadState;
   refresh: PublicRefresh;
 }): CatalogueState {
   const [listRetry, setListRetry] = useState(0);
-  const filters = useCatalogueFilters();
+  const filters = useCatalogueFilters(query, setQuery);
   const { search, sort, period, projectTypes, includeContained, author, collection, tags } = filters;
   const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
   const queryKey = JSON.stringify([

@@ -97,7 +97,6 @@ export function useInboxNavigation({
           ? await openAuthorProject(action.projectId, action.tab)
           : await setView(action.kind === "review_workbench" ? "admin" : "projects");
       if (moved && session === getSessionGeneration()) {
-        detail.reset();
         setInboxOpen(false);
       }
     };
@@ -109,7 +108,7 @@ export function useInboxNavigation({
     }
     setInboxOpen(false);
     requestAnimationFrame(() => {
-      if (session === getSessionGeneration()) detail.leave(() => void move());
+      if (session === getSessionGeneration()) void move();
     });
   };
 

@@ -1,8 +1,44 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { closePage } from "./harness.mjs";
+import { closePage, tokens } from "./harness.mjs";
 
 const INTERVAL = 30 * 60_000;
 const projectsRoute = /\/api\/v1\/projects(?:\?.*)?$/;
+
+async function checkCatalogueReturn({ base, browser, observePage, check }, initial) {
+  await check("return from subscriptions restores the same result, position and keyboard focus", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+      await page.route(projectsRoute, (route) =>
+        route.fulfill({ json: { items: initial, total: initial.length, nextCursor: null } }),
+      );
+      const url = base + "/?q=E2E";
+      await page.goto(url);
+      const nav = page.getByRole("navigation", { name: "个人导航" });
+      const title = page.getByRole("button", { name: "目录测试作品 12", exact: true });
+      for (const back of [
+        () => page.goBack(),
+        () => nav.getByRole("button", { name: "浏览工坊", exact: true }).click(),
+      ]) {
+        await title.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await title.focus();
+        const top = await title.evaluate((el) => el.getBoundingClientRect().top);
+        await nav.getByRole("button", { name: "我的订阅", exact: true }).click();
+        await page.getByRole("heading", { name: "我的订阅", exact: true }).waitFor();
+        await back();
+        await title.and(page.locator(":focus")).waitFor();
+        equal(page.url(), url);
+        ok(
+          Math.abs((await title.evaluate((el) => el.getBoundingClientRect().top)) - top) < 4,
+          "keeps the same reading position",
+        );
+      }
+    } finally {
+      await closePage(page);
+    }
+  });
+}
 
 export async function checkCatalogueRefresh({ api, base, browser, check, observePage, screenshot }) {
   const response = await api("/api/v1/projects");
@@ -28,6 +64,8 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       home.projects = { ok: true, data: { items, total: Math.max(24, items.length), nextCursor: "initial-cursor" } };
       await route.fulfill({ response: reply, json: home });
     });
+
+  await checkCatalogueReturn({ base, browser, observePage, check }, initial);
 
   await check("catalogue refresh respects the reading position and switches pagination only on request", async () => {
     const deferred = [work(19), ...automatic.slice(0, -1)];

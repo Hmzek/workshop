@@ -12,15 +12,16 @@ function cardsIn(grid: HTMLElement | null) {
 export function captureCatalogueAnchor(
   toolbar: HTMLElement,
   grid: HTMLElement | null,
-  incomingIds: readonly string[],
+  incomingIds?: readonly string[],
 ): CatalogueAnchor {
   const headerBottom = catalogueHeaderBottom(toolbar);
   if (toolbar.getBoundingClientRect().top >= headerBottom) return { kind: "keep" };
-  const surviving = new Set(incomingIds);
+  const surviving = incomingIds && new Set(incomingIds);
   for (const card of cardsIn(grid)) {
     const id = card.dataset.projectId;
     const { top, bottom } = card.getBoundingClientRect();
-    if (id && surviving.has(id) && bottom > headerBottom && top < window.innerHeight) return { kind: "card", id, top };
+    if (id && (!surviving || surviving.has(id)) && bottom > headerBottom && top < window.innerHeight)
+      return { kind: "card", id, top };
   }
   return { kind: "toolbar" };
 }
@@ -66,4 +67,21 @@ export function catalogueCardFocusTarget(
   }
   // A tall, partially visible card may have no visible title; the article itself is not a tab stop.
   return card;
+}
+
+// Returning from a workspace can remount a long list. Off-screen cards use
+// intrinsic placeholder sizes, so the old scrollY alone may shift the reader.
+export function captureReadingPosition() {
+  const toolbar = document.querySelector<HTMLElement>("[data-catalogue-toolbar]");
+  if (toolbar) return captureCatalogueAnchor(toolbar, document.querySelector(".catalogue-grid"));
+}
+
+export function restoreReadingPosition(anchor: CatalogueAnchor | undefined, focused?: string) {
+  const toolbar = document.querySelector<HTMLElement>("[data-catalogue-toolbar]");
+  const grid = document.querySelector<HTMLElement>(".catalogue-grid");
+  if (!toolbar || !grid) return;
+  if (anchor?.kind === "card") restoreCatalogueAnchor(toolbar, grid, anchor);
+  if (!focused) return;
+  const card = grid.querySelector<HTMLElement>(`[data-project-id="${CSS.escape(focused)}"]`);
+  if (card) catalogueCardFocusTarget(toolbar, grid, card).focus({ preventScroll: true });
 }

@@ -1,0 +1,189 @@
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { getSessionGeneration } from "../api";
+import { defaultCatalogueQuery } from "../features/catalogue/catalogueQuery";
+import {
+  type CatalogueAnchor,
+  captureReadingPosition,
+  restoreReadingPosition,
+} from "../features/catalogue/catalogueViewport";
+import { pageHref, publicPage, type WorkshopPage, type WorkshopView } from "./workshopPage";
+
+type Visit = Pick<WorkshopPage, "view" | "query"> & {
+  overlay: boolean;
+  session: number;
+  top: number;
+  card?: string;
+  anchor?: CatalogueAnchor;
+};
+
+function remember(visit: Visit) {
+  visit.top = window.scrollY;
+  if (visit.view === "browse") visit.anchor = captureReadingPosition();
+}
+
+function restore(visit: Visit, current: () => boolean) {
+  requestAnimationFrame(() => {
+    if (!current()) return;
+    window.scrollTo({ top: visit.top, behavior: "auto" });
+    if (visit.view === "browse")
+      requestAnimationFrame(() => {
+        if (current()) restoreReadingPosition(visit.anchor, visit.card);
+      });
+  });
+}
+
+// Only a position goes into history.state. Background views live in this
+// document and session. Reload, paste and new tabs read only the public URL.
+export function usePageHistory(
+  standalone: boolean,
+  initialView: WorkshopView,
+  checkExit: (from: WorkshopPage, to: WorkshopPage) => boolean | Promise<boolean>,
+) {
+  const [page, updatePage] = useState<WorkshopPage>(() =>
+    standalone && initialView === "browse"
+      ? publicPage(location)
+      : { view: initialView, query: defaultCatalogueQuery, detail: null },
+  );
+  const visits = useRef(new Map<number, Visit>());
+  const position = useRef(0);
+  const catalogue = useRef<Visit | null>(null);
+  const active = useRef<WorkshopPage | null>(null);
+  const restoring = useRef<(() => void) | null>(null);
+  const approved = useRef<number | null>(null);
+  const replace = useRef(false);
+
+  // Capture the source before React removes the long list and the browser
+  // clamps its scroll offset to the height of the new workspace.
+  const setPage = useCallback<typeof updatePage>((action) => {
+    const current = visits.current.get(position.current);
+    if (current && !active.current?.detail) remember(current);
+    updatePage(action);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!standalone) return;
+    const previous = active.current;
+    if (previous === page) return;
+    const address = pageHref(page);
+    const current = visits.current.get(position.current);
+    const push = previous && !replace.current && (pageHref(previous) !== address || page.view !== previous.view);
+    replace.current = false;
+    const index = previous ? position.current + (push ? 1 : 0) : Number(history.state?.cwIndex) || 0;
+    try {
+      if (push) history.pushState({ cwIndex: index }, "", address);
+      else history.replaceState({ cwIndex: index }, "", address);
+    } catch {
+      // Sandboxed windows and disabled history still have in-app navigation.
+      return;
+    }
+    if (push && current?.view === "browse" && !previous.detail) catalogue.current = current;
+    if (push) {
+      for (const old of visits.current.keys()) {
+        if (old >= index || old < index - 100) visits.current.delete(old);
+      }
+    }
+    position.current = index;
+    active.current = page;
+    visits.current.set(index, {
+      view: page.view,
+      query: page.query,
+      overlay: Boolean(page.detail && !page.detail.direct && (push || current?.overlay)),
+      session: getSessionGeneration(),
+      top: window.scrollY,
+    });
+    const back = catalogue.current;
+    if (
+      previous &&
+      previous.view !== "browse" &&
+      page.view === "browse" &&
+      !page.detail &&
+      back?.query === page.query &&
+      back.session === getSessionGeneration()
+    ) {
+      restore(back, () => active.current === page);
+    }
+  }, [page, standalone]);
+
+  const traverse = useEffectEvent((event: PopStateEvent) => {
+    const index = event.state?.cwIndex;
+    if (!Number.isSafeInteger(index)) return;
+    const delta = index - position.current;
+    if (delta === 0) {
+      const resumed = restoring.current;
+      restoring.current = null;
+      resumed?.();
+      return;
+    }
+    if (restoring.current) {
+      history.go(-delta);
+      return;
+    }
+
+    const stored = visits.current.get(index);
+    const visit = stored?.session === getSessionGeneration() ? stored : undefined;
+    const next = publicPage(location);
+    if (visit) {
+      next.view = visit.view;
+      next.query = visit.query;
+      if (next.detail && visit.overlay) next.detail.direct = false;
+    }
+    const allow = approved.current === index || checkExit(page, next);
+    approved.current = null;
+    if (allow !== true) {
+      // popstate fires after traversal. Restore the current entry before
+      // asking, without inserting a duplicate or destroying Forward.
+      restoring.current = () => {
+        if (!allow) return;
+        void allow.then((ok) => {
+          if (!ok || active.current !== page) return;
+          approved.current = index;
+          history.go(delta);
+        });
+      };
+      history.go(-delta);
+      return;
+    }
+
+    const current = visits.current.get(position.current);
+    if (current && !page.detail) remember(current);
+    if (current?.view === "browse" && !page.detail) catalogue.current = current;
+    position.current = index;
+    active.current = next;
+    updatePage(next);
+    if (visit && !next.detail && !page.detail) restore(visit, () => active.current === next);
+  });
+
+  useLayoutEffect(() => {
+    if (!standalone) return;
+    const restoration = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    function trackCard(event: FocusEvent) {
+      const current = visits.current.get(position.current);
+      if (!current || active.current?.detail || !(event.target instanceof Element)) return;
+      const card = event.target.closest<HTMLElement>("[data-project-id]");
+      if (card) current.card = card.dataset.projectId;
+    }
+    document.addEventListener("focusin", trackCard);
+    window.addEventListener("popstate", traverse);
+    return () => {
+      history.scrollRestoration = restoration;
+      document.removeEventListener("focusin", trackCard);
+      window.removeEventListener("popstate", traverse);
+    };
+  }, [standalone]);
+
+  const dismiss = useCallback(() => {
+    const index = position.current;
+    if (standalone && visits.current.get(index)?.overlay && history.state?.cwIndex === index) {
+      if (approved.current === null) {
+        approved.current = index - 1;
+        history.back();
+      }
+      return;
+    }
+    replace.current = true;
+    setPage((current) => ({ ...current, detail: null }));
+  }, [standalone, setPage]);
+
+  return { page, setPage, dismiss };
+}

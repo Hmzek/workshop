@@ -23,9 +23,10 @@ import type { useHostConnection } from "../features/installed/useHostConnection"
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
 import { webBuildLabel } from "../lib/web-build";
 import { bindAccountMenuDismiss } from "./accountMenu";
-import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
+import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import type { WorkshopView } from "./workshopPage";
 
 const HEADER_TWO_ROW_GRID = {
   embeddedAuth:

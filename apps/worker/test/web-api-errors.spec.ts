@@ -18,7 +18,7 @@ const collectionsManagerPath = "../web/src/features/projects/CollectionsManager.
 const inboxDialogPath = "../web/src/features/notifications/InboxDialog.tsx";
 const submissionHistoryPath = "../web/src/features/projects/authoring/SubmissionHistory.tsx";
 const reviewQueuePath = "../web/src/features/review/ReviewQueue.tsx";
-const bannerPath = "../web/src/features/projects/CollectionAuthorBanner.tsx";
+const bannerPath = "../web/src/features/catalogue/CatalogueScope.tsx";
 
 const { LoadErrorPanel, InlineErrorBanner, RequestIdBadge } = (await import(errorStatePath)) as {
   LoadErrorPanel: ComponentType<Record<string, unknown>>;

@@ -1,75 +1,86 @@
 import { ArrowLeft, FolderOpen, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AuthorProfileResponse, api, type CollectionSummary } from "../../api";
+import type { CatalogueQuery } from "./catalogueQuery";
+
+type Metadata = {
+  authorProfile?: AuthorProfileResponse;
+  collectionDetail?: CollectionSummary;
+  unavailable?: string;
+};
+
+// The share URL only carries an ID. Resolve it once for both the banner and
+// the active filter, and never reuse metadata from another author or series.
+export function useCatalogueScope({ author, collection }: Pick<CatalogueQuery, "author" | "collection">) {
+  const [metadata, setMetadata] = useState<Metadata>({});
+  const authorId = author?.id;
+  const collectionId = collection?.id;
+  useEffect(() => {
+    let active = true;
+    setMetadata({});
+    const read = collectionId
+      ? api.collection(collectionId).then((collectionDetail) => ({ collectionDetail }))
+      : authorId
+        ? api.authorProfile(authorId).then((authorProfile) => ({ authorProfile }))
+        : null;
+    read?.then(
+      (result) => {
+        if (active) setMetadata(result);
+      },
+      () => {
+        if (active) setMetadata({ unavailable: collectionId ?? authorId });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [authorId, collectionId]);
+
+  const authorProfile = metadata.authorProfile?.author.id === authorId ? metadata.authorProfile : undefined;
+  const collectionDetail = metadata.collectionDetail?.id === collectionId ? metadata.collectionDetail : undefined;
+  return {
+    author: authorProfile?.author ?? author,
+    collection: collectionDetail ?? collection,
+    authorProfile,
+    collectionDetail,
+    unavailable:
+      metadata.unavailable && metadata.unavailable === (collectionId ?? authorId)
+        ? collectionId
+          ? "合集暂时不可用"
+          : "作者信息暂时不可用"
+        : undefined,
+  };
+}
 
 export function CollectionAuthorBanner({
   author,
   collection,
+  authorProfile,
+  collectionDetail,
+  unavailable,
   total,
   onSelectAuthor,
   onSelectCollection,
   onClearScope,
-}: {
-  author: { id: string; name: string } | null;
-  collection: { id: string; title: string } | null;
+}: Metadata & {
+  author: CatalogueQuery["author"];
+  collection: CatalogueQuery["collection"];
   total: number | null;
   onSelectAuthor: (author: { id: string; name: string }) => void;
   onSelectCollection: (collection: { id: string; title: string }) => void;
   onClearScope: () => void;
 }) {
-  const [authorProfile, setAuthorProfile] = useState<AuthorProfileResponse | null>(null);
-  const [collectionDetail, setCollectionDetail] = useState<CollectionSummary | null>(null);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-
-  const authorId = author?.id ?? null;
-  const collectionId = collection?.id ?? null;
-
-  useEffect(() => {
-    setAuthorProfile(null);
-    setFailedAvatar(null);
-    if (!authorId) return;
-    let active = true;
-    api
-      .authorProfile(authorId)
-      .then((profile) => {
-        if (active) setAuthorProfile(profile);
-      })
-      .catch(() => {
-        if (active) setAuthorProfile(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [authorId]);
-
-  useEffect(() => {
-    setCollectionDetail(null);
-    if (!collectionId) return;
-    let active = true;
-    api
-      .collection(collectionId)
-      .then((detail) => {
-        if (active) setCollectionDetail(detail);
-      })
-      .catch(() => {
-        if (active) setCollectionDetail(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [collectionId]);
-
   const bannerClass =
     "mb-4.5 rounded-xl border border-accent/28 bg-[linear-gradient(135deg,rgba(200,174,130,0.1),rgba(29,32,39,0.92)_55%)] px-5 py-4.5 shadow-[0_12px_30px_rgba(0,0,0,0.22)] max-sm:p-3.5";
   const backBtnClass =
     "inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.75 text-sm text-ink hover:border-accent hover:bg-accent-soft max-sm:self-start [&_svg]:size-3.75";
 
   if (collection) {
-    const activeDetail = collectionDetail?.id === collection.id ? collectionDetail : null;
-    const title = activeDetail?.title ?? collection.title;
-    const description = activeDetail?.description?.trim() ?? "";
-    const owner = activeDetail?.author ?? null;
-    const collectionCount = activeDetail?.projectCount ?? total;
+    const title = unavailable ?? (collection.title || "正在读取合集…");
+    const description = collectionDetail?.description?.trim() ?? "";
+    const owner = collectionDetail?.author ?? null;
+    const collectionCount = unavailable ? null : (collectionDetail?.projectCount ?? total);
     return (
       <section className={bannerClass} aria-label="作品合集展示">
         <div className="flex flex-wrap items-start justify-between gap-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5">
@@ -116,10 +127,9 @@ export function CollectionAuthorBanner({
   }
 
   if (author) {
-    const activeProfile = authorProfile?.author.id === author.id ? authorProfile : null;
-    const displayAuthor = activeProfile?.author ?? { id: author.id, name: author.name, avatarUrl: null };
-    const collections = activeProfile?.collections ?? [];
-    const authorCount = activeProfile?.projectCount ?? total;
+    const displayAuthor = authorProfile?.author ?? { id: author.id, name: author.name, avatarUrl: null };
+    const collections = authorProfile?.collections ?? [];
+    const authorCount = unavailable ? null : (authorProfile?.projectCount ?? total);
     return (
       <section className={bannerClass} aria-label="作者作品展示">
         <div className="flex flex-wrap items-start justify-between gap-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5">
@@ -141,7 +151,9 @@ export function CollectionAuthorBanner({
             </span>
             <div>
               <p className="mb-0.5 mt-0 text-compact text-accent">创作者作品集</p>
-              <h2 className="m-0 text-heading leading-tight">{displayAuthor.name}</h2>
+              <h2 className="m-0 text-heading leading-tight">
+                {unavailable ?? (displayAuthor.name || "正在读取作者…")}
+              </h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-compact text-dim">
                 {authorCount !== null ? <span>共 {authorCount} 个公开发布作品</span> : null}
                 <span>可叠加使用分类、标签与搜索筛选该作者的作品</span>

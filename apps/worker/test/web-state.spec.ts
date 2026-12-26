@@ -1,5 +1,6 @@
 import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
+import { catalogueHref, parseCatalogueQuery } from "../web/src/features/catalogue/catalogueQuery";
 import { emptyTaxonomy, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
 import {
   initialRegexView,
@@ -10,6 +11,20 @@ import {
 import { closedEditor, collectionEditor, hasCollectionEdits } from "../web/src/features/projects/collectionEditor";
 import { countProjects } from "../web/src/features/projects/projectList";
 import { refreshedProjects, verifyProjectWrite } from "../web/src/features/projects/projectRefresh";
+
+import { pageHref, publicPage } from "../web/src/shell/workshopPage";
+
+it("restores public targets without carrying private workspaces, drafts or host parameters", () => {
+  const page = publicPage(
+    new URL("https://example.com/projects/p?clientVersion=test&hostOrigin=discard&draft=secret&q=x"),
+  );
+  expect(page.detail).toEqual({ id: "p", direct: true });
+  expect(pageHref(page)).toBe("/projects/p");
+  const list = publicPage(new URL("https://example.com/collections/c?q=test&debug-view=admin&token=secret"));
+  expect(list.view).toBe("browse");
+  expect(pageHref(list)).toBe("/collections/c?q=test");
+  expect(pageHref({ ...list, view: "tools" })).toBe("/");
+});
 
 it("deduplicates a pasted tag list before applying the limit and frees a slot on removal", () => {
   const tags = Array.from({ length: MAX_SELECTED_TAGS }, (_, index) => String(index));
@@ -30,6 +45,25 @@ it("keeps custom and general tags when multi-select collapses to the surviving p
   expect(single.projectTypes).toEqual(["系统核心"]);
   expect(single.tags).toEqual(["战斗特化", "帝国", "自定义"]);
   expect(taxonomyFilters(single, { type: "primary", values: [] }).tags).toEqual(single.tags);
+});
+
+it("shares only public, valid catalogue filters and resolves scope labels at the destination", () => {
+  const raw = new URLSearchParams(
+    "q=  词+条 &type=角色&type=无效&tag=人类&tag=人类&tag=%00&sort=likes&period=30d&cursor=old&hostOrigin=private&author=a",
+  );
+  const query = parseCatalogueQuery(raw, "one");
+  const href = catalogueHref({ ...query, collection: { id: "one", title: "private label" } });
+  const url = new URL(href, "https://example.com");
+  expect(url.pathname).toBe("/collections/one");
+  expect([...url.searchParams]).toEqual([
+    ["q", "词 条"],
+    ["type", "角色"],
+    ["tag", "人类"],
+    ["sort", "likes"],
+    ["period", "30d"],
+  ]);
+  expect(parseCatalogueQuery(url.searchParams, "one")).toEqual(query);
+  expect(catalogueHref(parseCatalogueQuery(new URLSearchParams("author=../x&q=%00&sort=unknown&tag=")))).toBe("/");
 });
 
 it("protects a reordered collection through conflict recovery until the author accepts the latest copy", () => {

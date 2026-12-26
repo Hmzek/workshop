@@ -13,9 +13,9 @@ import { type Dispatch, type RefObject, type SetStateAction, useState } from "re
 import { useHorizontalSwipe } from "../components/ui/use-horizontal-swipe";
 import type { CatalogueState } from "../features/catalogue/useCatalogue";
 import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
-import type { WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import type { WorkshopView } from "./workshopPage";
 
 const TYPE_CHIP_HUE: Record<string, string> = {
   角色: "[--chip-hue:#e0b35a]",

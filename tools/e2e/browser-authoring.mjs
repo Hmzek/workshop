@@ -722,7 +722,11 @@ export async function runAuthorCollectionCheck(ctx) {
       collectionBadge.click(),
     ]);
     assert(collectionCatalogueRes.ok(), "collection filter query succeeds");
-    await page.getByRole("region", { name: "作品合集展示", exact: true }).waitFor({ state: "visible" });
+    const banner = page.getByRole("region", { name: "作品合集展示", exact: true });
+    await banner.waitFor();
+    assert(new URL(page.url()).pathname === "/collections/" + createdCollection.id, "collection URL has the public id");
+    await page.reload();
+    await banner.getByRole("heading", { name: /E2E 系列合集/ }).waitFor();
     await page.getByRole("searchbox", { name: "搜索" }).fill("");
     await page.waitForFunction(() => document.querySelectorAll(".card").length === 2);
     await page.getByRole("button", { name: "返回全部作品", exact: true }).click();

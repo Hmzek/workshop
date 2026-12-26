@@ -26,12 +26,10 @@ export interface InstalledWorkspaceCommand {
 
 export function useInstalledWorkspaceCommands({
   setView,
-  closeDetail,
   setInstallTarget,
   prepareInstallInspection,
 }: {
   setView: (view: "installed") => Promise<boolean>;
-  closeDetail: () => void;
   setInstallTarget: (target: null) => void;
   prepareInstallInspection: () => void;
 }) {
@@ -62,7 +60,6 @@ export function useInstalledWorkspaceCommands({
   const inspectInstall = () => {
     void setView("installed").then((moved) => {
       if (!moved) return;
-      closeDetail();
       setInstallTarget(null);
       prepareInstallInspection();
       issueInstalledCommand("mods");
@@ -71,10 +68,9 @@ export function useInstalledWorkspaceCommands({
   const openWorldbookManager = useCallback(() => {
     void setView("installed").then((moved) => {
       if (!moved) return;
-      closeDetail();
       issueInstalledCommand("worldbooks");
     });
-  }, [closeDetail, issueInstalledCommand, setView]);
+  }, [issueInstalledCommand, setView]);
   const openWorldbookEntriesForItem = useCallback(
     (item: {
       instance: { projectId: string; location: { worldbook: string | null } };
@@ -82,7 +78,6 @@ export function useInstalledWorkspaceCommands({
     }) => {
       void setView("installed").then((moved) => {
         if (!moved) return;
-        closeDetail();
         issueInstalledCommand("worldbooks", {
           projectFilter: {
             projectId: item.instance.projectId,
@@ -92,13 +87,12 @@ export function useInstalledWorkspaceCommands({
         });
       });
     },
-    [closeDetail, issueInstalledCommand, setView],
+    [issueInstalledCommand, setView],
   );
   const openUnmanagedGroup = useCallback(
     (group: InstallUnmanagedGroup) => {
       void setView("installed").then((moved) => {
         if (!moved) return;
-        closeDetail();
         if (group.kind === "worldbook") {
           issueInstalledCommand("worldbooks", {
             projectFilter: {
@@ -117,7 +111,7 @@ export function useInstalledWorkspaceCommands({
         }
       });
     },
-    [closeDetail, issueInstalledCommand, setView],
+    [issueInstalledCommand, setView],
   );
   return {
     installedCommand,

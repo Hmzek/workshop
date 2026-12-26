@@ -1,6 +1,7 @@
 import type { ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import {
+  ArrowLeft,
   Bookmark,
   BookOpen,
   ChevronDown,
@@ -252,20 +253,38 @@ function ArchivedProjectBanner({ archivedAt }: { archivedAt?: string | null }) {
   );
 }
 
-function DetailDialog({
+type DetailSurfaceKind = "page" | "overlay" | "embedded";
+
+function DetailSurface({
+  surface,
   opener,
   onClose,
   children,
 }: {
+  surface: DetailSurfaceKind;
   opener: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
+  if (surface === "page")
+    return (
+      <article className="detail mx-auto max-w-[1320px]">
+        <button
+          type="button"
+          onClick={onClose}
+          className="mb-3 inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm text-muted hover:bg-surface-hover hover:text-ink"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          返回工坊
+        </button>
+        <div className="overflow-hidden rounded-xl border border-border bg-surface">{children}</div>
+      </article>
+    );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         maxWidth="max-w-[1320px]"
-        mobileSheet="dismissible"
+        mobileSheet={surface === "overlay" ? "fullscreen" : "dismissible"}
         onSheetDismiss={onClose}
         layout="stack"
         heightLimit="detail"
@@ -385,6 +404,7 @@ export function DetailInstallCard({
 }
 
 export function ProjectDetail({
+  surface,
   published,
   onClose,
   onAuthor,
@@ -402,6 +422,7 @@ export function ProjectDetail({
   reportDetailExitState,
   ...installation
 }: DetailInstallation & {
+  surface: DetailSurfaceKind;
   published: PublishedDetail;
   onClose: () => void;
   onAuthor: (author: { id: string; name: string }) => void;
@@ -435,13 +456,15 @@ export function ProjectDetail({
   const description = detail?.description?.trim() ?? "";
   const changelog = detail?.changelog?.trim() ?? "";
 
+  const direct = surface === "page";
+  const Title = direct ? "h1" : DialogTitle;
   return (
-    <DetailDialog opener={opener} onClose={onClose}>
+    <DetailSurface surface={surface} opener={opener} onClose={onClose}>
       <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sheet:px-3.5 max-sheet:pb-2.5 max-sheet:pt-1.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <DialogTitle className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
+          <Title className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
             {project?.title ?? "作品详情"}
-          </DialogTitle>
+          </Title>
           {project ? (
             <button
               type="button"
@@ -456,7 +479,7 @@ export function ProjectDetail({
             </button>
           ) : null}
         </div>
-        <DialogDescription className="sr-only">项目详情</DialogDescription>
+        {!direct && <DialogDescription className="sr-only">项目详情</DialogDescription>}
       </DialogHeader>
       {detail && project ? (
         <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
@@ -691,6 +714,6 @@ export function ProjectDetail({
           )}
         </DialogBody>
       )}
-    </DetailDialog>
+    </DetailSurface>
   );
 }

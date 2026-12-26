@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import type { WorkshopView } from "./useWorkshopNavigation";
+import type { WorkshopView } from "./workshopPage";
 
 const ROUTES = {
   browse: { icon: Compass, label: "浏览工坊" },

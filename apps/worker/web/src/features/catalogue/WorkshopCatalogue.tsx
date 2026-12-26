@@ -9,11 +9,12 @@ import type { ToastInput } from "../../components/ui/toast";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
-import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
+import { CollectionAuthorBanner, useCatalogueScope } from "./CatalogueScope";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
+import { PERIODS, SORTS } from "./catalogueQuery";
 import {
   type CatalogueAnchor,
   captureCatalogueAnchor,
@@ -23,7 +24,6 @@ import {
 } from "./catalogueViewport";
 import { canHideProject } from "./hideProject";
 import type { CatalogueState } from "./useCatalogue";
-import { SORTS } from "./useCatalogueFilters";
 import { useHideProject } from "./useHideProject";
 
 const ACTIVE_FILTER_CHIP_CLASS =
@@ -271,9 +271,7 @@ export function WorkshopCatalogue({
     setProjectTypes,
     includeContained,
     setIncludeContained,
-    author,
     setAuthor,
-    collection,
     setCollection,
     tags,
     removeTag,
@@ -301,6 +299,8 @@ export function WorkshopCatalogue({
     hasUpdate,
     applyUpdate,
   } = catalogue;
+  const scope = useCatalogueScope(catalogue);
+  const { author, collection } = scope;
   const searchTerm = search.trim();
   const installHintScope = JSON.stringify([queryKey, layout, compact, installGuidance]);
   const [installHint, setInstallHint] = useState<{ projectId: string; message: string; scope: string } | null>(null);
@@ -411,8 +411,7 @@ export function WorkshopCatalogue({
   return (
     <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
-        author={author}
-        collection={collection}
+        {...scope}
         total={loadedQuery === queryKey ? total : null}
         onSelectAuthor={setAuthor}
         onSelectCollection={setCollection}
@@ -462,7 +461,7 @@ export function WorkshopCatalogue({
               onClick={() => setCollection(null)}
               title="退出合集筛选"
             >
-              合集：{collection.title}
+              {collection.title ? "合集：" + collection.title : "合集"}
               <X aria-hidden="true" />
             </button>
           ) : null}
@@ -473,7 +472,7 @@ export function WorkshopCatalogue({
               onClick={() => setAuthor(null)}
               title="移除作者筛选"
             >
-              作者：{author.name}
+              {author.name ? "作者：" + author.name : "作者"}
               <X aria-hidden="true" />
             </button>
           ) : null}
@@ -507,6 +506,7 @@ export function WorkshopCatalogue({
 
       <div
         className="mb-5.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3.5 max-sm:mb-2.5 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:pb-2"
+        data-catalogue-toolbar
         ref={toolbarRef}
       >
         <div className="mr-auto flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
@@ -559,21 +559,11 @@ export function WorkshopCatalogue({
                 value={period}
                 onChange={(event) => setPeriod(event.target.value as typeof period)}
               >
-                <option value="all" className="bg-[#1b1e26] text-ink">
-                  全部时间
-                </option>
-                <option value="7d" className="bg-[#1b1e26] text-ink">
-                  最近 7 天
-                </option>
-                <option value="15d" className="bg-[#1b1e26] text-ink">
-                  最近 15 天
-                </option>
-                <option value="30d" className="bg-[#1b1e26] text-ink">
-                  最近 30 天
-                </option>
-                <option value="90d" className="bg-[#1b1e26] text-ink">
-                  最近 90 天
-                </option>
+                {PERIODS.map(([key, label]) => (
+                  <option key={key} value={key} className="bg-surface-raised text-ink">
+                    {label}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="pointer-events-none absolute right-2 size-3 text-accent" aria-hidden="true" />
             </div>

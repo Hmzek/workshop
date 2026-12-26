@@ -1,80 +1,45 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { ApiError, formatUserErrorDetail, type ProjectSummary, type ReportError } from "../api";
-import type { DetailExitState } from "../features/projects/useDetailExitState";
 import { type PublishedRead, readPublishedProject } from "../features/projects/usePublishedDetail";
 import { useSessionRequestGuard } from "../hooks/useSessionRequestGuard";
-import { useCatalogueDetailHistory } from "./useCatalogueDetailHistory";
+import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 
-type Selection = { id: string; summary?: ProjectSummary; initial?: PublishedRead };
 type InboxOrigin = { dismiss: () => void; unavailable: () => void };
 
 export function useProjectNavigation({
-  standalone,
+  navigation: { detail: selected, select, leaveDetail },
   scope,
-  readDetailExitState,
-  setNotice,
   setError,
 }: {
-  standalone: boolean;
+  navigation: Pick<ReturnType<typeof useWorkshopNavigation>, "detail" | "select" | "leaveDetail">;
   scope: string;
-  readDetailExitState: () => DetailExitState;
-  setNotice: (message: string) => void;
   setError: ReportError;
 }) {
-  const [selected, setSelected] = useState<Selection | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const savedScroll = useRef<number | null>(null);
   const lookup = useSessionRequestGuard();
 
-  const previousScope = useRef(scope);
+  const previous = useRef({ scope, selected, top: 0 });
   useLayoutEffect(() => {
-    if (previousScope.current !== scope) lookup.invalidate();
-    previousScope.current = scope;
-  }, [lookup, scope]);
-
-  const show = useCallback(
-    (summary: ProjectSummary, initial?: PublishedRead) => {
-      lookup.invalidate();
-      savedScroll.current ??= window.scrollY;
-      setSelected({ id: summary.id, summary, initial });
-    },
-    [lookup],
-  );
-
-  const reset = useCallback(() => {
-    lookup.invalidate();
-    savedScroll.current = null;
-    setSelected(null);
-  }, [lookup]);
-
-  const close = useCallback(() => {
-    const top = savedScroll.current;
-    reset();
-    if (top !== null)
-      requestAnimationFrame(() => {
-        if (savedScroll.current === null && Math.abs(window.scrollY - top) > 2) {
-          window.scrollTo({ top, behavior: "auto" });
-        }
-      });
-  }, [reset]);
-
-  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
-    standalone,
-    detailId: selected?.id ?? null,
-    readDetailExitState,
-    onSaving: () => setNotice("正在保存评分或推荐，请稍等。"),
-    scope,
-    opener,
-    open: show,
-    close,
-  });
+    const last = previous.current;
+    if (last.scope !== scope || last.selected !== selected) lookup.invalidate();
+    const current = { scope, selected, top: last.selected ? last.top : window.scrollY };
+    previous.current = current;
+    // Mobile browsers can move the background while focusing a note. The
+    // embedded site also needs this correction and never uses browser history.
+    if (last.scope !== scope || !last.selected || last.selected.direct || selected) return;
+    const frame = requestAnimationFrame(() => {
+      if (Math.abs(window.scrollY - last.top) > 2) window.scrollTo({ top: last.top, behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [lookup, scope, selected]);
 
   const openProject = useCallback(
     (project: ProjectSummary, trigger?: HTMLElement | null) => {
+      lookup.invalidate();
       opener.current = trigger ?? null;
-      openCatalogueDetail(project);
+      select({ id: project.id, summary: project });
     },
-    [openCatalogueDetail],
+    [lookup, select],
   );
 
   // These origins only have an ID. Check availability before dismissing the
@@ -83,10 +48,10 @@ export function useProjectNavigation({
     const pending = lookup.begin();
     const reveal = (read: PublishedRead) => {
       if (!pending.isCurrent()) return;
-      leaveCatalogueDetail(() => {
+      leaveDetail(() => {
         if (!pending.isCurrent()) return;
         opener.current = null;
-        openCatalogueDetail(read.detail, read);
+        select({ id: read.detail.id, summary: read.detail, initial: read });
       });
     };
     void readPublishedProject(id)
@@ -106,11 +71,10 @@ export function useProjectNavigation({
   return {
     selected,
     opener,
-    reset,
     openProject,
     openProjectById,
     cancelLookup: lookup.invalidate,
-    leave: leaveCatalogueDetail,
+    leave: leaveDetail,
   };
 }
 

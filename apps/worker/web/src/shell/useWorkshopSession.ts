@@ -19,7 +19,7 @@ import {
   forgetDeviceLogin,
   resumeDeviceLogin,
 } from "./deviceLogin";
-import type { WorkshopView } from "./useWorkshopNavigation";
+import type { WorkshopView } from "./workshopPage";
 
 type Feedback = { setNotice: (message: string | null) => void };
 type WorkshopSessionOptions = Feedback & {

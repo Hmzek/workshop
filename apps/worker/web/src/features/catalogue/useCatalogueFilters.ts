@@ -1,33 +1,8 @@
 import type { ProjectType } from "@workshop/domain";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import type { ProjectPeriod } from "../../api";
-import { emptyTaxonomy, type TaxonomyAction, type TaxonomyFilters, taxonomyFilters } from "./taxonomyFilters";
-
-export const SORTS = [
-  ["published", "发布时间"],
-  ["updated", "最近更新"],
-  ["downloads", "下载"],
-  ["likes", "点赞"],
-] as const;
-
-export type CatalogueSort = (typeof SORTS)[number][0];
-
-export interface CatalogueQuery extends TaxonomyFilters {
-  period: ProjectPeriod;
-  search: string;
-  sort: CatalogueSort;
-  author: { id: string; name: string } | null;
-  collection: { id: string; title: string } | null;
-}
-
-export const defaultCatalogueQuery: CatalogueQuery = {
-  ...emptyTaxonomy,
-  search: "",
-  sort: "published",
-  period: "7d",
-  author: null,
-  collection: null,
-};
+import { type CatalogueQuery, type CatalogueSort, defaultCatalogueQuery } from "./catalogueQuery";
+import { type TaxonomyAction, taxonomyFilters } from "./taxonomyFilters";
 
 export interface CatalogueFilters extends CatalogueQuery {
   layout: "cards" | "list";
@@ -48,7 +23,10 @@ export interface CatalogueFilters extends CatalogueQuery {
   clearFilters: () => void;
 }
 
-export function useCatalogueFilters(): CatalogueFilters {
+export function useCatalogueFilters(
+  query: CatalogueQuery,
+  setQuery: Dispatch<SetStateAction<CatalogueQuery>>,
+): CatalogueFilters {
   const [layout, setLayout] = useState<"cards" | "list">(() => {
     try {
       return localStorage.getItem("cw_catalogue_layout") === "list" ? "list" : "cards";
@@ -77,7 +55,6 @@ export function useCatalogueFilters(): CatalogueFilters {
       /* Storage may be unavailable in embeds. */
     }
   }, [compact]);
-  const [query, setQuery] = useState(defaultCatalogueQuery);
   const { search, projectTypes, includeContained, tags, author, collection } = query;
   const hasFilters = Boolean(
     search.trim() || projectTypes.length || includeContained || author || collection || tags.length,

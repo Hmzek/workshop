@@ -536,12 +536,14 @@ async function checkMobileBrowseAndDetail(ctx) {
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     await screenshot(page, "browse-mobile");
     await checkFaqPolicyReturn(page);
-    await checkMobileTitleSearch(page);
-    const opener = page.locator(".card").first().locator(".card-title");
+    const card = page.locator(".card").first();
+    const opener = card.locator(".card-title");
+    const url = `${base}/projects/${await card.getAttribute("data-project-id")}`;
+    const title = await opener.innerText();
     await opener.click();
     await checkDetailDates(page.getByRole("dialog"), "2026-12-15", "日期未知");
     await screenshot(page, "detail-mobile");
-    assert(page.url() === `${base}/`, "detail preserves the catalogue URL");
+    assert(page.url() === url, "the shareable URL identifies this card");
     await page.goBack();
     await opener.and(page.locator(":focus")).waitFor();
     await page.goForward();
@@ -585,16 +587,24 @@ async function checkMobileBrowseAndDetail(ctx) {
         .evaluate((element) => element === document.activeElement),
       "mobile drawer restores keyboard focus",
     );
+    assert(new URL(page.url()).searchParams.get("type") === "角色", "filters are shareable");
+    await page.goBack();
+    assert(page.url() === `${base}/`, "Back clears the filter");
     await page.goBack();
     assert(page.url() === previous, "Escape consumes the detail entry without leaving an extra Back step");
     await page.goForward();
     await opener.click();
     await page.locator(".detail").waitFor({ state: "visible" });
     await page.reload({ waitUntil: "networkidle" });
-    await opener.waitFor({ state: "visible" });
-    assert(!(await page.locator(".detail").isVisible()), "reload returns to the catalogue");
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+    assert(page.url() === url && !(await opener.count()), "reload opens the same work as a standalone page");
+    await page.goBack();
+    await opener.waitFor();
     await page.goBack();
     assert(page.url() === previous, "reload leaves no invisible detail step before the previous page");
+    await page.goForward();
+    await opener.waitFor();
+    await checkMobileTitleSearch(page);
     await closePage(page);
   });
 }
@@ -718,8 +728,10 @@ async function checkSubscriptionDiscard(page, row, detail) {
   };
   page.on("dialog", onDialog);
   try {
-    await page.keyboard.press("Escape");
+    const url = page.url();
+    await page.goBack();
     await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+    await page.waitForURL(url);
     await confirmExit.waitFor({ state: "hidden" });
     assert(
       (await comment.inputValue()) === "Unsaved subscription note" &&

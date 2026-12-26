@@ -1,43 +1,36 @@
-import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { type SetStateAction, useCallback, useEffect, useRef } from "react";
 import { getSessionGeneration } from "../api";
 import { useConfirm } from "../components/ui/confirm-dialog";
+import type { CatalogueQuery } from "../features/catalogue/catalogueQuery";
+import type { DetailExitState } from "../features/projects/useDetailExitState";
+import { usePageHistory } from "./usePageHistory";
+import { useWorkshopLayout } from "./useWorkshopLayout";
 
-export type WorkshopView =
-  "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "toolbox" | "installed";
+import type { WorkshopPage, WorkshopView } from "./workshopPage";
 
 const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", "admin", "tools"]);
 
-const SIDEBAR_STORAGE_KEY = "cw_sidebar_collapsed";
-const SIDEBAR_MOBILE_QUERY = "(max-width: 1023px)";
-function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(() => window.matchMedia(SIDEBAR_MOBILE_QUERY).matches);
-  useEffect(() => {
-    const query = window.matchMedia(SIDEBAR_MOBILE_QUERY);
-    const update = (): void => setIsMobile(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return isMobile;
+function initialView(): WorkshopView {
+  const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
+  if (requested === "worldbook") return "installed";
+  return requested === "collections" ||
+    requested === "projects" ||
+    requested === "create" ||
+    requested === "subs" ||
+    requested === "admin" ||
+    requested === "tools" ||
+    requested === "toolbox" ||
+    requested === "installed"
+    ? requested
+    : "browse";
 }
-export function useWorkshopNavigation() {
+
+export function useWorkshopNavigation(
+  standalone: boolean,
+  readDetailExitState: () => DetailExitState,
+  setNotice: (message: string) => void,
+) {
   const confirm = useConfirm();
-  const [view, updateView] = useState<WorkshopView>(() => {
-    const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
-    if (requested === "worldbook") return "installed";
-    return requested === "collections" ||
-      requested === "projects" ||
-      requested === "create" ||
-      requested === "subs" ||
-      requested === "admin" ||
-      requested === "tools" ||
-      requested === "toolbox" ||
-      requested === "installed"
-      ? requested
-      : "browse";
-  });
-  const viewRef = useRef(view);
-  viewRef.current = view;
   const dirty = useRef(false);
   const leavingRef = useRef(false);
   const onDirtyChange = useCallback((value: boolean) => {
@@ -63,136 +56,118 @@ export function useWorkshopNavigation() {
       leavingRef.current = false;
     }
   }, [confirm]);
+
+  const confirming = useRef(false);
+  const canCloseDetail = useCallback(() => {
+    if (confirming.current) return false;
+    const state = readDetailExitState();
+    if (state === "clean") return true;
+    if (state === "saving") {
+      setNotice("正在保存评分或推荐，请稍等。");
+      return false;
+    }
+    const session = getSessionGeneration();
+    confirming.current = true;
+    return confirm({
+      title: "放弃未保存的内容？",
+      description: "还有评分、笔记或推荐未保存。取消会保留你输入的内容。",
+      confirmLabel: "放弃并返回",
+      tone: "danger",
+      dedupeKey: "catalogue-detail-exit",
+    })
+      .then((ok) => ok && session === getSessionGeneration() && readDetailExitState() !== "saving")
+      .finally(() => {
+        confirming.current = false;
+      });
+  }, [confirm, readDetailExitState, setNotice]);
+
+  const canNavigate = useCallback(
+    (from: WorkshopPage, target: WorkshopView) => {
+      const allowed = from.detail ? canCloseDetail() : true;
+      if (!allowed || from.view === target || !dirty.current) return allowed;
+      return Promise.resolve(allowed).then((ok) => ok && confirmLeave());
+    },
+    [canCloseDetail, confirmLeave],
+  );
+
+  // Browser traversal must not silently tear down another modal (for
+  // example, a preview, a sign-in prompt or a collection being edited).
+  const covered = () => Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)'));
+  const { page, setPage, dismiss } = usePageHistory(
+    standalone &&
+      !(
+        import.meta.env.DEV &&
+        (import.meta.env.MODE === "local-preview" || new URLSearchParams(location.search).has("debug-view"))
+      ),
+    initialView(),
+    (from, to) => !covered() && canNavigate(from, to.view),
+  );
+  const { view, query, detail } = page;
+  const currentPage = useRef(page);
+  currentPage.current = page;
+
   const setView = useCallback(
     async (next: SetStateAction<WorkshopView>): Promise<boolean> => {
-      const current = viewRef.current;
-      const target = typeof next === "function" ? next(current) : next;
-      if (target === current) return true;
-      if (!dirty.current) {
-        viewRef.current = target;
-        updateView(target);
-        return true;
-      }
-      if (!(await confirmLeave())) return false;
-      viewRef.current = target;
-      updateView(target);
+      const current = currentPage.current;
+      const target = typeof next === "function" ? next(current.view) : next;
+      if (target === current.view && !current.detail) return true;
+      if (!(await canNavigate(current, target)) || currentPage.current !== current) return false;
+      setPage((previous) => ({ ...previous, view: target, detail: null }));
       return true;
     },
-    [confirmLeave],
+    [canNavigate, setPage],
   );
   const resetAuthView = useCallback(() => {
-    updateView((current) => {
-      if (!AUTH_ONLY_VIEWS.has(current)) return current;
-      dirty.current = false;
-      viewRef.current = "browse";
-      return "browse";
-    });
-  }, []);
+    if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
+    dirty.current = false;
+    setPage((previous) => ({ ...previous, view: "browse", detail: null }));
+  }, [setPage]);
+
+  const setQuery = useCallback(
+    (next: SetStateAction<CatalogueQuery>) => {
+      setPage((previous) => ({ ...previous, query: typeof next === "function" ? next(previous.query) : next }));
+    },
+    [setPage],
+  );
+  const select = useCallback(
+    (next: WorkshopPage["detail"]) => {
+      setPage((previous) => (previous.detail === next ? previous : { ...previous, detail: next }));
+    },
+    [setPage],
+  );
+
+  function leaveDetail(finish: () => void = dismiss) {
+    if (detail && covered()) return;
+    const allowed = detail ? canCloseDetail() : true;
+    if (allowed === true) finish();
+    else if (allowed)
+      void allowed.then((ok) => {
+        if (ok && currentPage.current.detail === detail) finish();
+      });
+  }
+
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent): void => {
-      if (!dirty.current) return;
+      if (!dirty.current && readDetailExitState() === "clean") return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, []);
-  const headerRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const header = headerRef.current;
-    if (!header) return;
-    let lastHeight = -1;
-    const observer = new ResizeObserver((entries) => {
-      const entryHeight = entries[0]?.borderBoxSize?.[0]?.blockSize;
-      const nextHeight = Math.round(entryHeight ?? header.getBoundingClientRect().height);
-      if (nextHeight === lastHeight) return;
-      lastHeight = nextHeight;
-      header.parentElement?.style.setProperty("--header-height", `${nextHeight}px`);
-    });
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, []);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const isMobile = useIsMobile();
-  const drawerToggle = useRef<HTMLButtonElement>(null);
-  const drawerClose = useRef<HTMLButtonElement>(null);
-  const previousDrawerContext = useRef({ view, isMobile });
-  useEffect(() => {
-    if (previousDrawerContext.current.view !== view || previousDrawerContext.current.isMobile !== isMobile) {
-      previousDrawerContext.current = { view, isMobile };
-      setSidebarOpen(false);
-    }
-  }, [view, isMobile]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? "1" : "0");
-    } catch {
-      /* storage may be unavailable */
-    }
-  }, [sidebarCollapsed]);
-  useEffect(() => {
-    if (!isMobile || !sidebarOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const focusFrame = requestAnimationFrame(() => drawerClose.current?.focus());
-    const dismiss = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        setSidebarOpen(false);
-      } else if (event.key === "Tab") {
-        const controls = Array.from(
-          document.querySelectorAll<HTMLElement>(
-            "#workshop-sidebar button:not(:disabled), #workshop-sidebar input:not(:disabled), #workshop-sidebar summary, #workshop-sidebar select:not(:disabled), #workshop-sidebar a[href]",
-          ),
-        ).filter((element) => element.getClientRects().length > 0);
-        const first = controls[0];
-        const last = controls[controls.length - 1];
-        if (!document.getElementById("workshop-sidebar")?.contains(document.activeElement)) {
-          event.preventDefault();
-          first?.focus();
-          return;
-        }
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", dismiss);
-    return () => {
-      cancelAnimationFrame(focusFrame);
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", dismiss);
-      queueMicrotask(() => {
-        const toggle = drawerToggle.current;
-        if (toggle && toggle.getClientRects().length > 0) toggle.focus();
-        else document.querySelector<HTMLButtonElement>(".sidebar-toggle")?.focus();
-      });
-    };
-  }, [isMobile, sidebarOpen]);
+  }, [readDetailExitState]);
+
   return {
-    hasUnsavedChanges: () => dirty.current,
-    onDirtyChange,
-    confirmLeave,
+    ...useWorkshopLayout(view, !detail?.direct),
     view,
+    query,
+    setQuery,
     setView,
     resetAuthView,
-    setSidebarOpen,
-    headerRef,
-    isMobile,
-    sidebarOpen,
-    sidebarCollapsed,
-    setSidebarCollapsed,
-    drawerToggle,
-    drawerClose,
+    detail,
+    select,
+    leaveDetail,
+    confirmLeave,
+    hasUnsavedChanges: () => dirty.current || readDetailExitState() !== "clean",
+    onDirtyChange,
   };
 }
