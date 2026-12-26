@@ -210,9 +210,7 @@ export async function runRecoverableDraftFlush(
       result.savedMetadata = true;
     }
     try {
-      const receipt = await sendDraftWrite(id, before, isCurrent, () =>
-        api.patchProject(id, before, metadataPayload(patch)),
-      );
+      const receipt = await sendDraftWrite(id, before, () => api.patchProject(id, before, metadataPayload(patch)));
       if (!isCurrent()) return false;
       apply(receipt.rowVersion);
       return true;
@@ -247,8 +245,7 @@ export async function runRecoverableDraftFlush(
       }
       const { kind, file } = command;
       const before = result.rowVersion;
-      const upload = () =>
-        sendDraftWrite(id, before, isCurrent, () => api.uploadFile(id, versionId, before, kind, file));
+      const upload = () => sendDraftWrite(id, before, () => api.uploadFile(id, versionId, before, kind, file));
       function apply(
         receipt: Pick<AuthorProject, "rowVersion" | "authorTokenEstimate"> & { unmatchedTokenEntries?: number },
         recovered = false,

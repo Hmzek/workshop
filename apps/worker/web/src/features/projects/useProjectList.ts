@@ -9,7 +9,13 @@ import {
   type UserFacingError,
 } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
-import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
+import {
+  confirmedDraftVersion,
+  type EditorRefresh,
+  needsDraftRead,
+  readDraft,
+  reconcileDraftWrites,
+} from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/editorState";
 import { useArchiveReload } from "./authoring/useArchiveReload";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
@@ -50,6 +56,7 @@ function useProjectCoverRows(
   );
   const session = getSessionGeneration();
   const writes = coverWrites.writes;
+  useEffect(() => reconcileDraftWrites(listed), [listed]);
   const items = useMemo(
     () =>
       listed.flatMap((item) => {
@@ -111,7 +118,7 @@ function useProjectCoverRows(
         if (status === "read" && write) {
           void coverWrites.reconcile(id, write).then((snapshot) => {
             if (openingRequest.current !== request || session !== getSessionGeneration()) return;
-            if (snapshot) {
+            if (snapshot && snapshot.rowVersion >= confirmedDraftVersion(id)) {
               selectionNonceRef.current += 1;
               select({ id, tab: "profile", nonce: selectionNonceRef.current });
             } else onError("无法读取已保存的封面状态，请重试。");
@@ -120,7 +127,7 @@ function useProjectCoverRows(
           void readDraft(id)
             .then((snapshot) => {
               if (openingRequest.current !== request || session !== getSessionGeneration()) return;
-              if (!snapshot || snapshot.rowVersion < item.rowVersion) {
+              if (!snapshot || snapshot.rowVersion < Math.max(item.rowVersion, confirmedDraftVersion(id))) {
                 onError("暂时无法核对草稿，请稍后再试。");
                 return;
               }
@@ -273,7 +280,6 @@ function confirmWrite(
 ) {
   const status = verifyProjectWrite(items, receipt);
   if (status === "confirmed") return true;
-  noteWrite(receipt.id, receipt.rowVersion);
   report(
     status === "superseded"
       ? "原版本的操作已成功，项目已有新版。请保留未保存的文字，返回「我的项目」刷新后查看。"
@@ -287,7 +293,6 @@ function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, 
   if (scope === "collectionWrite" || (typeof scope === "object" && "membership" in scope)) return;
   if (scope === "collection" || scope === "visibility") throw reason;
   if (typeof scope === "object" && !("confirmed" in scope)) {
-    if ("written" in scope) noteWrite(scope.id, scope.rowVersion);
     report(("deleted" in scope ? "项目已删除。" : scope.written) + "列表刷新失败，请稍后点击「刷新」，不用重复操作。");
     return;
   }
@@ -395,7 +400,7 @@ export function useProjectList({
       setCollectionsError(null);
       try {
         const [projectsSettled, collectionsSettled] = await Promise.allSettled([api.myProjects(), api.myCollections()]);
-        if (!isCurrent()) return;
+        if (!isCurrent() || receipt?.isCurrent() === false) return;
         if (
           projectsSettled.status === "fulfilled" &&
           receipt &&

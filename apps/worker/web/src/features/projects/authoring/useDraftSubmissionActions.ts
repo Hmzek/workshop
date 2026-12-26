@@ -11,6 +11,7 @@ import {
 import { useConfirm } from "../../../components/ui/confirm-dialog";
 import { projectState } from "../projectList";
 import { metadataPayload, projectForm } from "../projectMetadata";
+import { verifyProjectWrite } from "../projectRefresh";
 import type { LocalCheck } from "./checker";
 import {
   captureDraftFlushScope,
@@ -21,7 +22,14 @@ import {
   runRecoverableDraftFlush,
   unmatchedTokenNotice,
 } from "./draftFlush";
-import { type DraftCommand, noteWrite, outcomeUnknown, recoverDraftWrite, sendDraftWrite } from "./draftWrite";
+import {
+  type DraftCommand,
+  noteWrite,
+  outcomeUnknown,
+  readDraft,
+  recoverDraftWrite,
+  sendDraftWrite,
+} from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
 import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
@@ -94,7 +102,7 @@ function runDraftWrite(
   }
 
   async function write() {
-    const result = await sendDraftWrite(id, before, active, async () =>
+    const result = await sendDraftWrite(id, before, async () =>
       command.kind === "submit"
         ? api.submitProject(id, versionId, before, command.body)
         : api.uploadFile(id, versionId, before, command.kind, command.file),
@@ -104,7 +112,7 @@ function runDraftWrite(
     apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined, tokenNotice);
     const notice = success + carriedNotice + tokenNotice;
     onNotice(notice);
-    await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion });
+    await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion, isCurrent: active });
   }
 
   async function send() {
@@ -349,6 +357,41 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     onError,
   } = options;
 
+  // A manual fork changes both the editable version and the review banner.
+  // Do not unlock either from the old row if the follow-up read fails.
+  async function openCreatedVersion(
+    version: Awaited<ReturnType<typeof api.createVersion>>,
+    notice: string,
+    isCurrent: () => boolean,
+  ) {
+    const fresh = await readDraft(entry.project.id).catch(() => undefined);
+    if (!isCurrent()) return;
+    const status = verifyProjectWrite(fresh ? [fresh] : [], { id: entry.project.id, ...version });
+    if (fresh && status === "confirmed") {
+      options.setRecovery(null);
+      await onRefresh({ confirmed: fresh });
+      if (isCurrent()) onNotice(notice);
+      return;
+    }
+    options.setRecovery({
+      message:
+        status === "superseded"
+          ? "新版本已创建，项目又有更新。请返回「我的项目」重新打开核对。"
+          : "新版本已创建，暂时无法读取该草稿。请核对新版本，无需重新创建。",
+      verifyLabel: "核对新版本",
+      resumeOnly: true,
+      verify: async () => {
+        if (!isCurrent()) return;
+        setBusy(true);
+        try {
+          await openCreatedVersion(version, notice, isCurrent);
+        } finally {
+          if (isCurrent()) setBusy(false);
+        }
+      },
+    });
+  }
+
   async function createVersion(confirmNewVersion?: () => Promise<boolean>): Promise<void> {
     if (busy) return;
     const { session, isCurrent } = captureDraftFlushScope(assets);
@@ -362,13 +405,10 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     try {
       const target = await ensureEditableVersion(Boolean(workingVersionId));
       if (!target || !isCurrent()) return;
-      onNotice(workingVersionId ? "已创建新版本，现在可以修改资料与上传文件。" : "已创建新版本，现在可以上传文件。");
-      await onRefresh({
-        written: "已创建新版本。",
-        id: entry.project.id,
-        versionId: target.versionId,
-        rowVersion: target.rowVersion,
-      });
+      const notice = workingVersionId
+        ? "已创建新版本，现在可以修改资料与上传文件。"
+        : "已创建新版本，现在可以上传文件。";
+      await openCreatedVersion(target, notice, isCurrent);
     } catch (reason) {
       if (isCurrent() && !options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
     } finally {
@@ -474,34 +514,46 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     setPendingWithdraw({ action, submission, rowVersion, workingVersionId, session: getSessionGeneration() });
   }
 
-  async function createAfterWithdrawal(before: number, isCurrent: () => boolean) {
+  async function createAfterWithdrawal(before: number, scope: ReturnType<typeof captureDraftFlushScope>) {
+    const { isCurrent } = scope;
     const id = entry.project.id;
+    const saved = projectForm(entry.project, entry);
+    const notice = "已撤回审核并创建新版本，可直接继续修改。";
     let version: Awaited<ReturnType<typeof api.createVersion>>;
     try {
-      version = await sendDraftWrite(id, before, isCurrent, async () => {
-        const created = await api.createVersion(id, before, metadataPayload(projectForm(entry.project, entry)));
+      version = await sendDraftWrite(id, before, async () => {
+        const created = await api.createVersion(id, before, metadataPayload(saved));
         if (!created.versionId || created.versionId === workingVersionId) throw new Error();
         return created;
       });
     } catch (reason) {
       if (!isCurrent()) return;
-      onError(
-        outcomeUnknown(reason)
-          ? "审核已撤回，新版本创建结果尚未确认。请先核对当前草稿，避免重复创建。"
-          : withErrorPrefix("审核已撤回，新版本未能创建。", reason),
-      );
-      return onRefresh();
+      if (!outcomeUnknown(reason)) {
+        onError(withErrorPrefix("审核已撤回，新版本未能创建。", reason));
+        return onRefresh();
+      }
+      const verify = recoverDraftWrite(options, scope, {
+        command: { kind: "version" },
+        versionId: workingVersionId,
+        before,
+        saved,
+        coverUrl: options.coverUrl,
+        onConfirmed: async (draft) => {
+          await onRefresh({ confirmed: draft });
+          if (isCurrent()) onNotice(notice);
+        },
+      });
+      return verify();
     }
     if (!isCurrent()) return;
-    const written = "已撤回审核并创建新版本，可直接继续修改。";
-    onNotice(written);
-    await onRefresh({ written, id, versionId: version.versionId, rowVersion: version.rowVersion });
+    await openCreatedVersion(version, notice, isCurrent);
   }
 
   async function confirmWithdrawSubmission(): Promise<void> {
     if (!pendingWithdraw || busy || bannerBusy) return;
     const { action, submission } = pendingWithdraw;
-    const { session, isCurrent } = captureDraftFlushScope(assets);
+    const scope = captureDraftFlushScope(assets);
+    const { session, isCurrent } = scope;
     const id = entry.project.id;
     if (
       pendingWithdraw.session !== session ||
@@ -517,7 +569,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     const setWithdrawing = action === "history" ? setBusy : setBannerBusy;
     setWithdrawing(true);
     try {
-      const result = await sendDraftWrite(id, rowVersion, isCurrent, async () => {
+      const result = await sendDraftWrite(id, rowVersion, async () => {
         const receipt = await api.withdrawSubmission(id, submission.id, rowVersion);
         if (receipt.submissionId !== submission.id || receipt.status !== "superseded" || !receipt.withdrawnAt)
           throw new Error();
@@ -534,7 +586,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
         return;
       }
       if (action === "create") {
-        await createAfterWithdrawal(result.rowVersion, isCurrent);
+        await createAfterWithdrawal(result.rowVersion, scope);
         return;
       }
       onNotice(action === "reuse" ? "已撤回上次提交，可继续编辑现有草稿。" : "本次提交已撤回，线上公开版本不受影响。");

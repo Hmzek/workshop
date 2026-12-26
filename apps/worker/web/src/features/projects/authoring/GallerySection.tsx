@@ -167,13 +167,14 @@ export function GallerySection({
     if (!canAuthor || busy || !slots || (change === "delete" && !slots[slot])) return;
     const session = getSessionGeneration();
     const picker = slot === 0 ? slot0 : slot1;
-    const dismiss = noteWrite(projectId, rowVersion);
+    const settle = noteWrite(projectId, rowVersion);
     setBusy(true);
     try {
       const result =
         change === "delete"
           ? await api.deleteGalleryImage(projectId, slot, rowVersion)
           : await api.uploadGalleryImage(projectId, slot, rowVersion, change);
+      settle(result.rowVersion);
       if (session !== getSessionGeneration()) return;
       if (mounted.current) {
         onRowVersionChange(result.rowVersion);
@@ -197,7 +198,7 @@ export function GallerySection({
             void onRefresh().catch(() => undefined);
           },
         });
-      } else dismiss();
+      } else settle();
       if (mounted.current) onError(formatUserError(reason));
     } finally {
       if (mounted.current && session === getSessionGeneration()) setBusy(false);

@@ -1,5 +1,6 @@
 import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
+import { checkReopenAfterRevisionUpload } from "./browser-upload-recovery.mjs";
 import {
   checkMarkdownToolbarAndUndo,
   checkSubmissionTokenJump,
@@ -340,29 +341,8 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
         return input instanceof HTMLInputElement && !input.disabled;
       });
     await fileInputReady();
-    const [revisionResponse, uploadResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) => response.url().endsWith("/versions") && response.request().method() === "POST",
-      ),
-      page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return /\/files\/worldbook$/.test(url.pathname) && response.request().method() === "PUT";
-      }),
-      page
-        .locator('input[type="file"][accept*=".json"]')
-        .first()
-        .setInputFiles({
-          name: "worldbook.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, key: ["revised"], content: "revised pending" }] })),
-        })
-        .then(() => page.getByRole("button", { name: "保存世界书", exact: true }).click()),
-    ]);
-    assert(
-      revisionResponse.status() === 201,
-      `successor response ${revisionResponse.status()}: ${await revisionResponse.text()}`,
-    );
-    assert(uploadResponse.ok(), `revision upload ${uploadResponse.status()}: ${await uploadResponse.text()}`);
+    await checkReopenAfterRevisionUpload(page, pendingEditor);
+    await openEditorTab(pendingEditor, "版本更新与文件");
     await fileInputReady();
     await page.getByRole("button", { name: "核对送审", exact: true }).click();
     const [submitResponse] = await Promise.all([
@@ -976,6 +956,13 @@ export async function runWithdrawAndDeleteCheck(ctx) {
     const titleBox = editor.getByRole("textbox", { name: "标题", exact: true });
     await editor.waitFor({ state: "visible" });
     assert(await titleBox.isDisabled(), "editor is frozen while submission is pending review");
+    let versions = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/versions")) versions++;
+    });
+    await page.route("**/me/projects", (route) => route.fulfill({ status: 503, body: "list unavailable" }), {
+      times: 1,
+    });
     await editor.getByRole("button", { name: "撤回审核并继续修改", exact: true }).click();
     const [withdrawRes, versionRes] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith("/withdraw")),
@@ -985,8 +972,10 @@ export async function runWithdrawAndDeleteCheck(ctx) {
       page.getByRole("button", { name: "确认撤回并修改", exact: true }).click(),
     ]);
     assert(withdrawRes.ok() && versionRes.status() === 201, "withdraw-and-revise withdraws and opens successor");
+    await editor.getByRole("button", { name: "核对新版本" }).click();
     const titleHandle = await titleBox.elementHandle();
     await page.waitForFunction((el) => el instanceof HTMLInputElement && !el.disabled, titleHandle);
+    assert(versions === 1, "reloading after a confirmed fork cannot create a second draft");
     await checkWithdrawalWithExistingDraft(page, editor);
 
     await openEditorTab(editor, "合集、记录与管理");

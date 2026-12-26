@@ -94,6 +94,56 @@ async function checkReopenBeforeReceipt(page, editor, project) {
   assert(reads === before + 1 && writes === 1, "reopen verifies once and never resends the write");
 }
 
+// The fork and the upload succeed, but the first editor's list is still
+// loading when the author returns to start another edit.
+export async function checkReopenAfterRevisionUpload(page, editor) {
+  const release = Promise.withResolvers();
+  await page.route(
+    "**/me/projects",
+    async (route) => {
+      const response = await route.fetch();
+      await release.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  try {
+    await editor.locator("#worldbook-file").setInputFiles({
+      name: "worldbook.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, key: ["revised"], content: "revised pending" }] })),
+    });
+    const [fork, upload, request] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/versions") && r.request().method() === "POST"),
+      page.waitForResponse((r) => r.url().endsWith("/files/worldbook") && r.request().method() === "PUT"),
+      page.waitForRequest("**/me/projects"),
+      editor.getByRole("button", { name: "保存世界书", exact: true }).click(),
+    ]);
+    assert(fork.status() === 201, `successor response ${fork.status()}: ${await fork.text()}`);
+    assert(upload.ok(), `revision upload ${upload.status()}: ${await upload.text()}`);
+    const back = editor.getByRole("button", { name: "返回我的项目" });
+    await back.click();
+    await page.getByRole("button", { name: "放弃并返回" }).click();
+    const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" });
+    await row.click();
+    const summary = editor.getByRole("textbox", { name: /卡片简介/ });
+    const saved = await summary.inputValue();
+    await summary.fill("重开后的新修改");
+    const late = page.waitForResponse((r) => r.request() === request);
+    release.resolve();
+    await (await late).finished();
+    await back.click();
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+    assert((await summary.inputValue()) === "重开后的新修改", "a previous editor cannot clear later input");
+    await back.click();
+    await page.getByRole("button", { name: "放弃并返回" }).click();
+    await row.click();
+    assert((await summary.inputValue()) === saved, "discarding later input does not save it");
+  } finally {
+    release.resolve();
+  }
+}
+
 export async function runUploadRecoveryChecks(ctx) {
   const { base, browser, observePage, api, check } = ctx;
 

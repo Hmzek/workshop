@@ -8,7 +8,6 @@ import {
   hasPendingDraftFiles,
   runRecoverableDraftFlush,
 } from "./draftFlush";
-import type { EditorRefresh } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { regexUploadBlockReason } from "./regexSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
@@ -25,18 +24,6 @@ function saveSuccessNotice(result: DraftFlushResult): string {
   if (savedFiles.length > 0) return `${savedFiles.join("、")}已保存到当前草稿。`;
   if (result.savedCover && result.savedMetadata) return "草稿资料与新封面已保存。";
   return result.savedCover ? "封面和构图已保存。" : "草稿资料已保存。";
-}
-
-async function refreshSafely(
-  onRefresh: (scope?: EditorRefresh) => Promise<void>,
-  isCurrent: () => boolean,
-  onError: (message: string) => void,
-): Promise<void> {
-  try {
-    await onRefresh();
-  } catch (refreshReason) {
-    if (isCurrent()) onError(`草稿已保存，但刷新列表失败：${formatUserError(refreshReason)}`);
-  }
 }
 
 export function useDraftMetadataActions(
@@ -111,10 +98,13 @@ export function useDraftMetadataActions(
         return;
       }
       if (!target || !isCurrent()) return;
+      const saved = (written: string, rowVersion: number) => {
+        onNotice(written);
+        return onRefresh({ written, id: entry.project.id, versionId: target.versionId, rowVersion, isCurrent });
+      };
       if (target.forked && !metadataDirty && !hasPendingDraftFiles({ cover, assets })) {
         assets.setSubmitNotice(null);
-        onNotice("已创建新版本草稿。");
-        await refreshSafely(onRefresh, isCurrent, onError);
+        await saved("已创建新版本草稿。", target.rowVersion);
         return;
       }
       await runRecoverableDraftFlush(options, scope, target, {
@@ -127,8 +117,7 @@ export function useDraftMetadataActions(
             return;
           }
           const notice = saveSuccessNotice(result) + (result.tokenNotice ?? "");
-          onNotice(target.forked ? `已创建新版本，${notice}` : notice);
-          await refreshSafely(onRefresh, isCurrent, onError);
+          await saved(target.forked ? `已创建新版本，${notice}` : notice, result.rowVersion);
         },
       });
     } finally {

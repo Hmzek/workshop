@@ -7,14 +7,14 @@ export type EditorRefresh =
   | { deleted: string; publication: boolean }
   | { confirmed: AuthorProject }
   | { membership: string; collectionIds: string[] }
-  | { written: string; id: string; versionId: string; rowVersion: number };
+  | { written: string; id: string; versionId: string; rowVersion: number; isCurrent: () => boolean };
 export type DraftCommand =
   | { kind: "submit"; body: Parameters<typeof api.submitProject>[3] }
   | { kind: "worldbook" | "regex" | "start"; file: File };
 type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata" };
 export type Recovery = {
   verifyLabel: string;
-  retryLabel: string;
+  retryLabel?: string;
   resumeOnly: boolean;
   message: string;
   verify: () => Promise<void>;
@@ -25,9 +25,9 @@ export function outcomeUnknown(reason: unknown) {
   return !(reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 408);
 }
 
-// Only a marker survives leaving the editor; never retain the user's file or form.
-// An old read does not prove a request has finished.
-const checking = new Map<string, { session: number; before: number }>();
+// A receipt can arrive before the list catches up. Keep only its version
+// floor across editors, never the author's files or form.
+const checking = new Map<string, { session: number; minimum: number; pending: boolean }>();
 const listeners = new Set<() => void>();
 export function subscribeDraftWrites(listener: () => void) {
   listeners.add(listener);
@@ -38,12 +38,14 @@ export function subscribeDraftWrites(listener: () => void) {
 
 export function noteWrite(id: string, before: number) {
   const session = getSessionGeneration();
-  const marker = { session, before };
+  const marker = { session, minimum: Math.max(before, confirmedDraftVersion(id)), pending: true };
   checking.set(id, marker);
   for (const listener of listeners) listener();
-  return () => {
-    if (checking.get(id) !== marker) return;
-    checking.delete(id);
+  return (confirmed = before) => {
+    const current = checking.get(id);
+    if (current?.session !== session || (current !== marker && confirmed <= current.minimum)) return;
+    current.minimum = Math.max(current.minimum, confirmed);
+    current.pending = false;
     for (const listener of listeners) listener();
   };
 }
@@ -53,24 +55,36 @@ export function noteWrite(id: string, before: number) {
 export async function sendDraftWrite<T extends { rowVersion: number }>(
   id: string,
   before: number,
-  active: () => boolean,
   send: () => Promise<T>,
 ): Promise<T> {
-  const clear = noteWrite(id, before);
+  const settle = noteWrite(id, before);
   try {
     const receipt = await send();
     if (!receipt || receipt.rowVersion !== before + 1) throw new Error();
-    if (active()) clear();
+    settle(receipt.rowVersion);
     return receipt;
   } catch (error) {
-    if (!outcomeUnknown(error)) clear();
+    if (!outcomeUnknown(error)) settle();
     throw error;
   }
 }
 
+export function confirmedDraftVersion(id: string) {
+  const marker = checking.get(id);
+  return marker?.session === getSessionGeneration() ? marker.minimum : 0;
+}
+
 export function needsDraftRead(item: AuthorProject) {
-  const pending = checking.get(item.project.id);
-  return pending?.session === getSessionGeneration() && item.rowVersion <= pending.before;
+  const marker = checking.get(item.project.id);
+  if (marker?.session !== getSessionGeneration()) return false;
+  return item.rowVersion < marker.minimum || (marker.pending && item.rowVersion === marker.minimum);
+}
+
+export function reconcileDraftWrites(items: readonly AuthorProject[]) {
+  if (!checking.size) return;
+  for (const item of items) {
+    if (!needsDraftRead(item)) checking.delete(item.project.id);
+  }
 }
 
 export async function readDraft(id: string) {
@@ -201,15 +215,16 @@ export function recoverDraftWrite(
   const kind =
     command.kind === "worldbook" || command.kind === "regex" || command.kind === "start" ? "upload" : command.kind;
   const [subject, retryLabel, message] = receiptLabels[kind];
-  const clearMarker = noteWrite(entry.project.id, before);
+  const settle = noteWrite(entry.project.id, before);
   let running = false;
+  const verify = () => run(false);
   const prompt = (message: string, unchanged = false) =>
     setRecovery({
       verifyLabel: "核对" + subject,
       resumeOnly: !retry,
       retryLabel,
       message,
-      verify: () => run(false),
+      verify,
       retry: unchanged ? () => run(true) : undefined,
     });
 
@@ -227,7 +242,6 @@ export function recoverDraftWrite(
         }
         try {
           await retry();
-          if (isCurrent()) clearMarker();
         } catch {
           if (isCurrent()) prompt("重试后仍需核对服务器记录，请勿重复操作。");
         }
@@ -251,7 +265,7 @@ export function recoverDraftWrite(
       } else if ("history" in result) {
         prompt(result.history);
       } else {
-        clearMarker();
+        settle(result.rowVersion);
         setRecovery(null);
         await onConfirmed(result);
       }
@@ -262,4 +276,5 @@ export function recoverDraftWrite(
   }
   onError("");
   prompt(message);
+  return verify;
 }

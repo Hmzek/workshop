@@ -65,7 +65,7 @@ export function useLazyVersionFork(input: {
     const scope = captureDraftFlushScope(operation.assets);
     const saved = workingVersionId ? operation.saved : operation.form;
     const create = async () => {
-      const receipt = await sendDraftWrite(projectId, rowVersion, scope.isCurrent, () =>
+      const receipt = await sendDraftWrite(projectId, rowVersion, () =>
         api.createVersion(projectId, rowVersion, metadataPayload(saved)),
       );
       if (!receipt.versionId || receipt.versionId === workingVersionId) throw new Error();
