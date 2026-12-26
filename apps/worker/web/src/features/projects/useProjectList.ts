@@ -19,8 +19,9 @@ import {
 import type { EditorTabId } from "./authoring/editorState";
 import { useArchiveReload } from "./authoring/useArchiveReload";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
+import type { RecordWithdrawal } from "./authoring/useDraftSubmissionActions";
 import { projectState, publicPublicationSignature } from "./projectList";
-import { refreshedProjects, verifyProjectWrite } from "./projectRefresh";
+import { afterWithdrawal, refreshedProjects, verifyProjectWrite } from "./projectRefresh";
 
 function useProjectCoverRows(
   listed: AuthorProject[],
@@ -498,27 +499,10 @@ export function useProjectList({
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
   usePendingSubmissionPoll(pendingId, loading, refreshGeneration, setItems, onPendingSubmissionResolved);
 
-  function recordWithdrawal(
-    entry: AuthorProject,
-    submission: NonNullable<AuthorProject["latestSubmission"]>,
-    withdrawn: Awaited<ReturnType<typeof api.withdrawSubmission>>,
-  ) {
-    const receipt = {
-      ...submission,
-      status: withdrawn.status,
-      withdrawnAt: withdrawn.withdrawnAt,
-      resolvedAt: withdrawn.withdrawnAt,
-    };
-    setItems((current) =>
-      current.map((item) =>
-        item.project.id === entry.project.id &&
-        item.rowVersion === entry.rowVersion &&
-        item.latestSubmission?.id === submission.id
-          ? { ...item, rowVersion: withdrawn.rowVersion, latestSubmission: receipt }
-          : item,
-      ),
-    );
-  }
+  const recordWithdrawal: RecordWithdrawal = (projectId, receipt) => {
+    setItems((current) => current.map((item) => afterWithdrawal(item, projectId, receipt)));
+  };
+
   function returnToList() {
     setReturnedId(selectedId);
     setDirty(false);

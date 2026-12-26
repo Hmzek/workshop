@@ -257,8 +257,68 @@ export async function checkReopenAfterRevisionUpload(page, editor) {
   }
 }
 
+async function checkWithdrawalAfterMissedEdit({ base, browser, observePage, api }) {
+  const title = "E2E 撤回后重开";
+  const draft = await createDraftProject(api, title);
+  const path = `/api/v1/projects/${draft.project.id}/versions/${draft.workingVersionId}`;
+  const book = makeWorldbookJson("渡口", "<%_ var holdForReview = 1; _%>");
+  const uploaded = await putFile(api, path + "/files/worldbook", book, draft.rowVersion);
+  const submitted = await api(
+    path + "/submit",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(uploaded) },
+      body: JSON.stringify({ gate: "missing", acknowledged: true }),
+    },
+    tokens.author,
+  );
+  assert(submitted.response.status === 201, "pending submission created");
+  const { context, page } = await openDraftReleaseTab(browser, base, observePage, title);
+  try {
+    const editor = page.getByRole("region", { name: / · 编辑项目$/ });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const field = editor.getByRole("textbox", { name: "标题", exact: true });
+    const listRead = () => page.waitForResponse("**/me/projects");
+    await button("新建版本").click();
+    await button("撤回并继续编辑现有草稿").waitFor();
+    await editor
+      .getByRole("tab", { name: /^作品资料/ })
+      .first()
+      .click();
+    const saved = title + " · 已保存";
+    await field.fill(saved);
+    // Commit both writes. The list still shows the version from before the edit.
+    await page.route("**/me/projects", (route) => route.fulfill({ status: 503, body: "list unavailable" }), {
+      times: 2,
+    });
+    const [patch] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.request().method() === "PATCH" && r.url().endsWith("/projects/" + draft.project.id),
+      ),
+      listRead(),
+      button("保存草稿").click(),
+    ]);
+    assert(patch.ok(), "metadata saved");
+    await editor
+      .getByRole("tab", { name: /^合集、记录与管理/ })
+      .first()
+      .click();
+    await button("撤回这次提交").click();
+    const [withdraw] = await Promise.all([page.waitForResponse("**/withdraw"), listRead(), button("确认撤回").click()]);
+    assert(withdraw.ok(), "withdrawal saved");
+    await editor.locator(".submission-item").first().getByText("已撤回", { exact: true }).waitFor();
+    await button("返回我的项目").click();
+    await page.locator(".workspace-project-row").filter({ hasText: title }).click();
+    assert((await field.inputValue()) === saved, "reopening must read the saved title before permitting another edit");
+  } finally {
+    await closeContext(context);
+  }
+}
+
 export async function runUploadRecoveryChecks(ctx) {
   const { base, browser, observePage, api, check } = ctx;
+
+  await check("reopening after withdrawal keeps an edit missed by the list", () => checkWithdrawalAfterMissedEdit(ctx));
 
   await check("top-bar save lost receipt verifies without duplicate upload and continues remaining files", async () => {
     const title = "E2E 上传核对 · 顶部保存";

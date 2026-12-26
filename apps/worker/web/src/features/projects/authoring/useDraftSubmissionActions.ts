@@ -36,11 +36,7 @@ import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelect
 import type { MetadataFeedback } from "./useMetadataFeedback";
 
 export type WithdrawalAction = "history" | "only" | "reuse" | "create";
-export type RecordWithdrawal = (
-  entry: AuthorProject,
-  submission: AuthorSubmission,
-  receipt: Awaited<ReturnType<typeof api.withdrawSubmission>>,
-) => void;
+export type RecordWithdrawal = (projectId: string, receipt: Awaited<ReturnType<typeof api.withdrawSubmission>>) => void;
 
 interface DraftSubmissionOptions extends DraftFlushOperation {
   metadataFeedback: MetadataFeedback;
@@ -578,7 +574,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       if (!isCurrent()) return;
       setRowVersion(result.rowVersion);
       setPendingWithdraw(null);
-      onWithdrawn(entry, submission, result);
+      onWithdrawn(id, result);
       if (action === "history") {
         setHistoryNonce((value) => value + 1);
         await onRefresh();
