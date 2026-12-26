@@ -1,7 +1,7 @@
 import { markWorldbookNames, normalizeUploadedProjectContent, type ProjectEntryKind } from "@workshop/domain";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm, projectForm } from "../projectMetadata";
-import type { SavedRawAssets } from "./CurrentVersionEntries";
+import type { SavedRawAssets } from "./useSavedEntries";
 
 export type EditorRefresh =
   | "publication"

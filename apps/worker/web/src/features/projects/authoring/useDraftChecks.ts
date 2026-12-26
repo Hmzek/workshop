@@ -2,9 +2,9 @@ import type { VariableUsage } from "@workshop/domain";
 import { useEffect, useMemo, useState } from "react";
 import { type AuthorProject, formatUserError } from "../../../api";
 import { isCheckerAbortError } from "../../../lib/checkerWorkerClient";
-import type { useSavedEntries } from "./CurrentVersionEntries";
 import { collectCheckerFiles, type LocalCheck, runLocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { SavedEntries } from "./useSavedEntries";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 interface DraftCheckOutcome {
@@ -16,7 +16,7 @@ export function useDraftChecks(
   entry: AuthorProject,
   context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
   assets: ReturnType<typeof useDraftAssetSelection>,
-  inventory: ReturnType<typeof useSavedEntries>,
+  inventory: SavedEntries,
   usage: VariableUsage,
 ): DraftCheckOutcome {
   const editable = !context.readOnly && Boolean(context.workingVersionId);

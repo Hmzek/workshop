@@ -4,9 +4,9 @@ import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { FieldError } from "../../../components/ui/field";
 import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
-import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 import { describeLocalCheck, type SubmissionReadiness } from "./submissionReadiness";
+import type { SavedEntries } from "./useSavedEntries";
 
 const MAX_INLINE_FINDINGS = 8;
 
@@ -81,7 +81,7 @@ function resolveConfirmLabel(input: {
 }
 
 function resolveFilesDescription(input: {
-  inventory: ReturnType<typeof useSavedEntries>;
+  inventory: SavedEntries;
   hasAnyContent: boolean;
   check: LocalCheck | null;
 }): string {
@@ -163,7 +163,7 @@ export function ProjectSubmissionReview({
   onLocate?: () => void;
   metadataError?: string | null;
   projectTypeMissing?: boolean;
-  inventory: ReturnType<typeof useSavedEntries>;
+  inventory: SavedEntries;
   projectTitle: string;
   versionLabel: string;
   checking: boolean;

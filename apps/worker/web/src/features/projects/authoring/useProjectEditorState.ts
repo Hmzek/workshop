@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } fr
 import type { AuthorCollection, AuthorProject, ReportRequiredError, UserFacingError } from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
-import { useSavedEntries } from "./CurrentVersionEntries";
 import { hasPendingDraftFiles } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
 import type { EditorTabId } from "./editorState";
@@ -42,6 +41,7 @@ import {
 import { useLazyVersionFork } from "./useLazyVersionFork";
 import { usePendingCover } from "./usePendingImage";
 import { usePublishedBaseline } from "./usePublishedBaseline";
+import { type SavedEntries, useSavedEntries } from "./useSavedEntries";
 
 export interface ProjectEditorProps {
   canAuthor?: boolean;
@@ -107,7 +107,7 @@ function buildEditorPresentation(input: {
   metadataError: string | null;
   metadataIssue: ReturnType<typeof findEditorMetadataIssue>;
   dirtyTabs: ReturnType<typeof resolveEditorDirtyState>["dirtyTabs"];
-  inventory: ReturnType<typeof useSavedEntries>;
+  inventory: SavedEntries;
   assets: ReturnType<typeof useDraftAssetSelection>;
   coverPending: boolean;
   galleryPending: boolean;
@@ -180,7 +180,7 @@ function useEditorChecksAndBaseline(
   entry: AuthorProject,
   ctx: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
   assets: ReturnType<typeof useDraftAssetSelection>,
-  inventory: ReturnType<typeof useSavedEntries>,
+  inventory: SavedEntries,
   form: ProjectForm,
 ) {
   const { check, variablePreview } = useDraftChecks(entry, ctx, assets, inventory, form.variableUsage);

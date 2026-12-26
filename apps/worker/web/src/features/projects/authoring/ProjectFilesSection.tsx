@@ -2,9 +2,10 @@ import type { ProjectType } from "@workshop/domain";
 import type { ReactNode } from "react";
 import { AssetPicker, type AssetPickerSelection, type AssetPickerWrites } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
-import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
+import { CurrentVersionEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import type { SavedEntries } from "./useSavedEntries";
 
 export function ProjectFilesSection({
   inventory,
@@ -25,7 +26,7 @@ export function ProjectFilesSection({
   onOpenReadiness,
   onNotice,
 }: {
-  inventory: ReturnType<typeof useSavedEntries> | null;
+  inventory: SavedEntries | null;
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
