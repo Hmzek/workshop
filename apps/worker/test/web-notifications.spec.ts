@@ -15,6 +15,7 @@ import {
   type NotificationRead,
   partitionNotificationsByReadState,
   presentNotification,
+  readAffectsCategory,
   readMutedDotCategories,
   reconcileNotificationPage,
   type StorageLike,
@@ -208,7 +209,7 @@ describe("notificationModel", () => {
     const readAt = "2026-12-19T12:04:00.000Z";
     const page = [approved!, rejected!, featured!, { ...approved!, id: "new", createdAt: readAt }];
     const receipts = new Set<NotificationRead>([
-      { ids: new Set(["n-reject"]), readAt },
+      { ids: new Set(["n-reject"]), kinds: ["submission_rejected"], readAt },
       { kinds: ["submission_approved"], before: baseTime, readAt },
     ]);
     expect(reconcileNotificationPage(page, "all", receipts).map((item) => item.readAt)).toEqual([
@@ -353,6 +354,12 @@ describe("notificationModel", () => {
       "2026-12-19T12:20:00.000Z",
     );
     expect(multiRead.changedIds).toEqual(["n-auto", "n-discovery"]);
+    const read = { ids: new Set(multiRead.changedIds), kinds: multiRead.changedKinds, readAt: baseTime };
+    expect(readAffectsCategory(read, "account")).toBe(false);
+    expect(readAffectsCategory(read, "discovery")).toBe(true);
+    expect(readAffectsCategory(read, "review")).toBe(true);
+    expect(readAffectsCategory(read, "all")).toBe(true);
+    expect(readAffectsCategory({ before: baseTime, readAt: baseTime }, "account")).toBe(true);
     expect(multiRead.unreadCount).toBe(1);
     expect(multiRead.unreadByKind).toEqual({ project_recommended: 1 });
 

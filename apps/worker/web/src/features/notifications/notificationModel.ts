@@ -507,9 +507,16 @@ export function partitionNotificationsByReadState(items: readonly NotificationIt
 }
 
 export type NotificationRead = { readAt: string } & (
-  | { ids: ReadonlySet<string> }
+  | { ids: ReadonlySet<string>; kinds: readonly NotificationKind[] }
   | { before: string; kinds?: readonly NotificationKind[] }
 );
+
+// A failed read can affect the current list even after changing filters. An unrelated
+// category owns its own page, cursor, and errors. Only the badge spans categories.
+export function readAffectsCategory(read: NotificationRead, category: NotificationCategoryFilter): boolean {
+  const visible = getCategoryKinds(category);
+  return !visible || !read.kinds || read.kinds.some((kind) => visible.includes(kind));
+}
 
 // A GET can start on either side of a read receipt. Replay only writes it overlaps,
 // using the same category and creation cutoff as the request, including on later pages.
@@ -568,6 +575,7 @@ export function applyOptimisticReadIds(
   unreadCount: number;
   unreadByKind: UnreadNotificationsByKind | undefined;
   changedIds: string[];
+  changedKinds: NotificationKind[];
 } {
   const targetSet = new Set(targetIds);
   const changedItems = items.filter((item) => targetSet.has(item.id) && item.readAt === null);
@@ -577,6 +585,7 @@ export function applyOptimisticReadIds(
       unreadCount,
       unreadByKind: unreadByKind ? { ...unreadByKind } : undefined,
       changedIds: [],
+      changedKinds: [],
     };
   }
   const changedIdSet = new Set(changedItems.map((item) => item.id));
@@ -600,6 +609,7 @@ export function applyOptimisticReadIds(
     unreadCount: Math.max(0, unreadCount - changedItems.length),
     unreadByKind: nextByKind,
     changedIds: changedItems.map((item) => item.id),
+    changedKinds: [...new Set(changedItems.map((item) => item.kind))],
   };
 }
 

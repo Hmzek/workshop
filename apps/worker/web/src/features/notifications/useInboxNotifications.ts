@@ -20,6 +20,7 @@ import {
   type NotificationCategoryId,
   type NotificationFilter,
   type NotificationRead,
+  readAffectsCategory,
   readMutedDotCategories,
   reconcileNotificationPage,
   toggleMutedDotCategory as toggleMutedCategoryList,
@@ -261,7 +262,7 @@ export function useInboxNotifications({
         pending.delete(read);
         pageReads.current?.delete(read);
         const active = listScope.current;
-        if (openRef.current) {
+        if (openRef.current && readAffectsCategory(read, active.category)) {
           void loadPage(active.filter, active.category, null, scope === active ? formatUserErrorDetail(reason) : null);
         } else void refreshUnread(true);
         return;
@@ -303,7 +304,7 @@ export function useInboxNotifications({
       setItems(optimistic.items);
       setUnreadCount(optimistic.unreadCount);
       if (optimistic.unreadByKind !== undefined) setUnreadByKind(optimistic.unreadByKind);
-      await commitRead({ ids: new Set(optimistic.changedIds), readAt });
+      await commitRead({ ids: new Set(optimistic.changedIds), kinds: optimistic.changedKinds, readAt });
     },
     [userId, items, unreadCount, unreadByKind, filter, commitRead],
   );
