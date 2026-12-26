@@ -61,6 +61,16 @@ export interface SubmissionReadinessInput {
   baselineExemption?: BaselineExemptionResult | null;
 }
 
+// Local findings survive a baseline exemption. Only readiness predicts the submission outcome.
+export function describeLocalCheck(check: LocalCheck): string {
+  const blocking = check.blockingFindings.length;
+  const advisory = check.advisoryFindings.length;
+  if (blocking > 0) return `本地自检发现 ${blocking} 个阻断项，建议先核对相关条目。`;
+  if (check.gate === "block") return "本地自检未通过，请核对检查报告。";
+  if (advisory > 0) return `本地自检未发现阻断项，有 ${advisory} 条提示。`;
+  return "本地自检通过，未发现阻断项。";
+}
+
 function inspectFormMetadata(form: ProjectForm): MetadataInspection {
   return inspectProjectMetadata({
     title: form.title,
@@ -415,7 +425,7 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
       outcome: "manual_review",
       pillLabel: `预计转人工 · ${manualCount} 项`,
       headline: "预计结果：现在送审将进入人工审核",
-      summary: "当前内容可以提交，但存在阻断自动发布的项目；处理完下方清单后即可自动通过并发布。",
+      summary: "可以按当前内容提交人工审核，也可以先处理相关问题，再重新核对过审预判。",
       requirements,
     };
   }

@@ -6,7 +6,7 @@ import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
-import type { SubmissionReadiness } from "./submissionReadiness";
+import { describeLocalCheck, type SubmissionReadiness } from "./submissionReadiness";
 
 const MAX_INLINE_FINDINGS = 8;
 
@@ -62,18 +62,21 @@ function resolveConfirmLabel(input: {
   canConfirm: boolean;
   replacementWarning: string | null;
   needsAutoSave: boolean;
-  kind?: "warn" | "block" | "missing" | "pass";
+  manualReview: boolean;
+  gate?: LocalCheck["gate"];
 }): string {
   if (!input.canConfirm) return "请先处理上述未完成项";
-  if (input.kind === "block") {
+  if (input.manualReview) {
     if (input.replacementWarning) {
-      return input.needsAutoSave ? "自动保存并替换送审（人工）" : "忽略阻断并替换送审";
+      if (input.needsAutoSave) return "自动保存并替换送审（人工）";
+      return input.gate === "block" ? "忽略阻断并替换送审" : "替换并提交人工审核";
     }
-    return input.needsAutoSave ? "自动保存并提交人工审核" : "忽略阻断，提交人工审核";
+    if (input.needsAutoSave) return "自动保存并提交人工审核";
+    return input.gate === "block" ? "忽略阻断，提交人工审核" : "提交人工审核";
   }
   if (input.replacementWarning) return input.needsAutoSave ? "自动保存并替换送审" : "替换并送审";
   if (input.needsAutoSave) return "自动保存并提交审核";
-  if (input.kind === "warn") return "确认并提交";
+  if (input.gate === "warn") return "确认并提交";
   return "提交审核";
 }
 
@@ -86,14 +89,7 @@ function resolveFilesDescription(input: {
   if (input.inventory.provenance === "changed") return "草稿已更新，请保留未保存的修改并重新打开核对。";
   if (input.inventory.error) return `读取已保存内容失败：${input.inventory.error}`;
   if (!input.hasAnyContent) return "还没有内容文件，请至少上传一种（世界书 / 正则 / 开局设定）";
-  if (input.check?.gate === "block") {
-    return `本地自检发现 ${input.check.blockingFindings.length} 个阻断项，无法自动发布；请优先修复后再送审`;
-  }
-  if (input.check?.gate === "warn") {
-    return `无阻断项，有 ${input.check.advisoryFindings.length} 条提示（不影响自动发布）`;
-  }
-  if (input.check) return "本地自检通过（无阻断项，送审后可自动发布）";
-  return "未能完成本地自检；若直接提交将转人工审核";
+  return input.check ? describeLocalCheck(input.check) : "未能完成本地自检。";
 }
 
 function resolveFilesRowStatus(input: { filesBlocked: boolean; check: LocalCheck | null }): "ok" | "warn" | "error" {
@@ -214,7 +210,8 @@ export function ProjectSubmissionReview({
     (item) => item.ruleId === "VAR1" && item.riskEvidence?.wideScopeTier !== "red",
   );
   const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
-  const effectiveKind = check?.gate;
+  const manualReview = readiness?.outcome === "manual_review";
+  const confirmBlockers = manualReview && isCheckBlocked;
 
   const pendingAutoSaveSummary = [
     metadataDirty ? "未保存的草稿资料" : null,
@@ -222,7 +219,13 @@ export function ProjectSubmissionReview({
     ...pendingFileLabels.map((label) => `待上传的${label}`),
   ].filter(Boolean);
 
-  const confirmLabel = resolveConfirmLabel({ canConfirm, replacementWarning, needsAutoSave, kind: effectiveKind });
+  const confirmLabel = resolveConfirmLabel({
+    canConfirm,
+    replacementWarning,
+    needsAutoSave,
+    manualReview,
+    gate: check?.gate,
+  });
   const versionSuffix = versionLabel ? ` · v${versionLabel.replace(/^v/i, "")}` : "";
   const pendingFileSuffix = pendingFileLabels.length > 0 ? ` · 待传 ${pendingFileLabels.join("、")}` : "";
 
@@ -236,7 +239,7 @@ export function ProjectSubmissionReview({
   return (
     <ConfirmDialog
       open={confirm}
-      title={isCheckBlocked ? "发现阻断项，仍提交人工审核？" : "核对发版清单并送审"}
+      title={confirmBlockers ? "发现阻断项，仍提交人工审核？" : "核对发版清单并送审"}
       description={
         <>
           {replacementWarning ? (
@@ -245,8 +248,8 @@ export function ProjectSubmissionReview({
               <br />
             </>
           ) : null}
-          {isCheckBlocked
-            ? "当前内容存在阻断自动发布的问题，建议先按自检报告修改后再送审；若确有特殊需求，也可强行提交转人工审核。"
+          {confirmBlockers
+            ? "建议先按自检报告修改。若要保留当前内容，仍可提交人工审核。"
             : "提交后当前草稿版本将进入审核队列并冻结，线上已公开版本不受影响。"}
           {isFirstPublication ? (
             <>
@@ -257,7 +260,7 @@ export function ProjectSubmissionReview({
         </>
       }
       confirmLabel={confirmLabel}
-      danger={isCheckBlocked}
+      danger={confirmBlockers}
       confirmDisabled={!canConfirm}
       busy={busy}
       onConfirm={onConfirm}
@@ -277,7 +280,7 @@ export function ProjectSubmissionReview({
               readiness.outcome === "auto_publish" ? "ok" : readiness.outcome === "cannot_submit" ? "error" : "warn"
             }
             title={readiness.headline}
-            description={readiness.summary}
+            description={manualReview ? readiness.requirements.map((item) => item.title).join("、") : readiness.summary}
           />
         ) : null}
 
@@ -311,7 +314,7 @@ export function ProjectSubmissionReview({
           <div className="grid gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="text-xs font-semibold text-danger">
-                阻断自动发布的问题（共 {blockingFindings.length} 项）
+                本地自检阻断项（共 {blockingFindings.length} 项）
               </strong>
               <div className="flex flex-wrap gap-1.5">
                 {hasVariableBlocker && onJumpToVariables ? (
@@ -361,7 +364,7 @@ export function ProjectSubmissionReview({
         {!isCheckBlocked && advisoryFindings.length > 0 ? (
           <div className="grid gap-1.5 rounded-lg border border-warning/35 bg-warning/10 p-3">
             <strong className="text-xs font-semibold text-warning">
-              提示项（共 {advisoryFindings.length} 条 · 不阻断自动发布）
+              本地自检提示（共 {advisoryFindings.length} 条）
             </strong>
             <ul className="m-0 grid max-h-40 gap-1.5 overflow-auto pl-4 text-xs leading-normal text-ink">
               {keyedItems(advisoryFindings.slice(0, MAX_INLINE_FINDINGS)).map(({ item: finding, key }) => (

@@ -25,6 +25,7 @@ import {
   SEVERITY_LABELS,
 } from "./checker";
 import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import { describeLocalCheck } from "./submissionReadiness";
 
 const INLINE_FILE_NAME_LIMIT = 3;
 const CHECK_FILE_PAGE_SIZE = 60;
@@ -243,7 +244,7 @@ function FindingGroupList({
                             : "bg-surface-hover text-muted",
                       )}
                     >
-                      {blocking ? "阻断自动发布" : `${SEVERITY_LABELS[finding.severity]} · 不阻断`}
+                      {blocking ? "自检阻断" : `${SEVERITY_LABELS[finding.severity]} · 不阻断`}
                     </span>
                   </div>
                   <p className="m-0 text-xs text-dim">
@@ -353,12 +354,6 @@ export function CheckPanel({
   );
   const hasAnyVariableBlocker = check.blockingFindings.some((f) => f.ruleId === "VAR1" || f.ruleId === "VAR3");
 
-  const statusText = hasBlocking
-    ? `发现 ${blockingCount} 个阻断项：会阻断自动发布，请先修复；如确有特殊需求也可提交人工审核。`
-    : advisoryCount > 0
-      ? `无阻断项，有 ${advisoryCount} 条提示（不影响自动发布，送审前核对即可）。`
-      : "已通过客户端自检（无阻断项，送审后可自动发布）。";
-
   const hasManyFiles = check.files.length > INLINE_FILE_NAME_LIMIT;
   const fileSummary = hasManyFiles
     ? summarizeCheckedFiles(check.files)
@@ -455,11 +450,7 @@ export function CheckPanel({
                     : "border-[rgba(121,201,133,0.45)] bg-[rgba(121,201,133,0.12)] text-[#9ad9a2]",
               )}
             >
-              {hasBlocking
-                ? `阻断 ${blockingCount}`
-                : advisoryCount > 0
-                  ? `提示 ${advisoryCount} · 可自动发布`
-                  : "自检通过"}
+              {hasBlocking ? `阻断 ${blockingCount}` : advisoryCount > 0 ? `提示 ${advisoryCount}` : "自检通过"}
             </span>
           </div>
           <p
@@ -468,7 +459,7 @@ export function CheckPanel({
               hasBlocking ? "text-danger" : advisoryCount > 0 ? "text-warning" : "text-[#b9c998]",
             )}
           >
-            {statusText}
+            {describeLocalCheck(check)}
           </p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
             <span className="break-words">
@@ -608,7 +599,7 @@ export function CheckPanel({
             blockingCount > 0 ? "border-[rgba(224,120,120,0.5)] text-danger font-medium" : "border-border text-muted",
           )}
         >
-          阻断自动发布 {blockingCount}
+          自检阻断 {blockingCount}
         </span>
         <span
           className={clsx(
@@ -632,10 +623,8 @@ export function CheckPanel({
           {check.blockingGroups.length > 0 ? (
             <div className="grid gap-2 rounded-lg border border-[rgba(224,120,120,0.38)] bg-[rgba(224,120,120,0.06)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-xs font-semibold text-danger">
-                  阻断自动发布（{blockingCount} 项）— 建议先修复
-                </strong>
-                <span className="text-[11px] text-muted">未修复直接送审将进入人工审核队列</span>
+                <strong className="text-xs font-semibold text-danger">本地自检阻断项（{blockingCount} 项）</strong>
+                <span className="text-[11px] text-muted">建议先核对并修复</span>
               </div>
               <FindingGroupList
                 groups={check.blockingGroups}
@@ -660,9 +649,9 @@ export function CheckPanel({
                     className="h-3.5 w-3.5 shrink-0 text-warning/80 transition-transform group-open/adv:rotate-90"
                     aria-hidden="true"
                   />
-                  <span>警告与提示（{advisoryCount} 条 · 不阻断自动发布）</span>
+                  <span>警告与提示（{advisoryCount} 条 · 不阻断）</span>
                 </span>
-                <span className="text-[11px] font-normal text-muted">点击展开核对，不影响自动过审</span>
+                <span className="text-[11px] font-normal text-muted">点击展开核对</span>
               </summary>
               <div className="mt-2.5">
                 <FindingGroupList
@@ -689,7 +678,7 @@ export function CheckPanel({
                     className="h-3.5 w-3.5 shrink-0 text-dim transition-transform group-open/info:rotate-90"
                     aria-hidden="true"
                   />
-                  <span>维护信息（{infoCount} 条 · 不阻断自动发布）</span>
+                  <span>维护信息（{infoCount} 条 · 不阻断）</span>
                 </span>
                 <span className="text-[11px] font-normal text-dim">点击展开参考</span>
               </summary>

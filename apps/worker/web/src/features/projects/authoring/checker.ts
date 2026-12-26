@@ -298,7 +298,7 @@ export function buildFixPrompt(findings: readonly CheckerFinding[], files: Check
         `${Number.isFinite(finding.line) ? ` · 第 ${finding.line} 行` : ""}` +
         `${Number.isFinite(finding.column) ? `，第 ${finding.column} 列` : ""}`;
       const lines = [
-        `- [${finding.ruleId}][${isUploaderBlockingFinding(finding) ? "阻断自动发布" : "提示"}] ${finding.title}`,
+        `- [${finding.ruleId}][${isUploaderBlockingFinding(finding) ? "自检阻断" : "提示"}] ${finding.title}`,
         `  位置：${location}`,
       ];
       if (finding.detail) lines.push(`  问题：${finding.detail}`);
@@ -359,7 +359,7 @@ export function buildReportMarkdown(check: LocalCheck): string {
     `- 检查引擎：${check.report.engine}（策略 ${check.report.policyVersion}）`,
     `- 本地门禁：${GATE_LABELS[check.gate]}`,
     `- 检查文件：${fileNames.join("、")}`,
-    `- 自动发布阻断项 ${check.blockingFindings.length} · 警告与提示 ${check.advisoryFindings.length} · 信息 ${check.infoFindings.length}`,
+    `- 本地自检阻断项 ${check.blockingFindings.length} · 警告与提示 ${check.advisoryFindings.length} · 信息 ${check.infoFindings.length}`,
     "",
   ];
   const formatGroupLines = (groups: readonly FindingGroup[]) =>
@@ -370,7 +370,7 @@ export function buildReportMarkdown(check: LocalCheck): string {
         const linePart = Number.isFinite(finding.line) ? `第 ${finding.line} 行` : "";
         const colPart = Number.isFinite(finding.column) ? `第 ${finding.column} 列` : "";
         const posText = [linePart, colPart].filter(Boolean).join("，") || "文件级";
-        const tierLabel = isUploaderBlockingFinding(finding) ? "阻断自动发布" : SEVERITY_LABELS[finding.severity];
+        const tierLabel = isUploaderBlockingFinding(finding) ? "自检阻断" : SEVERITY_LABELS[finding.severity];
         return [
           `- [${finding.ruleId}] ${finding.title}（${tierLabel}）`,
           `  - 位置：${posText}`,
@@ -385,14 +385,12 @@ export function buildReportMarkdown(check: LocalCheck): string {
       ? ["## 检查结果", "", "未发现问题。"]
       : [
           ...(check.blockingGroups.length > 0
-            ? ["## 阻断自动发布（需修复或转人工审核）", "", ...formatGroupLines(check.blockingGroups)]
+            ? ["## 本地自检阻断项", "", ...formatGroupLines(check.blockingGroups)]
             : []),
           ...(check.advisoryGroups.length > 0
-            ? ["## 警告与提示（不阻断自动发布）", "", ...formatGroupLines(check.advisoryGroups)]
+            ? ["## 警告与提示（不阻断）", "", ...formatGroupLines(check.advisoryGroups)]
             : []),
-          ...(check.infoGroups.length > 0
-            ? ["## 维护信息（不阻断自动发布）", "", ...formatGroupLines(check.infoGroups)]
-            : []),
+          ...(check.infoGroups.length > 0 ? ["## 维护信息（不阻断）", "", ...formatGroupLines(check.infoGroups)] : []),
         ];
   const promptTargets = check.blockingFindings.length > 0 ? check.blockingFindings : check.warnings;
   return [...header, ...body, "## 给 AI 的修复提示", "", buildFixPrompt(promptTargets, check.files), ""].join("\n");
