@@ -75,6 +75,36 @@ function archivePrompt(conflict: string | null, archived: boolean, isPublic: boo
   };
 }
 
+// The exact title and publication warning belong to the list snapshot.
+// Saving a draft alone cannot refresh those details.
+function guardProjectActions(
+  listed: number,
+  rowVersion: number,
+  { disabled: writeDisabled, inFlight }: EditorWriteState,
+  onRefresh: () => Promise<void>,
+) {
+  const needsSnapshot = listed !== rowVersion;
+  return {
+    inFlight,
+    disabled: writeDisabled || needsSnapshot,
+    snapshotNotice:
+      needsSnapshot && !inFlight ? (
+        <div role="status" className="text-compact text-muted">
+          {listed < rowVersion ? (
+            <>
+              项目状态还未同步，请先核对最新标题和发布状态。
+              <Button type="button" variant="secondary" disabled={writeDisabled} onClick={() => void onRefresh()}>
+                刷新项目状态
+              </Button>
+            </>
+          ) : (
+            "项目已有更新。请保留未保存的内容，返回「我的项目」重新打开后核对。"
+          )}
+        </div>
+      ) : null,
+  };
+}
+
 export function ProjectDangerZone({
   canAuthor = true,
   entry,
@@ -84,7 +114,7 @@ export function ProjectDangerZone({
   setVisibilityOpen,
   open,
   onOpenChange,
-  writeState: { disabled, inFlight },
+  writeState,
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -126,6 +156,12 @@ export function ProjectDangerZone({
     if (!deleteOpen) setConfirmTitle("");
   }, [visibilityOpen, deleteOpen]);
 
+  const { disabled, inFlight, snapshotNotice } = guardProjectActions(
+    entry.rowVersion,
+    rowVersion,
+    writeState,
+    onRefresh,
+  );
   const isPublic = entry.project.visibility === "public";
   const isArchived = Boolean(entry.project.archivedAt);
   const hasPublished = Boolean(entry.project.publishedVersionId);
@@ -265,6 +301,7 @@ export function ProjectDangerZone({
         项目可见性与危险操作
       </summary>
       <div className="mt-3.5 grid gap-3.5">
+        {snapshotNotice}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3.5">
           <div className="min-w-0 flex-1">
             <strong className="text-sm font-semibold text-ink">
