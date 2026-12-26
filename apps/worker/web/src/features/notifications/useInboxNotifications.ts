@@ -95,6 +95,7 @@ export function useInboxNotifications({
   const unreadInFlightRef = useRef(false);
   const pendingReadIdsRef = useRef<Set<string>>(new Set());
   const listRequestRef = useRef(0);
+  const listScopeRef = useRef(0);
   const mutationSeqRef = useRef(0);
   const prevUserIdRef = useRef<string | null>(null);
   const openRef = useRef(open);
@@ -126,28 +127,8 @@ export function useInboxNotifications({
 
   // Sync unread count & dot preferences from /api/v1/me and reset all transient states on sign-out or account switch.
   useEffect(() => {
-    if (!userId) {
-      prevUserIdRef.current = null;
-      listRequestRef.current += 1;
-      mutationSeqRef.current += 1;
-      unreadInFlightRef.current = false;
-      pendingReadIdsRef.current.clear();
-      lastUnreadCheckAtRef.current = 0;
-      setUnreadCount(0);
-      setUnreadByKind(undefined);
-      setItems([]);
-      setNextCursor(null);
-      setLoading(false);
-      setLoadingMore(false);
-      setMarkingAll(false);
-      setError(null);
-      setFilter("all");
-      setCategory("all");
-      return;
-    }
-    const switched = prevUserIdRef.current !== userId;
-    prevUserIdRef.current = userId;
-    if (switched) {
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId;
       listRequestRef.current += 1;
       mutationSeqRef.current += 1;
       unreadInFlightRef.current = false;
@@ -161,9 +142,9 @@ export function useInboxNotifications({
       setFilter("all");
       setCategory("all");
     }
-    setUnreadCount(initialUnreadCount);
-    setUnreadByKind(initialUnreadByKind);
-    lastUnreadCheckAtRef.current = Date.now();
+    setUnreadCount(userId ? initialUnreadCount : 0);
+    setUnreadByKind(userId ? initialUnreadByKind : undefined);
+    lastUnreadCheckAtRef.current = userId ? Date.now() : 0;
   }, [userId, initialUnreadCount, initialUnreadByKind]);
 
   useEffect(() => {
@@ -192,18 +173,21 @@ export function useInboxNotifications({
       targetFilter: NotificationFilter,
       targetCategory: NotificationCategoryFilter,
       cursor: string | null = null,
+      readError: UserFacingError | null = null,
     ): Promise<void> => {
       if (!userId) return;
       const session = getSessionGeneration();
       const requestId = ++listRequestRef.current;
+      const mutation = mutationSeqRef.current;
       if (cursor) {
         setLoadingMore(true);
       } else {
+        // Appending a page keeps pending read receipts in scope. Replacing the list does not.
+        listScopeRef.current += 1;
         setLoading(true);
         setLoadingMore(false);
-        setNextCursor(null);
       }
-      setError(null);
+      setError(readError);
       try {
         const res = await api.notifications({
           limit: PAGE_LIMIT,
@@ -212,11 +196,16 @@ export function useInboxNotifications({
           kinds: getCategoryKinds(targetCategory),
         });
         if (session !== getSessionGeneration() || requestId !== listRequestRef.current) return;
+        // A later page may still append unseen items, but cannot undo a more recent read.
+        const stale = mutation !== mutationSeqRef.current;
+        if (stale && !cursor) return;
         setItems((current) => (cursor ? mergeNotificationPages(current, res.items) : res.items));
         setNextCursor(res.nextCursor);
-        setUnreadCount(res.unreadCount);
-        setUnreadByKind(res.unreadByKind);
-        lastUnreadCheckAtRef.current = Date.now();
+        if (!stale) {
+          setUnreadCount(res.unreadCount);
+          setUnreadByKind(res.unreadByKind);
+          lastUnreadCheckAtRef.current = Date.now();
+        }
       } catch (reason) {
         if (session !== getSessionGeneration() || requestId !== listRequestRef.current) return;
         setError(formatUserErrorDetail(reason));
@@ -236,6 +225,16 @@ export function useInboxNotifications({
     void loadPage(filter, category, null);
   }, [open, userId, filter, category, loadPage]);
 
+  const recoverRead = useCallback(
+    (scope: number, reason: unknown) => {
+      if (!openRef.current) void refreshUnread(true);
+      else if (scope === listScopeRef.current) {
+        void loadPage(filter, category, null, formatUserErrorDetail(reason));
+      }
+    },
+    [filter, category, loadPage, refreshUnread],
+  );
+
   const markManyRead = useCallback(
     async (ids: readonly string[]): Promise<void> => {
       if (!userId || ids.length === 0) return;
@@ -248,6 +247,7 @@ export function useInboxNotifications({
 
       for (const id of optimistic.changedIds) pendingReadIdsRef.current.add(id);
       const mutation = ++mutationSeqRef.current;
+      const scope = listScopeRef.current;
       setItems(optimistic.items);
       setUnreadCount(optimistic.unreadCount);
       if (optimistic.unreadByKind !== undefined) setUnreadByKind(optimistic.unreadByKind);
@@ -257,6 +257,7 @@ export function useInboxNotifications({
         // API accepts at most 50 IDs per request; chunk defensively.
         let latestRes: { unreadCount: number; unreadByKind: UnreadNotificationsByKind } | null = null;
         for (let index = 0; index < optimistic.changedIds.length; index += 50) {
+          if (session !== getSessionGeneration()) return;
           const chunk = optimistic.changedIds.slice(index, index + 50);
           latestRes = await api.markNotificationsRead({ ids: chunk });
         }
@@ -265,16 +266,14 @@ export function useInboxNotifications({
           setUnreadByKind(latestRes.unreadByKind);
         }
       } catch (reason) {
-        if (session === getSessionGeneration()) {
-          setError(formatUserErrorDetail(reason));
-          if (openRef.current) void loadPage(filter, category, null);
-          else void refreshUnread(true);
-        }
+        if (session === getSessionGeneration()) recoverRead(scope, reason);
       } finally {
-        for (const id of optimistic.changedIds) pendingReadIdsRef.current.delete(id);
+        if (session === getSessionGeneration()) {
+          for (const id of optimistic.changedIds) pendingReadIdsRef.current.delete(id);
+        }
       }
     },
-    [userId, items, unreadCount, unreadByKind, filter, category, loadPage, refreshUnread],
+    [userId, items, unreadCount, unreadByKind, filter, recoverRead],
   );
 
   const markRead = useCallback((id: string) => markManyRead([id]), [markManyRead]);
@@ -285,6 +284,7 @@ export function useInboxNotifications({
     const session = getSessionGeneration();
     // Invalidate any in-flight list fetch so stale pages cannot overwrite optimistic read-all state.
     listRequestRef.current += 1;
+    const scope = ++listScopeRef.current;
     setLoadingMore(false);
     const mutation = ++mutationSeqRef.current;
     const before = items[0]?.createdAt ?? new Date().toISOString();
@@ -313,18 +313,15 @@ export function useInboxNotifications({
         setUnreadByKind(res.unreadByKind);
       }
       const remainingInScope = countUnreadForCategory(res.unreadByKind, category, res.unreadCount);
-      if (remainingInScope > 0 && openRef.current) {
+      if (remainingInScope > 0 && openRef.current && scope === listScopeRef.current) {
         void loadPage(filter, category, null);
       }
     } catch (reason) {
-      if (session !== getSessionGeneration()) return;
-      setError(formatUserErrorDetail(reason));
-      if (openRef.current) void loadPage(filter, category, null);
-      else void refreshUnread(true);
+      if (session === getSessionGeneration()) recoverRead(scope, reason);
     } finally {
       if (session === getSessionGeneration()) setMarkingAll(false);
     }
-  }, [userId, markingAll, loading, unreadCount, unreadByKind, items, filter, category, loadPage, refreshUnread]);
+  }, [userId, markingAll, loading, unreadCount, unreadByKind, items, filter, category, loadPage, recoverRead]);
 
   const changeFilter = useCallback(
     (next: NotificationFilter) => {
