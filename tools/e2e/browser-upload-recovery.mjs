@@ -14,7 +14,7 @@ async function createDraftProject(api, title, authorTokenEstimate) {
   return JSON.parse(res.body);
 }
 
-async function openDraftReleaseTab(browser, base, observePage, title) {
+async function openDraftReleaseTab(browser, base, observePage, title, beforeOpen) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
   const page = await context.newPage();
@@ -23,6 +23,7 @@ async function openDraftReleaseTab(browser, base, observePage, title) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
   const row = page.locator(".workspace-project-row").filter({ hasText: title });
   await row.waitFor({ state: "visible" });
+  await beforeOpen?.(page);
   await row.click();
   const editor = page.getByRole("region", { name: `${title} · 编辑项目`, exact: true });
   await editor.waitFor({ state: "visible" });
@@ -58,6 +59,62 @@ async function putFile(api, path, body, rowVersion) {
   );
   assert(result.response.status === 200, `upload ${path}: ${result.response.status}`);
   return JSON.parse(result.body).rowVersion;
+}
+
+async function checkLateListConfirmation({ base, browser, observePage, api }, remove) {
+  const title = remove ? "E2E 重新确认删除" : "E2E 重新核对送审";
+  const draft = await createDraftProject(api, title);
+  const file = `/api/v1/projects/${draft.project.id}/versions/${draft.workingVersionId}/files/regex`;
+  const original = makeRegexJson("同名条目");
+  const before = await putFile(api, file, original, draft.rowVersion);
+  const release = Promise.withResolvers();
+  const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title, async (list) => {
+    await list.route(
+      "**/me/projects",
+      async (route) => {
+        await release.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await Promise.all([
+      list.waitForRequest("**/me/projects"),
+      list.locator(".workspace-projects").getByRole("button", { name: "刷新", exact: true }).click(),
+    ]);
+  });
+  try {
+    if (remove) {
+      await editor
+        .getByRole("tab", { name: /^合集、记录与管理/ })
+        .first()
+        .click();
+      await editor.locator("summary", { hasText: "项目可见性与危险操作" }).click();
+    }
+    const open = editor.getByRole("button", { name: remove ? "删除项目…" : "核对送审", exact: true });
+    const dialog = page.getByRole("dialog").last();
+    const input = dialog.getByRole("textbox");
+    const confirm = dialog.getByRole("button", {
+      name: remove ? "确认永久删除" : /提交审核|确认并提交/,
+      disabled: false,
+    });
+    await open.click();
+    if (remove) await input.fill(title);
+    await confirm.waitFor();
+
+    // The other editor changes only the body. Neither the title nor the checklist count changes.
+    await putFile(api, file, original.replace("bar", "新版"), before);
+    const read = page.waitForResponse("**/me/projects");
+    release.resolve();
+    assert((await read).ok(), "the pending refresh sees the new revision");
+    await dialog.waitFor({ state: "hidden", timeout: 5000 });
+    await open.click();
+    if (remove) {
+      assert((await input.inputValue()) === "" && !(await confirm.count()), "deletion requires fresh consent");
+    } else await confirm.waitFor();
+  } finally {
+    release.resolve();
+    await closeContext(context);
+  }
 }
 
 async function checkUnchangedInput({ base, browser, observePage, api }) {
@@ -388,6 +445,10 @@ async function checkWithdrawalAfterMissedEdit({ base, browser, observePage, api 
 export async function runUploadRecoveryChecks(ctx) {
   const { base, browser, observePage, api, check } = ctx;
 
+  await check("a late list refresh cannot transfer submission or permanent deletion consent", async () => {
+    await checkLateListConfirmation(ctx, false);
+    await checkLateListConfirmation(ctx, true);
+  });
   await check("reopening after withdrawal keeps an edit missed by the list", () => checkWithdrawalAfterMissedEdit(ctx));
 
   await check("top-bar save lost receipt verifies without duplicate upload and continues remaining files", async () => {

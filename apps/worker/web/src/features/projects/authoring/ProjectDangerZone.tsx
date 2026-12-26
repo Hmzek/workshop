@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
@@ -7,6 +7,7 @@ import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draf
 import type { EditorWriteState } from "./editorState";
 
 import { useActionConflict } from "./useActionConflict";
+import { useRowConfirmation } from "./useEditorSync";
 
 export type VisibilityRecovery = {
   stale: boolean;
@@ -106,7 +107,7 @@ export function ProjectDangerZone({
   onError: (message: string) => void;
 }) {
   const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
-  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useRowConfirmation(rowVersion, entry, onNotice);
   const [archiveMinimumVersion, setArchiveMinimumVersion] = useState(rowVersion);
   const archiveConflict = useActionConflict(
     async () => {
@@ -116,10 +117,14 @@ export function ProjectDangerZone({
     },
     () => setArchiveOpen(false),
   );
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
+  const [deleteOpen, setDeleteOpen] = useRowConfirmation(rowVersion, entry, onNotice);
   const [deleteIssue, setDeleteIssue] = useState<string | null>(null);
   const confirmInputId = useId();
+  useEffect(() => {
+    if (!visibilityOpen) setVisibilityError(null);
+    if (!deleteOpen) setConfirmTitle("");
+  }, [visibilityOpen, deleteOpen]);
 
   const isPublic = entry.project.visibility === "public";
   const isArchived = Boolean(entry.project.archivedAt);
@@ -141,7 +146,7 @@ export function ProjectDangerZone({
   );
 
   async function toggleArchive(): Promise<void> {
-    if (disabled) return;
+    if (!archiveOpen || disabled) return;
     if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
@@ -169,7 +174,7 @@ export function ProjectDangerZone({
   }
 
   async function toggleVisibility(): Promise<void> {
-    if (disabled || !canAuthor || !hasPublished || blocked) return;
+    if (!visibilityOpen || disabled || !canAuthor || !hasPublished || blocked) return;
     setBusy(true);
     setVisibilityError(null);
     try {
@@ -204,7 +209,7 @@ export function ProjectDangerZone({
   }
 
   async function confirmDeleteProject(): Promise<void> {
-    if (disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
+    if (!deleteOpen || disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
     const session = getSessionGeneration();
     setBusy(true);
     try {

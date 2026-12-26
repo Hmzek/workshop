@@ -37,6 +37,7 @@ import {
   useDraftConfirmation,
   useEditorProjectSync,
   useInvalidateAssetsOnClose,
+  useRowConfirmation,
   useWorldbookTokenPreview,
 } from "./useEditorSync";
 import { useLazyVersionFork } from "./useLazyVersionFork";
@@ -69,10 +70,10 @@ export interface ProjectEditorProps {
 }
 
 /** Transient authoring presentations do not own the editable draft or write receipts. */
-function useEditorInteractions() {
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
+function useEditorInteractions(rowVersion: number, { entry, onNotice }: ProjectEditorProps) {
+  const [visibilityOpen, setVisibilityOpen] = useRowConfirmation(rowVersion, entry, onNotice);
   const [dangerOpen, setDangerOpen] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useRowConfirmation(rowVersion, entry, onNotice);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [membershipDirty, setMembershipDirty] = useState(false);
   const [galleryPending, setGalleryPending] = useState(false);
@@ -243,7 +244,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
   const { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, staleWrite } =
     useEditorWrites(entry);
-  const interactions = useEditorInteractions();
+  const interactions = useEditorInteractions(rowVersion, props);
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const cover = usePendingCover(props.checkCover);
   const clearCover = cover.clear;

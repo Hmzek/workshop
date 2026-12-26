@@ -181,7 +181,9 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             onJumpToCheck={() => issueFocus.focusTabField("release", "editor-sec-check")}
             onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
             onJumpToVisuals={() => selectTab("visuals")}
-            onConfirm={() => void actions.sendSubmission()}
+            onConfirm={() => {
+              if (state.confirm) void actions.sendSubmission();
+            }}
             onCancel={() => state.setConfirm(false)}
           />
         </>

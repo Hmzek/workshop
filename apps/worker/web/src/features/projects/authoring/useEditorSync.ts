@@ -22,6 +22,22 @@ import { captureDraftFlushScope, type DraftFlushContext } from "./draftFlush";
 import { confirmedDraftVersion } from "./draftWrite";
 import { coverAssetUrl } from "./useCoverWrites";
 
+// The editor remounts for a different project. Inside it, consent belongs to
+// the exact If-Match version seen when the dialog opened, even on a clean form.
+export function useRowConfirmation(rowVersion: number, entry: AuthorProject, onNotice: (message: string) => void) {
+  // The list can render a new action (hide vs publish) before the lock catches up.
+  const [target, setTarget] = useState<{ lock: number; seen: number } | null>(null);
+  const open = target?.lock === rowVersion && entry.rowVersion <= target.seen;
+  useEffect(() => {
+    if (!target || open) return;
+    setTarget(null);
+    onNotice("项目已更新，请重新核对后再操作。");
+  }, [target, open, onNotice]);
+  const setOpen = (next: boolean) =>
+    setTarget(next ? { lock: rowVersion, seen: Math.max(entry.rowVersion, rowVersion) } : null);
+  return [open, setOpen] as const;
+}
+
 export type ConfirmDraftAction = (prompt: ConfirmOptions | (() => Promise<boolean>)) => Promise<boolean>;
 
 // A queued prompt can outlive its editor or the draft it described. Check

@@ -54,7 +54,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   checkPending?: boolean;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
-  setConfirm: Dispatch<SetStateAction<boolean>>;
+  setConfirm: (open: boolean) => void;
   onWithdrawn: RecordWithdrawal;
   onError: ReportRequiredError;
 }
