@@ -11,7 +11,7 @@
 
 ## 合集保存与刷新
 
-沿 [CollectionsManager](../../../../apps/worker/web/src/features/projects/CollectionsManager.tsx) 的保存入口追到 [MyProjects](../../../../apps/worker/web/src/features/projects/MyProjects.tsx) 的刷新回调。下表是设计与审查用的预期行为，不能当作当前实现已满足的证明。
+沿 [CollectionsManager](../../../../apps/worker/web/src/features/collections/CollectionsManager.tsx) 的保存入口追到 [MyProjects](../../../../apps/worker/web/src/features/projects/MyProjects.tsx) 的刷新回调。下表是设计与审查用的预期行为，不能当作当前实现已满足的证明。
 
 | 输入或事件 | 应保持的事实 | 下一步 |
 | --- | --- | --- |

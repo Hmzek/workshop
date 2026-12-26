@@ -18,6 +18,7 @@ import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import type { SubscriptionMutations } from "../subscriptions/subscriptionUpdates";
 import {
   DETAIL_ACTION_BTN_CLASS,
   DETAIL_HINT_CLASS,
@@ -28,7 +29,6 @@ import {
   DETAIL_TEXTAREA_CLASS,
   RAIL_SECTION_CLASS,
 } from "./detailStyles";
-import type { SubscriptionMutations } from "./subscriptionUpdates";
 import { type ReportDetailExitState, useReportDetailExitState } from "./useDetailExitState";
 import type { ProjectInteractions } from "./useProjectInteractions";
 

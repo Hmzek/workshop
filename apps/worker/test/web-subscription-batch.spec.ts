@@ -4,7 +4,7 @@ import {
   selectedSubscriptions,
   subscriptionBatch,
   subscriptionTarget,
-} from "../web/src/features/projects/subscriptionBatch";
+} from "../web/src/features/subscriptions/subscriptionBatch";
 
 const books = { primary: "main", additional: new Set(["extra"]), available: ["other", "main", "extra"] };
 

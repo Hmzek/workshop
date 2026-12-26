@@ -5,6 +5,19 @@ import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import {
+  WS_ACTIONS,
+  WS_BTN,
+  WS_EMPTY,
+  WS_FIELD_LABEL,
+  WS_HEADING,
+  WS_INPUT,
+  WS_KICKER,
+  WS_MUTED,
+  WS_PRIMARY_BTN,
+  WS_STATE,
+  WS_TITLE,
+} from "../../components/ui/workspace-styles";
 import { BatchTaskDialog, useBatchTask } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
 import {
@@ -18,8 +31,8 @@ import {
   INSTALL_TARGETS_CLASS,
 } from "../installed/InstallDialogSteps";
 import type { HostWorldbooks } from "../installed/scanScope";
-import { projectCoverStyle } from "./projectCoverStyle";
-import { projectDate } from "./projectDate";
+import { projectCoverStyle } from "../projects/projectCoverStyle";
+import { projectDate } from "../projects/projectDate";
 import {
   type BatchAction,
   emptyBatch,
@@ -36,19 +49,6 @@ import {
   summarizeSubscriptionTypes,
 } from "./subscriptionList";
 import type { SubscriptionMutations } from "./subscriptionUpdates";
-import {
-  WS_ACTIONS,
-  WS_BTN,
-  WS_EMPTY,
-  WS_FIELD_LABEL,
-  WS_HEADING,
-  WS_INPUT,
-  WS_KICKER,
-  WS_MUTED,
-  WS_PRIMARY_BTN,
-  WS_STATE,
-  WS_TITLE,
-} from "./workspaceStyles";
 
 function BatchInstallDialog({
   subscribedItems,

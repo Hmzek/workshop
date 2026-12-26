@@ -2,9 +2,9 @@ import { clsx } from "clsx";
 import { ArrowUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { UserFacingError } from "../../api";
+import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../../components/ui/catalogue-styles";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
-import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../projects/CardMetaParts";
 import {
   computeTouchPullPx,
   INITIAL_WHEEL_LOAD_STATE,

@@ -11,16 +11,6 @@ import {
 } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
-import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
-import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import type { EditorTabId } from "./authoring/editorState";
-import type { useCoverWrites } from "./authoring/useCoverWrites";
-import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
-import { CollectionsManager } from "./CollectionsManager";
-import { ProjectEditor } from "./ProjectEditor";
-import { countProjects, filterProjects, type Progress, projectState, type Visibility } from "./projectList";
-import { metadataPayload, projectForm } from "./projectMetadata";
-import { useProjectList } from "./useProjectList";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -31,7 +21,17 @@ import {
   WS_PRIMARY_BTN,
   WS_STATE,
   WS_TITLE,
-} from "./workspaceStyles";
+} from "../../components/ui/workspace-styles";
+import { CollectionsManager } from "../collections/CollectionsManager";
+import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
+import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import type { EditorTabId } from "./authoring/editorState";
+import type { useCoverWrites } from "./authoring/useCoverWrites";
+import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
+import { ProjectEditor } from "./ProjectEditor";
+import { countProjects, filterProjects, type Progress, projectState, type Visibility } from "./projectList";
+import { metadataPayload, projectForm } from "./projectMetadata";
+import { useProjectList } from "./useProjectList";
 
 export function MyProjects({
   coverWrites,

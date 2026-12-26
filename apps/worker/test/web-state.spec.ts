@@ -2,13 +2,13 @@ import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
 import { catalogueHref, parseCatalogueQuery } from "../web/src/features/catalogue/catalogueQuery";
 import { emptyTaxonomy, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
+import { closedEditor, collectionEditor, hasCollectionEdits } from "../web/src/features/collections/collectionEditor";
 import {
   initialRegexView,
   matchingRegexFiles,
   mergeRegexSelection,
   regexView,
 } from "../web/src/features/projects/authoring/regexSelection";
-import { closedEditor, collectionEditor, hasCollectionEdits } from "../web/src/features/projects/collectionEditor";
 import { countProjects } from "../web/src/features/projects/projectList";
 import { refreshedProjects, verifyProjectWrite } from "../web/src/features/projects/projectRefresh";
 

@@ -14,7 +14,7 @@ import {
 const errorStatePath = "../web/src/components/ui/error-state.tsx";
 const confirmDialogPath = "../web/src/components/ui/confirm-dialog.tsx";
 const dialogPath = "../web/src/components/ui/dialog.tsx";
-const collectionsManagerPath = "../web/src/features/projects/CollectionsManager.tsx";
+const collectionsManagerPath = "../web/src/features/collections/CollectionsManager.tsx";
 const inboxDialogPath = "../web/src/features/notifications/InboxDialog.tsx";
 const submissionHistoryPath = "../web/src/features/projects/authoring/SubmissionHistory.tsx";
 const reviewQueuePath = "../web/src/features/review/ReviewQueue.tsx";

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   reconcileSeenSubscriptionVersions,
   subscriptionFingerprint,
-} from "../web/src/features/projects/subscriptionUpdates";
+} from "../web/src/features/subscriptions/subscriptionUpdates";
 
 describe("subscription update tracking", () => {
   it("baselines existing subscriptions silently on first visit without false positives", () => {

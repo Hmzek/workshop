@@ -4,7 +4,7 @@ import {
   type SubscriptionListItem,
   sortSubscriptions,
   summarizeSubscriptionTypes,
-} from "../web/src/features/projects/subscriptionList";
+} from "../web/src/features/subscriptions/subscriptionList";
 
 function makeItem(overrides: Partial<SubscriptionListItem> & { id: string; title: string }): SubscriptionListItem {
   return {

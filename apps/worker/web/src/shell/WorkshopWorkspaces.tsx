@@ -12,7 +12,7 @@ import { ensureBatchLogin, runBatchInstall, runBatchUpdate } from "../features/i
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
-import type { useSubscribedProjects } from "../features/projects/subscriptionUpdates";
+import type { useSubscribedProjects } from "../features/subscriptions/subscriptionUpdates";
 import { formatExceptionDiagnostic } from "../lib/api-errors";
 import { reportWebDiagnostic } from "../lib/web-diagnostics";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
@@ -37,10 +37,10 @@ const Installed = lazy(() =>
   import("../features/installed/Installed").then((module) => ({ default: module.Installed })),
 );
 const Subscriptions = lazy(() =>
-  import("../features/projects/Subscriptions").then((module) => ({ default: module.Subscriptions })),
+  import("../features/subscriptions/Subscriptions").then((module) => ({ default: module.Subscriptions })),
 );
 const CollectionsDirectory = lazy(() =>
-  import("../features/projects/CollectionsDirectory").then((module) => ({ default: module.CollectionsDirectory })),
+  import("../features/collections/CollectionsDirectory").then((module) => ({ default: module.CollectionsDirectory })),
 );
 
 export class DeferredView extends Component<

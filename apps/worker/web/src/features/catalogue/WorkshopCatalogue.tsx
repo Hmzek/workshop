@@ -3,14 +3,14 @@ import { ArrowUp, ChevronDown, FoldVertical, LayoutGrid, List, SlidersHorizontal
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatUserErrorDetail, type MeResponse, type ProjectSummary, type ReportError } from "../../api";
 import { Button } from "../../components/ui/button";
+import { CATALOGUE_HEADING_CLASS } from "../../components/ui/catalogue-styles";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
-import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
-import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
+import type { SubscriptionMutations } from "../subscriptions/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CollectionAuthorBanner, useCatalogueScope } from "./CatalogueScope";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";

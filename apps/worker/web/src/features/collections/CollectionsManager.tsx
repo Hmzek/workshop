@@ -19,9 +19,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../components/ui/error-state";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
-import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import { collectionMembership } from "./collectionMembership";
-import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -34,7 +31,10 @@ import {
   WS_PRIMARY_BTN,
   WS_STATE,
   WS_TITLE,
-} from "./workspaceStyles";
+} from "../../components/ui/workspace-styles";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import { collectionMembership } from "./collectionMembership";
+import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
 
 function focusConflict(element: HTMLDivElement | null) {
   element?.focus();

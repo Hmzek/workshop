@@ -44,6 +44,7 @@ import {
   type InstallState,
 } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import type { SubscriptionMutations } from "../subscriptions/subscriptionUpdates";
 import {
   contentKindBadgeClass,
   DETAIL_ACTION_BTN_CLASS,
@@ -61,7 +62,6 @@ import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { projectDate } from "./projectDate";
 import { UploadDateIcon } from "./projectDateIcons";
-import type { SubscriptionMutations } from "./subscriptionUpdates";
 import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 import type { ReportDetailExitState } from "./useDetailExitState";
 import { type ProjectInteractions, withInteractionCounts } from "./useProjectInteractions";

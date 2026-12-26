@@ -3,7 +3,11 @@ import { FolderOpen, History, LoaderCircle, Search, UserRound, X } from "lucide-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CollectionSummary, formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { CATALOGUE_HEADING_CLASS, CATALOGUE_LOAD_MORE_BTN_CLASS, SKELETON_BAR_CLASS } from "./CardMetaParts";
+import {
+  CATALOGUE_HEADING_CLASS,
+  CATALOGUE_LOAD_MORE_BTN_CLASS,
+  SKELETON_BAR_CLASS,
+} from "../../components/ui/catalogue-styles";
 
 const SKELETON_SLOTS = ["c1", "c2", "c3", "c4", "c5", "c6"] as const;
 const DIR_CARD_CLASS =
