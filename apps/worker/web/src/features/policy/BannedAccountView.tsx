@@ -1,64 +1,60 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  type AuthorProject,
-  api,
-  formatUserErrorDetail,
-  type MeResponse,
-  type UserFacingError,
-  withErrorPrefix,
-} from "../../api";
+import { useCallback, useEffect, useState } from "react";
+import { type AuthorProject, api, formatUserErrorDetail, type MeResponse, type UserFacingError } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 
 export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]; onLogout: () => void }) {
   const [projects, setProjects] = useState<AuthorProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<UserFacingError | null>(null);
-  const [actionError, setActionError] = useState<UserFacingError | null>(null);
+  const [actionError, setActionError] = useState<UserFacingError | string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AuthorProject | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const deleteBusyRef = useRef(false);
+  const read = useSessionRequestGuard();
+  const { busy: deleteBusy, run } = useAsyncAction((error) => {
+    setActionError(error);
+    setDeleteTarget(null);
+  });
 
   const loadProjects = useCallback(async () => {
+    const request = read.begin();
     setLoading(true);
     setLoadError(null);
     try {
       const result = await api.myProjects();
+      if (!request.isCurrent()) return;
       setProjects(result.items);
       setHasLoaded(true);
     } catch (reason) {
-      setLoadError(formatUserErrorDetail(reason));
+      if (request.isCurrent()) setLoadError(formatUserErrorDetail(reason));
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [read]);
 
   useEffect(() => {
     void loadProjects();
   }, [loadProjects]);
 
-  async function confirmDelete(): Promise<void> {
-    if (!deleteTarget || deleteBusyRef.current) return;
-    deleteBusyRef.current = true;
-    setDeleteBusy(true);
-    setActionError(null);
-    try {
+  function confirmDelete(): void {
+    if (!deleteTarget) return;
+    void run(async (isCurrent) => {
+      setActionError(null);
       await api.deleteProject(deleteTarget.project.id, deleteTarget.rowVersion);
+      if (!isCurrent()) return;
+      // A refresh begun before this receipt can still contain the deleted project.
+      read.invalidate();
+      setLoading(false);
       setProjects((previous) => previous.filter((item) => item.project.id !== deleteTarget.project.id));
       setNotice(`已删除项目《${deleteTarget.project.title}》。`);
       setDeleteTarget(null);
-    } catch (reason) {
-      setActionError(withErrorPrefix("删除项目失败：", reason));
-      setDeleteTarget(null);
-    } finally {
-      deleteBusyRef.current = false;
-      setDeleteBusy(false);
-    }
+    }, "删除项目失败：");
   }
 
   return (
@@ -160,7 +156,7 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
         busy={deleteBusy}
         expectedInput={deleteTarget?.project.title}
         expectedLabel="请复制并输入以下项目名称以确认删除："
-        onConfirm={() => void confirmDelete()}
+        onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </main>
