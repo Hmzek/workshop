@@ -81,7 +81,7 @@ export function useDraftMetadataActions(
       return;
     }
     if (feedback.first) return feedback.locate();
-    if (assets.regexAssets.length > 0 && !assets.regexUploaded) {
+    if (assets.pending.regex) {
       const regexBlock = regexUploadBlockReason({ regexError: assets.regexError, hasPendingRegex: true });
       if (regexBlock) {
         onError(regexBlock);
@@ -90,7 +90,7 @@ export function useDraftMetadataActions(
     }
     const scope = captureDraftFlushScope(assets);
     const { session, isCurrent } = scope;
-    if (assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty) {
+    if (assets.pending.worldbook && worldbookEstimateDirty) {
       const ok = await confirm({
         title: "继续保存草稿？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",

@@ -1,3 +1,4 @@
+import { CONTENT_CARRIER_KINDS } from "@workshop/domain";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback, useRef, useState } from "react";
 import {
   loadRegexAsset,
@@ -221,8 +222,17 @@ export function useDraftAssetSelection(
     setSubmitNotice(null);
   }, [clearStart, clearWb]);
 
+  // Keep saved selections for preview. Only pending files override saved content during checks and writes.
+  const pending = {
+    worldbook: wb.uploaded ? null : wb.asset,
+    regex: regexUploaded || regexAssets.length === 0 ? null : regexAssets,
+    start: start.uploaded ? null : start.asset,
+  };
+
   return {
     reset,
+    pending,
+    pendingKinds: CONTENT_CARRIER_KINDS.filter((kind) => pending[kind] !== null),
     worldbook: wb.asset,
     setWorldbook: wb.setAsset,
     regexAssets,

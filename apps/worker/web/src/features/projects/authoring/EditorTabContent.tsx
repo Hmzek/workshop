@@ -61,7 +61,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     setMembershipDirty,
   } = state;
   const [inlineWholeEstimate, setInlineWholeEstimate] = useState<HTMLDivElement | null>(null);
-  const pendingWorldbook = Boolean(assets.worldbook && !assets.worldbookUploaded);
+  const pendingWorldbook = Boolean(assets.pending.worldbook);
   const hasEntryAnnotations = Object.keys(form.authorTokenEstimate.entries).length > 0;
   const hasWholeEstimate =
     !hasEntryAnnotations &&

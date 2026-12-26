@@ -1,5 +1,5 @@
 import type { CoverCrop } from "@workshop/contracts";
-import { hasOwn } from "@workshop/domain";
+import { hasOwn, type ProjectEntryKind } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { authorTokenEstimateToForm, metadataPayload, type ProjectForm } from "../projectMetadata";
@@ -16,8 +16,6 @@ import { mergedRegexUpload } from "./preview";
 import { coverAssetUrl, type useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
-
-export type DraftAssetKind = "worldbook" | "regex" | "start";
 
 export interface DraftFlushContext {
   entry: AuthorProject;
@@ -64,13 +62,7 @@ export function readbackTokenNotice(
 }
 
 export function hasPendingDraftFiles(options: Pick<DraftFlushContext, "cover" | "assets">): boolean {
-  const { cover, assets } = options;
-  return (
-    Boolean(cover.pending) ||
-    Boolean(assets.worldbook && !assets.worldbookUploaded) ||
-    Boolean(assets.regexAssets.length > 0 && !assets.regexUploaded) ||
-    Boolean(assets.startAsset && !assets.startUploaded)
-  );
+  return Boolean(options.cover.pending) || options.assets.pendingKinds.length > 0;
 }
 
 export function hasPendingDraftChanges(
@@ -79,19 +71,11 @@ export function hasPendingDraftChanges(
   return options.metadataDirty || hasPendingDraftFiles(options);
 }
 
-function pendingAssetQueue(
-  assets: ReturnType<typeof useDraftAssetSelection>,
-): Array<{ kind: DraftAssetKind; file: File }> {
-  const queue: Array<{ kind: DraftAssetKind; file: File }> = [];
-  if (assets.worldbook && !assets.worldbookUploaded) {
-    queue.push({ kind: "worldbook", file: assets.worldbook.file });
-  }
-  if (assets.regexAssets.length > 0 && !assets.regexUploaded) {
-    const merged = mergedRegexUpload(assets.regexAssets);
-    if (merged) queue.push({ kind: "regex", file: merged });
-  }
-  if (assets.startAsset && !assets.startUploaded) {
-    queue.push({ kind: "start", file: assets.startAsset.file });
+function pendingAssetQueue({ pending, pendingKinds }: DraftFlushContext["assets"]) {
+  const queue: Array<{ kind: ProjectEntryKind; file: File }> = [];
+  for (const kind of pendingKinds) {
+    const file = kind === "regex" ? mergedRegexUpload(pending.regex ?? []) : pending[kind]?.file;
+    if (file) queue.push({ kind, file });
   }
   return queue;
 }
@@ -117,7 +101,7 @@ export function captureDraftFlushScope(assets: DraftFlushContext["assets"]) {
 export function markDraftUpload(
   options: Pick<DraftFlushContext, "assets" | "onWorldbookEstimate">,
   selection: number,
-  kind: DraftAssetKind,
+  kind: ProjectEntryKind,
   estimate: AuthorProject["authorTokenEstimate"],
   tokenNotice: string,
 ) {
@@ -215,7 +199,7 @@ export async function runRecoverableDraftFlush(
   async function saveMetadata() {
     if (!operation.metadataDirty && !(patchMetadataWhenIdle && !hasPendingDraftFiles(operation))) return true;
     const patch =
-      assets.worldbook && !assets.worldbookUploaded && operation.worldbookEstimateDirty
+      assets.pending.worldbook && operation.worldbookEstimateDirty
         ? { ...effective, authorTokenEstimate: operation.savedEstimateForm }
         : effective;
     const before = result.rowVersion;

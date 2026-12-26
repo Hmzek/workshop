@@ -27,9 +27,7 @@ export function useDraftChecks(
   const loading = inventory.loading || assets.parsingAssets > 0 || Boolean(context.syncing && changed);
   const fileError = Boolean(assets.worldbookError || assets.startError || assets.regexError);
   const saved = inventory.verifiedFiles;
-  const worldbook = assets.worldbookUploaded ? null : assets.worldbook;
-  const regex = assets.regexUploaded ? null : assets.regexAssets;
-  const start = assets.startUploaded ? null : assets.startAsset;
+  const { worldbook, regex, start } = assets.pending;
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;
 
   const projectId = entry.project.id;

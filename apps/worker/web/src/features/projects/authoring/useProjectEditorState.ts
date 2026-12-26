@@ -1,4 +1,5 @@
 import type { CoverCrop } from "@workshop/contracts";
+import { CONTENT_CARRIER_LABELS } from "@workshop/domain";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthorCollection, AuthorProject, ReportRequiredError, UserFacingError } from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
@@ -8,7 +9,6 @@ import { hasPendingDraftFiles } from "./draftFlush";
 import type { EditorRefresh, Recovery } from "./draftWrite";
 import type { EditorTabId } from "./editorState";
 import {
-  collectPendingFileLabels,
   editorActions,
   formatVersionBadge,
   hasAdvancedContent,
@@ -187,11 +187,6 @@ function useEditorChecksAndBaseline(
   const publishedBaseline = inventory.publishedBaseline ?? entry.publishedBaseline ?? null;
   const remoteCheckerEnabled =
     inventory.provenance === "confirmed" ? inventory.remoteCheckerEnabled : Boolean(entry.remoteCheckerEnabled);
-  const hasPendingContentFiles = Boolean(
-    (assets.worldbook && !assets.worldbookUploaded) ||
-      (assets.regexAssets.length > 0 && !assets.regexUploaded) ||
-      (assets.startAsset && !assets.startUploaded),
-  );
   const baseline = usePublishedBaseline({
     projectId: entry.project.id,
     workingVersionId: ctx.workingVersionId,
@@ -200,7 +195,7 @@ function useEditorChecksAndBaseline(
     remoteCheckerEnabled,
     form,
     check: checkPending ? null : check,
-    hasPendingContentFiles,
+    hasPendingContentFiles: assets.pendingKinds.length > 0,
   });
   const refreshCheck = () => {
     inventory.refresh();
@@ -288,7 +283,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
       form,
     );
   const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
-  const pendingFileLabels = collectPendingFileLabels(assets);
+  const pendingFileLabels = assets.pendingKinds.map((kind) => CONTENT_CARRIER_LABELS[kind]);
   const { dirty, dirtyTabs } = resolveEditorDirtyState({
     form,
     saved: savedFormObj,

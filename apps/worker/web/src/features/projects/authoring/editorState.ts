@@ -1,7 +1,6 @@
 import type { AuthorProject } from "../../../api";
 import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
-import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
 
@@ -72,14 +71,6 @@ function collectDirtyTabs(input: {
   if (input.galleryPending) all.add("visuals");
   if (input.membershipDirty) all.add("manage");
   return { all, draft, livePending: input.galleryPending || input.membershipDirty };
-}
-
-export function collectPendingFileLabels(assets: ReturnType<typeof useDraftAssetSelection>): string[] {
-  const labels: string[] = [];
-  if (assets.worldbook && !assets.worldbookUploaded) labels.push("世界书");
-  if (assets.regexAssets.length > 0 && !assets.regexUploaded) labels.push("正则");
-  if (assets.startAsset && !assets.startUploaded) labels.push("开局设定");
-  return labels;
 }
 
 export type EditorActions =

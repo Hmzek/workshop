@@ -292,16 +292,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  const pendingUpload =
-    assets.worldbook && !assets.worldbookUploaded
-      ? { label: "世界书", run: uploadWorldbook }
-      : assets.regexAssets.length && !assets.regexUploaded
-        ? { label: "正则", run: uploadRegex }
-        : assets.startAsset && !assets.startUploaded
-          ? { label: "开局设定", run: uploadStart }
-          : null;
-
-  return { savingAsset, pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
+  return { savingAsset, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
 async function flushAndSubmit(
@@ -422,7 +413,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     const session = getSessionGeneration();
     const generation = assets.assetGeneration.current;
     const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-    if (assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty) {
+    if (assets.pending.worldbook && worldbookEstimateDirty) {
       const ok = await confirm({
         title: "继续提交审核？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",
