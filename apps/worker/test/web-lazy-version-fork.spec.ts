@@ -57,6 +57,23 @@ describe("resolveEditorVersionAccess", () => {
     });
   });
 
+  it("defers to this version's server state after a submission receipt", () => {
+    const posted = { ...base, submittedVersionId: base.workingVersionId };
+    const previous = { versionId: "older", status: "approved" };
+    expect(resolveEditorVersionAccess({ ...posted, latestSubmission: previous }).underReview).toBe(true);
+    for (const status of ["approved", "rejected", "superseded", "pending", "checking"]) {
+      const latestSubmission = { versionId: base.workingVersionId, status };
+      expect(resolveEditorVersionAccess({ ...posted, latestSubmission })).toEqual(
+        resolveEditorVersionAccess({ ...base, latestSubmission }),
+      );
+    }
+    expect(resolveEditorVersionAccess({ ...posted, publishedVersionId: base.workingVersionId })).toMatchObject({
+      underReview: false,
+      workingVersionFrozen: true,
+      lazyForkEligible: true,
+    });
+  });
+
   it("keeps archived, hidden-published, under-review, and non-author projects strictly read-only", () => {
     // Archived
     expect(

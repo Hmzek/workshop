@@ -29,17 +29,14 @@ export function resolveEditorVersionAccess(input: EditorVersionAccessInput): Edi
     submittedVersionId,
   } = input;
   const hiddenPublished = Boolean(publishedVersionId && visibility !== "public");
-  const workingVersionFrozen = Boolean(
-    (workingVersionId && publishedVersionId === workingVersionId) ||
-      (latestSubmission && latestSubmission.versionId === workingVersionId) ||
-      (workingVersionId && submittedVersionId === workingVersionId),
-  );
-  const underReview = Boolean(
-    workingVersionId &&
-      ((latestSubmission?.versionId === workingVersionId &&
-        (latestSubmission.status === "pending" || latestSubmission.status === "checking")) ||
-        submittedVersionId === workingVersionId),
-  );
+  const published = Boolean(workingVersionId && publishedVersionId === workingVersionId);
+  const submission = latestSubmission?.versionId === workingVersionId ? latestSubmission : null;
+  const justSubmitted = Boolean(workingVersionId && submittedVersionId === workingVersionId);
+  const workingVersionFrozen = Boolean(published || submission || justSubmitted);
+  // The local receipt only bridges the gap until this version's server state is known.
+  const underReview = submission
+    ? submission.status === "pending" || submission.status === "checking"
+    : justSubmitted && !published;
   const lazyForkEligible = Boolean(
     workingVersionId && workingVersionFrozen && canAuthor && !archived && !hiddenPublished && !underReview,
   );
