@@ -6,7 +6,7 @@ import type { DetailExitState } from "../features/projects/useDetailExitState";
 import { usePageHistory } from "./usePageHistory";
 import { useWorkshopLayout } from "./useWorkshopLayout";
 
-import type { WorkshopPage, WorkshopView } from "./workshopPage";
+import type { Navigate, WorkshopPage, WorkshopView } from "./workshopPage";
 
 const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", "admin", "tools"]);
 
@@ -106,13 +106,15 @@ export function useWorkshopNavigation(
   const currentPage = useRef(page);
   currentPage.current = page;
 
-  const setView = useCallback(
-    async (next: SetStateAction<WorkshopView>): Promise<boolean> => {
+  const setView = useCallback<Navigate>(
+    async (target, apply) => {
       const current = currentPage.current;
-      const target = typeof next === "function" ? next(current.view) : next;
-      if (target === current.view && !current.detail) return true;
-      if (!(await canNavigate(current, target)) || currentPage.current !== current) return false;
-      setPage((previous) => ({ ...previous, view: target, detail: null }));
+      if (target !== current.view || current.detail) {
+        if (!(await canNavigate(current, target)) || currentPage.current !== current) return false;
+        setPage((previous) => ({ ...previous, view: target, detail: null }));
+      }
+      // A destination and its filters belong to the same history entry.
+      apply?.();
       return true;
     },
     [canNavigate, setPage],
@@ -157,7 +159,7 @@ export function useWorkshopNavigation(
   }, [readDetailExitState]);
 
   return {
-    ...useWorkshopLayout(view, !detail?.direct),
+    ...useWorkshopLayout(view, detail),
     view,
     query,
     setQuery,

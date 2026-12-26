@@ -245,8 +245,7 @@ function useAgentToolControls(
     setInitialToolSelection(null);
   }, []);
   const openAgentSkillTool = useCallback(() => {
-    void setView("toolbox").then((moved) => {
-      if (!moved) return;
+    void setView("toolbox", () => {
       toolNonceRef.current += 1;
       setInitialToolSelection({ id: "agent-skill", nonce: toolNonceRef.current });
     });
@@ -434,8 +433,7 @@ function WorkshopApp() {
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
-    void setView("browse").then((moved) => {
-      if (!moved) return;
+    void setView("browse", () => {
       detail.cancelLookup();
       if (mode === "replace" || view !== "browse") clearFilters();
       apply?.();

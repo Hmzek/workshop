@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { WorkshopView } from "./workshopPage";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { WorkshopPage, WorkshopView } from "./workshopPage";
 
 const SIDEBAR_STORAGE_KEY = "cw_sidebar_collapsed";
 const SIDEBAR_MOBILE_QUERY = "(max-width: 1023px)";
@@ -14,7 +14,8 @@ function useIsMobile(): boolean {
   }, []);
   return isMobile;
 }
-export function useWorkshopLayout(view: WorkshopView, showHeader: boolean) {
+export function useWorkshopLayout(view: WorkshopView, detail: WorkshopPage["detail"]) {
+  const showHeader = !detail?.direct;
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!showHeader) return;
@@ -38,17 +39,15 @@ export function useWorkshopLayout(view: WorkshopView, showHeader: boolean) {
       return false;
     }
   });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [drawerView, setDrawerView] = useState<WorkshopView | null>(null);
   const isMobile = useIsMobile();
   const drawerToggle = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
-  const previousDrawerContext = useRef({ view, isMobile });
+  const sidebarOpen = isMobile && !detail && drawerView === view;
+  const setSidebarOpen = useCallback((open: boolean) => setDrawerView(open ? view : null), [view]);
   useEffect(() => {
-    if (previousDrawerContext.current.view !== view || previousDrawerContext.current.isMobile !== isMobile) {
-      previousDrawerContext.current = { view, isMobile };
-      setSidebarOpen(false);
-    }
-  }, [view, isMobile]);
+    if (!sidebarOpen) setDrawerView(null);
+  }, [sidebarOpen]);
   useEffect(() => {
     try {
       localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? "1" : "0");
@@ -57,13 +56,13 @@ export function useWorkshopLayout(view: WorkshopView, showHeader: boolean) {
     }
   }, [sidebarCollapsed]);
   useEffect(() => {
-    if (!isMobile || !sidebarOpen) return;
+    if (!sidebarOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusFrame = requestAnimationFrame(() => drawerClose.current?.focus());
     const dismiss = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
-        setSidebarOpen(false);
+        setDrawerView(null);
       } else if (event.key === "Tab") {
         const controls = Array.from(
           document.querySelectorAll<HTMLElement>(
@@ -97,7 +96,7 @@ export function useWorkshopLayout(view: WorkshopView, showHeader: boolean) {
         else document.querySelector<HTMLButtonElement>(".sidebar-toggle")?.focus();
       });
     };
-  }, [isMobile, sidebarOpen]);
+  }, [sidebarOpen]);
   return {
     setSidebarOpen,
     headerRef,

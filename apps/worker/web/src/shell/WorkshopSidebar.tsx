@@ -8,14 +8,14 @@ import {
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { PanelLeftClose, X } from "lucide-react";
-import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
+import { type RefObject, useState } from "react";
 
 import { useHorizontalSwipe } from "../components/ui/use-horizontal-swipe";
 import type { CatalogueState } from "../features/catalogue/useCatalogue";
 import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
 import type { useWorkshopSession } from "./useWorkshopSession";
 import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
-import type { WorkshopView } from "./workshopPage";
+import type { Navigate, WorkshopView } from "./workshopPage";
 
 const TYPE_CHIP_HUE: Record<string, string> = {
   角色: "[--chip-hue:#e0b35a]",
@@ -96,11 +96,11 @@ export function WorkshopSidebar({
   me: ReturnType<typeof useWorkshopSession>["me"];
   reviewer: boolean;
   drawerClose: RefObject<HTMLButtonElement | null>;
-  setSidebarOpen: Dispatch<SetStateAction<boolean>>;
+  setSidebarOpen: (open: boolean) => void;
   drawerToggle: RefObject<HTMLButtonElement | null>;
   view: WorkshopView;
   projectTypes: CatalogueState["projectTypes"];
-  setView: (view: WorkshopView) => Promise<boolean>;
+  setView: Navigate;
   setProjectTypes: CatalogueState["setProjectTypes"];
   includeContained: CatalogueState["includeContained"];
   setIncludeContained: CatalogueState["setIncludeContained"];
@@ -199,9 +199,7 @@ export function WorkshopSidebar({
               aria-pressed={tags.includes(value)}
               disabled={atTagLimit && !tags.includes(value)}
               onClick={() => {
-                void setView("browse").then((moved) => {
-                  if (moved) toggleTag(value);
-                });
+                void setView("browse", () => toggleTag(value));
               }}
             >
               {value}
@@ -215,8 +213,7 @@ export function WorkshopSidebar({
   function commitTagDraft(): void {
     const draft = tagDraft.trim();
     if (!draft) return;
-    void setView("browse").then((moved) => {
-      if (!moved) return;
+    void setView("browse", () => {
       addTags(draft.split(/[,，\n]+/));
       setTagDraft("");
     });
@@ -277,8 +274,7 @@ export function WorkshopSidebar({
             subscriptionUpdateCount={subscriptionUpdateCount}
             hasFilters={hasFilters}
             onNavigate={(target) => {
-              void setView(target).then((moved) => {
-                if (!moved) return;
+              void setView(target, () => {
                 if (target === "browse") {
                   clearFilters();
                   setTagDraft("");
@@ -314,9 +310,7 @@ export function WorkshopSidebar({
                 className={clsx(filterChipClass(projectTypes.length === 0), "col-span-full")}
                 aria-pressed={projectTypes.length === 0}
                 onClick={() => {
-                  void setView("browse").then((moved) => {
-                    if (moved) setProjectTypes([]);
-                  });
+                  void setView("browse", () => setProjectTypes([]));
                 }}
               >
                 全部分类
@@ -329,8 +323,7 @@ export function WorkshopSidebar({
                   className={filterChipClass(projectTypes.includes(value), TYPE_CHIP_HUE[value])}
                   aria-pressed={projectTypes.includes(value)}
                   onClick={() => {
-                    void setView("browse").then((moved) => {
-                      if (!moved) return;
+                    void setView("browse", () => {
                       if (includeContained) {
                         setProjectTypes(
                           projectTypes.includes(value)
@@ -355,9 +348,7 @@ export function WorkshopSidebar({
                 checked={includeContained}
                 onChange={(event) => {
                   const checked = event.target.checked;
-                  void setView("browse").then((moved) => {
-                    if (moved) setIncludeContained(checked);
-                  });
+                  void setView("browse", () => setIncludeContained(checked));
                 }}
               />
               多选主要分类
@@ -454,9 +445,7 @@ export function WorkshopSidebar({
                           aria-pressed={tags.includes(value)}
                           disabled={atTagLimit && !tags.includes(value)}
                           onClick={() => {
-                            void setView("browse").then((moved) => {
-                              if (moved) toggleTag(value);
-                            });
+                            void setView("browse", () => toggleTag(value));
                           }}
                         >
                           {value}
