@@ -28,12 +28,23 @@ export function outcomeUnknown(reason: unknown) {
 // Only a marker survives leaving the editor; never retain the user's file or form.
 // An old read does not prove a request has finished.
 const checking = new Map<string, { session: number; before: number }>();
+const listeners = new Set<() => void>();
+export function subscribeDraftWrites(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function noteWrite(id: string, before: number) {
   const session = getSessionGeneration();
   const marker = { session, before };
   checking.set(id, marker);
+  for (const listener of listeners) listener();
   return () => {
-    if (checking.get(id) === marker) checking.delete(id);
+    if (checking.get(id) !== marker) return;
+    checking.delete(id);
+    for (const listener of listeners) listener();
   };
 }
 

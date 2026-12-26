@@ -101,17 +101,9 @@ function useProjectCoverRows(
     const candidate = writes.get(id);
     const write = candidate?.session === session ? candidate : undefined;
     const status = write && coverRowStatus(item, write);
-    const verify = needsDraftRead(item);
     return {
       uploading: status === "pending",
-      status:
-        status === "pending"
-          ? "封面保存中…"
-          : status === "read"
-            ? "核对封面状态并打开"
-            : verify
-              ? "核对草稿并打开"
-              : null,
+      status: status === "pending" ? "封面保存中…" : status === "read" ? "核对封面状态并打开" : null,
       activate: () => {
         if (status === "pending") return;
         initialSelection.current = null;

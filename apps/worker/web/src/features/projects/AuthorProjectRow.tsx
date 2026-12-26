@@ -1,9 +1,10 @@
 import { clsx } from "clsx";
 import { Bookmark, BookOpen, Code2, Compass, Download, ThumbsUp } from "lucide-react";
-import { type Ref, useEffect, useMemo, useState } from "react";
+import { type Ref, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type AuthorProject, api } from "../../api";
 import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import { DraftRowActions } from "./authoring/DraftRowActions";
+import { needsDraftRead, subscribeDraftWrites } from "./authoring/draftWrite";
 import { contentKindBadgeClass } from "./detailStyles";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
@@ -119,6 +120,8 @@ export function AuthorProjectRow({
   onRefreshed: (entry: AuthorProject) => void;
 }) {
   const p = item.project;
+  const verify = useSyncExternalStore(subscribeDraftWrites, () => needsDraftRead(item));
+  const status = cover.status ?? (verify ? "核对草稿并打开" : null);
   return (
     <div className={item.canDeleteUnsubmittedDraft ? "grid grid-cols-[minmax(0,1fr)_auto] gap-2" : undefined}>
       <button
@@ -153,7 +156,7 @@ export function AuthorProjectRow({
           <span className="flex min-w-0 flex-wrap items-center gap-2">
             <strong className="block truncate text-compact text-ink">{p.title}</strong>
             <ProjectBadges entry={item} />
-            {cover.status ? <small className="block text-xs text-muted">{cover.status}</small> : null}
+            {status ? <small className="block text-xs text-muted">{status}</small> : null}
           </span>
           <small className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
             <span className={projectTypeBadgeClass(p.projectType)} data-type={p.projectType}>
@@ -213,12 +216,7 @@ export function AuthorProjectRow({
         </span>
       </button>
       {item.canDeleteUnsubmittedDraft ? (
-        <DraftRowActions
-          entry={item}
-          disabled={Boolean(cover.status)}
-          onRemoved={onRemoved}
-          onRefreshed={onRefreshed}
-        />
+        <DraftRowActions entry={item} disabled={Boolean(status)} onRemoved={onRemoved} onRefreshed={onRefreshed} />
       ) : null}
     </div>
   );
