@@ -61,13 +61,14 @@ async function putFile(api, path, body, rowVersion) {
 }
 
 async function checkUnchangedInput({ base, browser, observePage, api }) {
-  for (const metadata of [false, true]) {
-    const title = metadata ? "E2E 同值核对 · 简介" : "E2E 同值核对 · 世界书";
+  for (const field of ["世界书", "简介", "包含分类"]) {
+    const metadata = field !== "世界书";
+    const title = "E2E 同值核对 · " + field;
     const draft = await createDraftProject(api, title);
     const project = `/api/v1/projects/${draft.project.id}`;
     const files = `${project}/versions/${draft.workingVersionId}/files`;
     const book = makeWorldbookJson("原条目", "保持原内容");
-    const before = await putFile(api, files + "/worldbook", book, draft.rowVersion);
+    let before = await putFile(api, files + "/worldbook", book, draft.rowVersion);
     const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title);
     try {
       if (metadata) {
@@ -75,8 +76,24 @@ async function checkUnchangedInput({ base, browser, observePage, api }) {
           .getByRole("tab", { name: /^作品资料/ })
           .first()
           .click();
-        // A blank summary and no summary send the same metadata.
-        await editor.getByRole("textbox", { name: /卡片简介/ }).fill(" ");
+        if (field === "包含分类") {
+          // The server sorts types, but the failed refresh leaves the editor in click order.
+          const option = (name) => editor.getByRole("checkbox", { name, exact: true });
+          await option("玩法机制").check();
+          await option("世界与事件").check();
+          await page.route("**/me/projects", (route) => route.fulfill({ status: 503 }), { times: 1 });
+          const [saved, stale] = await Promise.all([
+            page.waitForResponse("**" + project),
+            page.waitForResponse("**/me/projects"),
+            editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
+          ]);
+          assert(saved.ok() && stale.status() === 503, "saved metadata despite the missed list refresh");
+          before = (await saved.json()).rowVersion;
+          await option("玩法机制").uncheck();
+          await option("玩法机制").check();
+        } else {
+          await editor.getByRole("textbox", { name: /卡片简介/ }).fill(" ");
+        }
         await editor
           .getByRole("tab", { name: /^版本更新与文件/ })
           .first()
@@ -93,7 +110,9 @@ async function checkUnchangedInput({ base, browser, observePage, api }) {
         mimeType: "application/json",
         buffer: Buffer.from(makeRegexJson("本页")),
       });
-      await editor.getByRole("button", { name: "核对送审", disabled: false }).waitFor();
+      await editor
+        .getByRole("button", { name: metadata ? "保存草稿" : "核对送审", disabled: false, exact: true })
+        .waitFor();
       const endpoint = metadata ? project : files + "/worldbook";
       const writes = [];
       page.on("request", (req) => {
@@ -110,6 +129,7 @@ async function checkUnchangedInput({ base, browser, observePage, api }) {
       await putFile(api, files + "/regex", other, before);
       const [read] = await Promise.all([page.waitForResponse("**/me/projects"), verify.click()]);
       await read.finished();
+      await editor.getByText(/服务器上的草稿与本次操作不符/).waitFor();
       await verify.waitFor();
       assert(writes.join() === (metadata ? "PATCH" : "PUT"), "verification must not continue the write queue");
       assert(await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled(), "save stays locked");

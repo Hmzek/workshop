@@ -7,6 +7,7 @@ import {
   type DraftCommand,
   type DraftSource,
   type EditorRefresh,
+  metadataBeforePatch,
   noteWrite,
   outcomeUnknown,
   type Recovery,
@@ -202,6 +203,8 @@ export async function runRecoverableDraftFlush(
         ? { ...effective, authorTokenEstimate: operation.savedEstimateForm }
         : effective;
     const before = result.rowVersion;
+    const previous = await metadataBeforePatch(entry, versionId, before);
+    if (!isCurrent()) return false;
     function apply(rowVersion: number) {
       advance(rowVersion);
       setSavedForm(JSON.stringify(patch));
@@ -217,7 +220,7 @@ export async function runRecoverableDraftFlush(
       if (!isCurrent()) return false;
       if (!outcomeUnknown(error)) throw error;
       recoverDraftWrite(operation, scope, {
-        command: { kind: "metadata", previous: saved },
+        command: { kind: "metadata", previous },
         versionId,
         before,
         saved: patch,

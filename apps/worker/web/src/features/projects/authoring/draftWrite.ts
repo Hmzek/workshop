@@ -12,7 +12,7 @@ export type EditorRefresh =
 export type DraftCommand =
   | { kind: "submit"; body: Parameters<typeof api.submitProject>[3] }
   | { kind: "worldbook" | "regex" | "start"; file: File };
-type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata"; previous: ProjectForm };
+type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata"; previous: ProjectForm | null };
 export type DraftSource = {
   entry: AuthorProject;
   saved: ProjectForm;
@@ -141,6 +141,15 @@ function savedMetadata(form: ProjectForm) {
   );
 }
 
+// Only a server snapshot at the PATCH's exact revision can prove a change.
+// The editor may retain unsorted selections or untrimmed fields after a save.
+export async function metadataBeforePatch(entry: AuthorProject, versionId: string, before: number) {
+  const prior = entry.rowVersion === before ? entry : await readDraft(entry.project.id).catch(() => undefined);
+  return prior?.workingVersionId === versionId && prior.rowVersion === before
+    ? projectForm(prior.project, prior)
+    : null;
+}
+
 // A matching file that was already present cannot explain a newer row. The
 // earlier metadata step can itself rename the book before its PUT starts.
 function changedUpload(source: DraftSource, kind: ProjectEntryKind, saved: ProjectForm, expected: string) {
@@ -190,13 +199,8 @@ async function readBack(
     )
       return "changed";
     const expected = savedMetadata(saved);
-    if (command.kind === "metadata") {
-      // The server may have normalized earlier input. A preceding cover PUT
-      // has already saved its crop, so that alone cannot prove this PATCH.
-      const { coverPositionX, coverPositionY, coverZoom } = command.previous;
-      const opened = { ...projectForm(original.project, original), coverPositionX, coverPositionY, coverZoom };
-      if (savedMetadata(command.previous) === expected || savedMetadata(opened) === expected) return "changed";
-    }
+    if (command.kind === "metadata" && (!command.previous || savedMetadata(command.previous) === expected))
+      return "changed";
     return savedMetadata(projectForm(draft.project, draft)) === expected ? draft : "changed";
   }
   if (!versionId) return "changed";
