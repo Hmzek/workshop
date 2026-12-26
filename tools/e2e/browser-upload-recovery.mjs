@@ -145,6 +145,44 @@ async function checkUnchangedInput({ base, browser, observePage, api }) {
   }
 }
 
+async function checkEstimateRecovery({ base, browser, observePage, api }) {
+  const title = "E2E 标注核对";
+  const draft = await createDraftProject(api, title, {
+    schemaVersion: 1,
+    entries: { "uid:1": { constant: { min: 100, max: 100 }, peak: { min: 200, max: 200 } } },
+  });
+  const project = `/api/v1/projects/${draft.project.id}`;
+  const path = `${project}/versions/${draft.workingVersionId}/files/worldbook`;
+  const version = await putFile(api, path, makeWorldbookJson("渡口", "原稿"), draft.rowVersion);
+  const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title);
+  try {
+    const submit = editor.getByRole("button", { name: "核对送审", exact: true });
+    await editor.getByRole("button", { name: "核对送审", disabled: false }).waitFor();
+    await editor
+      .getByRole("tab", { name: /^进阶声明/ })
+      .first()
+      .click();
+    await editor.getByRole("textbox", { name: /渡口 常态下限或单值$/ }).fill("");
+    await editor.getByRole("textbox", { name: /渡口 最高下限或单值$/ }).fill("");
+    await page.route("**" + project, (route) => route.fulfill({ status: 504 }), { times: 1 });
+    const save = editor.getByRole("button", { name: "保存草稿", exact: true });
+    const [patch] = await Promise.all([page.waitForRequest("**" + project), save.click()]);
+    assert(patch.postDataJSON().authorTokenEstimate === null, "clearing the final annotation sends null");
+    // A different book with the same UID and entry count also clears that annotation.
+    await putFile(api, path, makeWorldbookJson("渡口", "另一页的正文"), version);
+    const [read] = await Promise.all([
+      page.waitForResponse("**/me/projects"),
+      editor.getByRole("button", { name: "核对保存结果" }).click(),
+    ]);
+    const updated = (await read.json()).items.find((item) => item.project.id === draft.project.id);
+    assert(updated.authorTokenEstimate === null && updated.rowVersion === version + 1, "ambiguous metadata match");
+    await editor.getByText(/服务器上的草稿与本次操作不符/).waitFor();
+    assert((await save.isDisabled()) && (await submit.isDisabled()), "cannot adopt or submit another window's book");
+  } finally {
+    await closeContext(context);
+  }
+}
+
 async function checkReopenBeforeReceipt(page, editor, project) {
   const endpoint = "**/api/v1/projects/" + project.id;
   const release = Promise.withResolvers();
@@ -413,6 +451,9 @@ export async function runUploadRecoveryChecks(ctx) {
   });
 
   await check("verifying unchanged input never adopts another window's regex revision", () => checkUnchangedInput(ctx));
+  await check("clearing annotations does not authorize a replacement book from another window", () =>
+    checkEstimateRecovery(ctx),
+  );
 
   for (const receipt of ["normal", "lost", "retry"]) {
     await check(`pre-submit flush reports unmatched Token annotations after ${receipt} upload receipt`, async () => {

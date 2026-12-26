@@ -168,6 +168,34 @@ function changedUpload(source: DraftSource, kind: ProjectEntryKind, saved: Proje
   return JSON.stringify(renamed) !== expected;
 }
 
+// Replacing the book can also clear entry annotations. Those estimates
+// alone don't establish which writer advanced the revision.
+function metadataDifference(previous: ProjectForm | null, saved: ProjectForm, expected: string) {
+  if (!previous || savedMetadata(previous) === expected) return "unproven";
+  if (
+    Object.keys(previous.authorTokenEstimate.entries).length &&
+    savedMetadata({ ...previous, authorTokenEstimate: saved.authorTokenEstimate }) === expected
+  )
+    return "estimates";
+  return "metadata";
+}
+
+async function confirmStoredFile(
+  draft: AuthorProject,
+  versionId: string,
+  kind: ProjectEntryKind,
+  expected: string | undefined,
+  active: () => boolean,
+): Promise<AuthorProject | "changed"> {
+  const stored = await api.authorAsset(draft.project.id, versionId, kind).catch((error: unknown) => {
+    if (expected === undefined && error instanceof ApiError && error.status === 404) return undefined;
+    throw error;
+  });
+  if (!active() || JSON.stringify(stored) !== expected) return "changed";
+  const latest = await readDraft(draft.project.id);
+  return latest?.rowVersion === draft.rowVersion && latest.workingVersionId === versionId ? draft : "changed";
+}
+
 async function readBack(
   command: DraftWrite,
   source: DraftSource,
@@ -199,9 +227,15 @@ async function readBack(
     )
       return "changed";
     const expected = savedMetadata(saved);
-    if (command.kind === "metadata" && (!command.previous || savedMetadata(command.previous) === expected))
-      return "changed";
-    return savedMetadata(projectForm(draft.project, draft)) === expected ? draft : "changed";
+    if (savedMetadata(projectForm(draft.project, draft)) !== expected) return "changed";
+    if (command.kind === "version") return draft;
+    const difference = metadataDifference(command.previous, saved, expected);
+    if (difference === "unproven") return "changed";
+    if (difference === "estimates") {
+      if (!source.verifiedFiles) return "changed";
+      return confirmStoredFile(draft, next, "worldbook", JSON.stringify(source.verifiedFiles.worldbook), active);
+    }
+    return draft;
   }
   if (!versionId) return "changed";
   if (draft.workingVersionId !== versionId) {
@@ -222,17 +256,15 @@ async function readBack(
   if (savedMetadata(form) !== savedMetadata(saved)) return "changed";
   // Compare the content the Worker actually stores (including name and start-pack
   // normalization), not file names, lengths, entry counts or the increment alone.
-  const [raw, stored] = await Promise.all([command.file.text(), api.authorAsset(id, versionId, command.kind)]);
+  const raw = await command.file.text();
   const expected = normalizeUploadedProjectContent(JSON.parse(raw), command.kind, {
     projectId: id,
     projectType: saved.projectType,
     projectTitle: saved.title,
   });
   const content = JSON.stringify(expected);
-  if (!active() || JSON.stringify(stored) !== content || !changedUpload(source, command.kind, saved, content))
-    return "changed";
-  const latest = await readDraft(id);
-  return latest?.rowVersion === draft.rowVersion && latest.workingVersionId === versionId ? draft : "changed";
+  if (!active() || !changedUpload(source, command.kind, saved, content)) return "changed";
+  return confirmStoredFile(draft, versionId, command.kind, content, active);
 }
 
 const receiptLabels = {
