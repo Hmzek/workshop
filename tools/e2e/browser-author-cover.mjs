@@ -100,7 +100,11 @@ async function checkVersionRefresh(page, base, png) {
     const response = await page.request.fetch(base + "/api/v1/" + path, {
       method,
       data,
-      headers: { authorization: `Bearer ${tokens.author}`, ...(before ? { "if-match": String(before) } : {}) },
+      headers: {
+        authorization: `Bearer ${tokens.author}`,
+        ...(Buffer.isBuffer(data) ? { "content-type": "image/png" } : {}),
+        ...(before ? { "if-match": String(before) } : {}),
+      },
     });
     assert(response.ok(), `version refresh setup ${method} ${path} failed with ${response.status()}`);
     return response.json();
@@ -191,7 +195,7 @@ async function checkVersionRefresh(page, base, png) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
   await page.locator(".workspace-project-row").filter({ hasText: "保留封面以外的改动" }).click();
   await stageDraft();
-  await write(project + "/versions", "POST", { title: "另一窗口的新版本" }, other.rowVersion);
+  const newer = await write(project + "/versions", "POST", { title: "另一窗口的新版本" }, other.rowVersion);
   await editor.locator("#gallery-file-0").setInputFiles(candidate);
   const [conflict] = await Promise.all([
     page.waitForResponse("**/gallery/0"),
@@ -221,6 +225,51 @@ async function checkVersionRefresh(page, base, png) {
   await editor.getByRole("button", { name: "返回我的项目" }).click();
   await page.getByRole("button", { name: "取消", exact: true }).click();
   assert((await title.inputValue()) === "冲突时保留改动", "the dirty editor still protects navigation");
+  await editor.getByRole("button", { name: "返回我的项目" }).click();
+  await page.getByRole("button", { name: "放弃并返回" }).click();
+
+  // The pending preview hides this slot's saved image. A list refresh while
+  // saving membership must not let that selection overwrite another tab.
+  const slot = project + "/gallery/0";
+  const original = await write(slot, "PUT", png, newer.rowVersion);
+  await write("collections", "POST", { title: "E2E 展示图核对" });
+  await page.goto(base);
+  await page.getByRole("button", { name: "我的项目", exact: true }).click();
+  await page.locator(".workspace-project-row").filter({ hasText: "另一窗口的新版本" }).click();
+  await openTab(editor, "封面与展示图");
+  const current = editor.getByAltText("当前展示图 1");
+  await current.waitFor();
+  const first = editor.locator(".image-picker").filter({ has: page.locator("#gallery-file-0") });
+  await first.locator("input").setInputFiles(candidate);
+  await first.getByText(/candidate.png/).waitFor();
+  await editor.locator("#gallery-file-1").setInputFiles({ ...candidate, name: "second.png" });
+  await editor.getByText(/second.png/).waitFor();
+  await openTab(editor, "合集、记录与管理");
+  await editor.getByRole("checkbox", { name: /E2E 展示图核对/ }).check();
+  const remote = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  const changed = await write(slot, "PUT", Buffer.from(remote, "base64"), original.rowVersion);
+  await Promise.all([
+    page.waitForResponse("**/me/projects"),
+    editor.getByRole("button", { name: "保存合集归属" }).click(),
+  ]);
+  await openTab(editor, "封面与展示图");
+  const warning = first.getByRole("alert");
+  await warning.waitFor();
+  const replace = first.getByRole("button", { name: "替换展示图 1" });
+  assert(await replace.isDisabled(), "the hidden replacement needs a fresh selection");
+  await first.getByText(/candidate.png/).waitFor();
+  const [second] = await Promise.all([
+    page.waitForResponse("**/gallery/1"),
+    editor.getByRole("button", { name: "上传展示图 2" }).click(),
+  ]);
+  assert(second.ok() && Number(second.request().headers()["if-match"]) === changed.rowVersion, "other slot is usable");
+  await editor.getByAltText("当前展示图 2").waitFor();
+  assert((await warning.isVisible()) && (await replace.isDisabled()), "another receipt cannot clear the conflict");
+  await first.getByRole("button", { name: "取消选择" }).click();
+  await current.waitFor();
+  await first.locator("input").setInputFiles(candidate);
+  const [retry] = await Promise.all([page.waitForResponse("**/gallery/0"), replace.click()]);
+  assert(retry.ok(), "after seeing the current image the author can explicitly replace it");
 }
 
 async function checkUncertainCover(page, editor, row, cover, zoom, pick) {

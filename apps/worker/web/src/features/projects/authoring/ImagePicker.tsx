@@ -22,6 +22,7 @@ export function ImagePicker({
   uploadLabel,
   uploadDisabled,
   disabled,
+  clearDisabled = disabled,
   currentUrl,
   currentAlt,
   emptyLabel = "暂未上传图片",
@@ -40,6 +41,7 @@ export function ImagePicker({
   uploadLabel?: string;
   uploadDisabled?: boolean;
   disabled: boolean;
+  clearDisabled?: boolean;
   currentUrl: string | null;
   currentAlt: string;
   emptyLabel?: string;
@@ -240,7 +242,7 @@ export function ImagePicker({
           <button
             type="button"
             onClick={onClear}
-            disabled={disabled}
+            disabled={clearDisabled}
             className="inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-ink disabled:opacity-45"
           >
             取消选择
