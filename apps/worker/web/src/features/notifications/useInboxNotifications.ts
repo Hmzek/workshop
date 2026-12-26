@@ -196,7 +196,8 @@ export function useInboxNotifications({
       activitySeqRef.current++;
       const reads = new Set(pendingReads.current);
       pageReads.current = reads;
-      unreadRequest.invalidate();
+      // A separate badge check can supersede just the totals while this page is in flight.
+      const totals = unreadRequest.begin();
       const current = () => session === getSessionGeneration() && pageReads.current === reads;
       if (cursor) {
         setLoadingMore(true);
@@ -218,7 +219,7 @@ export function useInboxNotifications({
         const incoming = reconcileNotificationPage(res.items, targetFilter, reads);
         setItems((previous) => (cursor ? mergeNotificationPages(previous, incoming) : incoming));
         setNextCursor(res.nextCursor);
-        if (!reads.size) {
+        if (!reads.size && totals.isCurrent()) {
           setUnreadCount(res.unreadCount);
           setUnreadByKind(res.unreadByKind);
           lastUnreadCheckAtRef.current = Date.now();
