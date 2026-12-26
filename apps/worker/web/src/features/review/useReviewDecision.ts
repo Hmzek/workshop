@@ -3,7 +3,6 @@ import { ApiError, api, formatUserError, getSessionGeneration } from "../../api"
 import { isBlockingFinding, parseCheckReport } from "./check-report";
 import { clearSubmissionSource } from "./source-files";
 import type { useReviewQueue } from "./useReviewQueue";
-import { useReviewRecheck } from "./useReviewRecheck";
 
 type ReviewDecisionOptions = Pick<
   ReturnType<typeof useReviewQueue>,
@@ -13,21 +12,15 @@ type ReviewDecisionOptions = Pick<
   | "setReason"
   | "setDecision"
   | "selectedId"
-  | "setBusy"
+  | "runReview"
   | "invalidateDetail"
-  | "setDiff"
-  | "setDiffError"
-  | "setCounts"
   | "advance"
   | "select"
   | "retryDecision"
   | "position"
   | "loadingQueue"
   | "polling"
-  | "setItems"
   | "selectedRef"
-  | "setDetail"
-  | "setPolling"
 > & { onError: (message: string) => void; onNotice: (message: string) => void };
 type DecisionConflict = {
   submissionId: string;
@@ -43,21 +36,15 @@ export function useReviewDecision({
   setReason,
   setDecision,
   selectedId,
-  setBusy,
+  runReview,
   invalidateDetail,
-  setDiff,
-  setDiffError,
-  setCounts,
   advance,
   select,
   retryDecision,
   position,
   loadingQueue,
   polling,
-  setItems,
   selectedRef,
-  setDetail,
-  setPolling,
   onError,
   onNotice,
 }: ReviewDecisionOptions) {
@@ -123,69 +110,44 @@ export function useReviewDecision({
       onError("人工批准需要填写说明（至少 1 个字符）。");
       return;
     }
-    setBusy(true);
-    try {
-      await api.adminReview(currentId, {
-        decision: currentDecision,
-        reason: trimmedReason || undefined,
-        versionId: detail.version.id,
-        manifestHash: detail.version.manifestHash ?? undefined,
-        reportHash: detail.submission.checkReportHash ?? undefined,
-      });
-      if (sessionGeneration !== getSessionGeneration()) return;
-      setDecision(null);
-      setReason("");
-      setConflict(null);
-      onNotice(currentDecision === "approve" ? "已通过审核。" : "已拒绝审核。");
-      clearSubmissionSource(currentId);
-      invalidateDetail(currentId);
-      setCounts((previous) => {
-        if (!previous) return previous;
-        const decremented = Math.max(0, previous.pending - 1);
-        return currentDecision === "approve"
-          ? { ...previous, pending: decremented, approved: previous.approved + 1 }
-          : { ...previous, pending: decremented, rejected: previous.rejected + 1 };
-      });
-      advance(currentId);
-    } catch (value) {
-      if (sessionGeneration !== getSessionGeneration()) return;
-      if (value instanceof ApiError && value.status === 409) {
-        if (selectedRef.current !== currentId) return;
-        retryDecision.current = { kind: currentDecision, versionId: detail.version.id, reason };
-        invalidateDetail(currentId);
-        setConflict({
-          submissionId: currentId,
-          title: detail.version.title,
-          versionNo: detail.version.versionNo,
-          session: sessionGeneration,
+    await runReview(async (isCurrent) => {
+      try {
+        await api.adminReview(currentId, {
+          decision: currentDecision,
+          reason: trimmedReason || undefined,
+          versionId: detail.version.id,
+          manifestHash: detail.version.manifestHash ?? undefined,
+          reportHash: detail.submission.checkReportHash ?? undefined,
         });
-        await select(currentId);
-      } else {
-        onError(formatUserError(value));
+        if (!isCurrent()) return;
+        setDecision(null);
+        setReason("");
+        setConflict(null);
+        onNotice(currentDecision === "approve" ? "已通过审核。" : "已拒绝审核。");
+        clearSubmissionSource(currentId);
+        advance(currentId, currentDecision);
+      } catch (value) {
+        if (!isCurrent()) return;
+        if (value instanceof ApiError && value.status === 409) {
+          if (selectedRef.current !== currentId) return;
+          retryDecision.current = { kind: currentDecision, versionId: detail.version.id, reason };
+          invalidateDetail(currentId);
+          setConflict({
+            submissionId: currentId,
+            title: detail.version.title,
+            versionNo: detail.version.versionNo,
+            session: sessionGeneration,
+          });
+          await select(currentId);
+        } else {
+          onError(formatUserError(value));
+        }
       }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
-
-  const recheck = useReviewRecheck({
-    detail,
-    selectedId,
-    selectedRef,
-    setBusy,
-    invalidateDetail,
-    setDiff,
-    setDiffError,
-    setDetail,
-    setItems,
-    setPolling,
-    onError,
-    onNotice,
-  });
   return {
     checking,
     decisionConflict,
-    recheck,
     routeGate,
     report,
     openDecision,

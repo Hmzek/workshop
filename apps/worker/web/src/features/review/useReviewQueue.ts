@@ -7,6 +7,7 @@ import type {
   UserFacingError,
 } from "../../api";
 import { api, formatUserErrorDetail, subscribeSessionChange } from "../../api";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useReviewPolling } from "./useReviewPolling";
 import { useReviewSelection } from "./useReviewSelection";
@@ -55,6 +56,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   const [loadingQueue, setLoadingQueue] = useState(true);
   const [queueError, setQueueError] = useState<UserFacingError | null>(null);
   const [query, setQuery] = useState("");
+  const { busy, run: runReview } = useAsyncAction();
   const queueGuard = useSessionRequestGuard();
   const loadMoreGuard = useSessionRequestGuard();
   const loadingMoreRef = useRef(false);
@@ -151,7 +153,32 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     }
   }
 
-  function advance(currentId: string): void {
+  async function recheck(): Promise<void> {
+    const { detail } = selection;
+    if (!detail || detail.submission.id !== selectedId) return;
+    const id = detail.submission.id;
+    await runReview(async (isCurrent) => {
+      invalidateDetail(id);
+      try {
+        const result = await api.adminRecheck(id);
+        if (isCurrent() && selection.acceptRecheck(detail, toQueueCheckStatus(result.status) ?? "queued")) {
+          onNotice("已重新排队检查，完成后会自动刷新当前提交。");
+        }
+      } catch (reason) {
+        if (isCurrent() && selectedRef.current === id) onError(formatUserErrorDetail(reason));
+      }
+    });
+  }
+
+  function advance(currentId: string, decision: "approve" | "reject"): void {
+    invalidateDetail(currentId);
+    setCounts((previous) => {
+      if (!previous) return previous;
+      const pending = Math.max(0, previous.pending - 1);
+      return decision === "approve"
+        ? { ...previous, pending, approved: previous.approved + 1 }
+        : { ...previous, pending, rejected: previous.rejected + 1 };
+    });
     const next = nextVisibleItem(visibleItems, currentId);
     const remaining = items.filter((item) => item.id !== currentId);
     setItems(remaining);
@@ -201,9 +228,9 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     loadMore,
     snooze,
     position,
-    setCounts,
     advance,
-    setItems,
-    setPolling,
+    busy,
+    runReview,
+    recheck,
   };
 }

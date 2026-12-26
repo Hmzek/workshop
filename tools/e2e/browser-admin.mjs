@@ -205,7 +205,7 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     await observePage(page);
     // Hold the recheck response without modifying submissions used by the later decision checks.
     const path = "**/api/v1/admin/submissions/*/recheck";
-    const release = Promise.withResolvers();
+    let release = Promise.withResolvers();
     await page.route(path, async (route) => {
       await release.promise;
       await route.fulfill({ json: { ok: true, status: "queued" } });
@@ -237,6 +237,28 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     assert((await baseline.textContent()) === original, "a different submission retains its comparison");
 
     const recheck = task.getByRole("button", { name: "重新检查" });
+    // Reopen the same submission before its recheck is accepted. Its older evidence
+    // request must not cover the new report with an error while allowing a decision.
+    await page.clock.install();
+    release = Promise.withResolvers();
+    const [posted] = await Promise.all([page.waitForRequest(path), recheck.click()]);
+    const detailUrl = posted.url().replace(/\/recheck$/, "");
+    const evidence = Promise.withResolvers();
+    const older = page.waitForResponse(detailUrl);
+    await page.route(detailUrl, async (route) => {
+      await evidence.promise;
+      await route.continue();
+    });
+    await first.click();
+    await page.getByRole("dialog", { name: /^审核 · E2E Pending ·/ }).waitFor();
+    const second = queue.filter({ hasText: "E2E Approve" });
+    await second.click();
+    await page.getByRole("dialog", { name: "审核任务", exact: true }).waitFor();
+    release.resolve();
+    await second.getByText(/排队中/).waitFor();
+    evidence.resolve();
+    await (await older).finished();
+    assert((await task.locator(".review-facts").count()) === 1, "the requeued submission retains frozen evidence");
     const comparison = Promise.withResolvers();
     const diffPath = "**/api/v1/admin/submissions/*/diff";
     let diffHandled = false;
@@ -258,8 +280,6 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
       detail.submission.routeGate = "pass";
       await route.fulfill({ response, json: detail });
     });
-    await page.clock.install();
-    await recheck.click();
     await baseline.waitFor({ state: "hidden" });
     assert(await approveButton.isDisabled(), "the selected recheck blocks approval");
     assert(await rejectButton.isDisabled(), "the selected recheck blocks rejection");

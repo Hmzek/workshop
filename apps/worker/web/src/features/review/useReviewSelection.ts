@@ -26,7 +26,6 @@ export function useReviewSelection({
   const [diffError, setDiffError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
-  const [busy, setBusy] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
@@ -114,6 +113,38 @@ export function useReviewSelection({
       if (isCurrent()) setLoadingDetail(false);
     }
   }
+  // A → B → A may have started a second load of the same frozen submission.
+  // Only the new check owns its report and comparison from this point on.
+  function acceptRecheck(previous: AdminSubmissionDetail, checkStatus: AdminSubmissionListItem["checkStatus"]) {
+    const id = previous.submission.id;
+    invalidateDetail(id);
+    const next: AdminSubmissionDetail = {
+      ...previous,
+      submission: {
+        ...previous.submission,
+        checkStatus,
+        routeGate: null,
+        checkReport: null,
+        checkReportHash: null,
+        checkError: null,
+        checkAttempts: 0,
+        reportCleanedAt: null,
+        durationMs: null,
+        checkedAt: null,
+        checkerVersion: null,
+      },
+    };
+    syncRow(next);
+    if (selectedRef.current !== id) return false;
+    selectGuard.invalidate();
+    setLoadingDetail(false);
+    setDetailError(null);
+    setDetail(next);
+    setDiff(null);
+    setDiffError(null);
+    setPolling(true);
+    return true;
+  }
   async function reloadDiff(): Promise<void> {
     const id = selectedRef.current;
     if (!id) return;
@@ -157,9 +188,8 @@ export function useReviewSelection({
     moveSelection,
     loadingDetail,
     detailError,
-    busy,
+    acceptRecheck,
     decision,
     reason,
-    setBusy,
   };
 }

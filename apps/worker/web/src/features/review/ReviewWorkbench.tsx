@@ -107,7 +107,8 @@ export function ReviewWorkbench({
   const [myRecsError, setMyRecsError] = useState<UserFacingError | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const myRecsGuard = useSessionRequestGuard();
-  const loadMyRecs = useEffectEvent(() => {
+  const withdrawGuard = useSessionRequestGuard();
+  function loadMyRecs() {
     const req = myRecsGuard.begin();
     setLoadingMyRecs(true);
     setMyRecsError(null);
@@ -129,29 +130,39 @@ export function ReviewWorkbench({
       .finally(() => {
         if (req.isCurrent()) setLoadingMyRecs(false);
       });
-  });
+  }
+  const loadInitial = useEffectEvent(loadMyRecs);
   useEffect(() => {
-    loadMyRecs();
+    loadInitial();
   }, []);
   const withdrawRec = (item: MyRecommendationsResponse["items"][number]) => {
     if (withdrawingId) return;
+    const req = withdrawGuard.begin();
     setWithdrawingId(item.id);
     void api
       .playerRecommendation(item.projectId, { projectVersionId: item.projectVersionId }, true)
       .then(
         () => {
+          if (!req.isCurrent()) return;
+          myRecsGuard.invalidate();
+          setLoadingMyRecs(false);
           setMyRecs((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.id !== item.id) } : prev));
           onNotice("编辑推荐已撤回。");
         },
-        (reason) => onError(withErrorPrefix("撤回失败：", reason)),
+        (reason) => {
+          if (req.isCurrent()) onError(withErrorPrefix("撤回失败：", reason));
+        },
       )
-      .finally(() => setWithdrawingId(null));
+      .finally(() => {
+        if (req.isCurrent()) setWithdrawingId(null);
+      });
   };
   const queue = useReviewQueue({ onError, onNotice });
   const decisionState = useReviewDecision({ ...queue, onError, onNotice });
   const evidence = useReviewEvidence({ ...queue, ...decisionState, onError, onNotice });
   const {
     refresh,
+    recheck,
     loadingQueue,
     queueError,
     counts,
@@ -169,8 +180,7 @@ export function ReviewWorkbench({
     position,
     decision,
   } = queue;
-  const { checking, decisionConflict, recheck, openDecision, manualApproval, trimmedReason, routeGate, report } =
-    decisionState;
+  const { checking, decisionConflict, openDecision, manualApproval, trimmedReason, routeGate, report } = decisionState;
   const { exporting, exportMarkdown, downloadKind } = evidence;
   const stableSelect = useStableCallback(queue.select);
   const stableReloadDiff = useStableCallback(queue.reloadDiff);
