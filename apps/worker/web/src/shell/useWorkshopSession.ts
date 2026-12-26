@@ -11,6 +11,7 @@ import {
   type UserPolicyState,
   withErrorPrefix,
 } from "../api";
+import { useSessionRequestGuard } from "../hooks/useSessionRequestGuard";
 import { type ExternalUrlOpenResult, openDeviceLoginUrl } from "../lib/install-bridge";
 import {
   beginDeviceLogin,
@@ -141,6 +142,7 @@ export function useWorkshopSession({
   const deviceLogin = useRef<DeviceLogin | null>(null);
   const promptedGeneration = useRef<number>(-1);
   const internalSessionChange = useRef(false);
+  const accountRequest = useSessionRequestGuard();
 
   useEffect(
     () => () => {
@@ -157,6 +159,7 @@ export function useWorkshopSession({
   const policyState: UserPolicyState | null = account?.policy ?? null;
 
   async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean; token: string }): Promise<void> {
+    const request = accountRequest.begin();
     if (!api.hasSession(attempt?.token)) {
       if (attempt) setLoginError({ message: STORAGE_ERROR, detail: null });
       setAccount(null);
@@ -164,7 +167,7 @@ export function useWorkshopSession({
     }
     const generation = getSessionGeneration();
     function stillCurrent(): boolean {
-      if (attempt?.signal.aborted || generation !== getSessionGeneration()) return false;
+      if (!request.isCurrent() || attempt?.signal.aborted) return false;
       // Clearing site data outside the app does not advance the in-memory generation.
       if (attempt && !api.hasSession(attempt.token)) {
         setAccount(null);
@@ -205,7 +208,6 @@ export function useWorkshopSession({
     if (activeLogin) {
       loginController.current = null;
       activeLogin.abort();
-      setNotice(null);
     }
     setLoginError(null);
     setLoginFallback(null);

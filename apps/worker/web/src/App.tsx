@@ -1,20 +1,12 @@
 import { clsx } from "clsx";
 import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import {
-  ApiError,
-  formatEmbeddedApiError,
-  formatUserErrorDetail,
-  type HomeResponse,
-  type ReportError,
-  subscribeSessionChange,
-  type UserFacingError,
-} from "./api";
+import { ApiError, type HomeResponse, subscribeSessionChange } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { RequestIdBadge } from "./components/ui/error-state";
-import { ToastViewport, useToastQueue } from "./components/ui/toast";
+import { ToastViewport } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWorkspace";
@@ -36,8 +28,10 @@ import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
+import { useAgentToolControls } from "./shell/useAgentToolControls";
 import { useInboxNavigation } from "./shell/useInboxNavigation";
 import { useProjectNavigation } from "./shell/useProjectNavigation";
+import { useHomeErrorSync, useWorkshopFeedback } from "./shell/useWorkshopFeedback";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
 import { useWorkshopSession } from "./shell/useWorkshopSession";
@@ -162,110 +156,6 @@ function useExternalUrlOpener(setNotice: (message: string) => void) {
   return { openExternalUrl, bindHostBridge, openLink };
 }
 
-function useHomeErrorSync(home: HomeLoadState, setError: ReportError) {
-  useEffect(() => {
-    if (home.status === "error") {
-      setError(formatUserErrorDetail(home.error));
-    } else if (home.status === "ready" && !home.data.site.ok) {
-      setError(formatEmbeddedApiError(home.data.site.error));
-    }
-  }, [home, setError]);
-}
-
-function useAppFeedback() {
-  const [errorState, setErrorState] = useState<UserFacingError | null>(null);
-  const setError = useCallback<ReportError>((error, detail = null, requestId = null) => {
-    if (error === null) {
-      setErrorState(null);
-    } else if (typeof error === "string") {
-      setErrorState(error ? { message: error, detail, ...(requestId ? { requestId } : {}) } : null);
-    } else {
-      setErrorState(error.message ? error : null);
-    }
-  }, []);
-  const { toasts, pushToast, dismissToast, dismissToastByKey, clearToasts } = useToastQueue();
-  const setNotice = useCallback(
-    (message: string | null) => {
-      if (message === null) {
-        clearToasts();
-        return;
-      }
-      pushToast({ message, tone: "info" });
-    },
-    [clearToasts, pushToast],
-  );
-  return {
-    error: errorState?.message ?? null,
-    errorDetail: errorState?.detail ?? null,
-    errorRequestId: errorState?.requestId ?? null,
-    setError,
-    toasts,
-    pushToast,
-    dismissToast,
-    dismissToastByKey,
-    setNotice,
-  };
-}
-
-function useAgentToolControls(
-  me: ReturnType<typeof useWorkshopSession>["me"],
-  view: ReturnType<typeof useWorkshopNavigation>["view"],
-  setView: ReturnType<typeof useWorkshopNavigation>["setView"],
-) {
-  const [initialToolSelection, setInitialToolSelection] = useState<{ id: string; nonce: number } | null>(null);
-  const toolNonceRef = useRef(0);
-  const [tokenDialogState, setTokenDialogState] = useState<{
-    open: boolean;
-    userId: string | null;
-    returnFocusSelector?: string;
-  }>({ open: false, userId: null });
-  const currentUserId = me?.id ?? null;
-  const isBanned = Boolean(me?.banned);
-
-  useEffect(() => {
-    void currentUserId;
-    void isBanned;
-    setTokenDialogState({ open: false, userId: null });
-  }, [currentUserId, isBanned]);
-
-  useEffect(() => {
-    if (view !== "toolbox") setInitialToolSelection(null);
-  }, [view]);
-
-  const openSubmissionTokenDialog = useCallback(
-    (returnFocusSelector?: string) => {
-      if (!currentUserId || isBanned) return;
-      setTokenDialogState({ open: true, userId: currentUserId, returnFocusSelector });
-    },
-    [currentUserId, isBanned],
-  );
-  const closeSubmissionTokenDialog = useCallback(() => {
-    setTokenDialogState({ open: false, userId: null });
-  }, []);
-  const clearInitialToolSelection = useCallback(() => {
-    setInitialToolSelection(null);
-  }, []);
-  const openAgentSkillTool = useCallback(() => {
-    void setView("toolbox", () => {
-      toolNonceRef.current += 1;
-      setInitialToolSelection({ id: "agent-skill", nonce: toolNonceRef.current });
-    });
-  }, [setView]);
-
-  const tokenDialogOpen =
-    tokenDialogState.open && Boolean(currentUserId) && !isBanned && tokenDialogState.userId === currentUserId;
-
-  return {
-    initialToolSelection,
-    clearInitialToolSelection,
-    tokenDialogOpen,
-    tokenDialogReturnFocusSelector: tokenDialogState.returnFocusSelector,
-    openSubmissionTokenDialog,
-    closeSubmissionTokenDialog,
-    openAgentSkillTool,
-  };
-}
-
 function renderUnavailableNotice(home: HomeLoadState, installedAvailable: boolean) {
   if (home.status !== "error" || !(home.error instanceof ApiError) || home.error.status !== 503) return null;
   if (home.error.code === "maintenance") {
@@ -320,17 +210,7 @@ function WorkshopApp() {
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
-  const {
-    error,
-    errorDetail,
-    errorRequestId,
-    setError,
-    toasts,
-    pushToast,
-    dismissToast,
-    dismissToastByKey,
-    setNotice,
-  } = useAppFeedback();
+  const { error, setError, toasts, pushToast, dismissToast, dismissToastByKey, setNotice } = useWorkshopFeedback();
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const hostToolbar = embedded && params.get("hostToolbar") === "1";
@@ -551,9 +431,7 @@ function WorkshopApp() {
           <WorkshopMessages
             site={site}
             view={view}
-            error={loginError?.message ?? error}
-            errorDetail={loginError ? loginError.detail : errorDetail}
-            errorRequestId={loginError ? loginError.requestId : errorRequestId}
+            error={loginError ?? error}
             dismissError={loginError ? dismissLoginError : () => setError(null)}
             authInviteHint={Boolean(loginError && authInviteHint)}
             pendingPolicyUser={pendingPolicyUser}

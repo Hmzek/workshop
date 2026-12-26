@@ -1,10 +1,11 @@
 import { CURRENT_POLICY_VERSION, WORKSHOP_POLICY_CLAUSES, WORKSHOP_POLICY_QUESTIONS } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, CheckCircle2, ShieldAlert } from "lucide-react";
-import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useLayoutEffect } from "react";
 import { ApiError, api, formatUserError, type MeResponse, type UserPolicyState } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 
 export interface PolicyQuizDraft {
   agreed: boolean;
@@ -36,17 +37,14 @@ export function PolicyGateDialogContent({
 }) {
   const requiresQuiz = Boolean(pendingUser && !policyState?.accepted);
   const { agreed, answers, incorrectIds, submitError } = draft;
-  const [submitting, setSubmitting] = useState(false);
+  const { busy: submitting, run } = useAsyncAction();
 
   useLayoutEffect(() => {
     submittingRef.current = submitting;
-  }, [submitting, submittingRef]);
-
-  useEffect(() => {
     return () => {
       submittingRef.current = false;
     };
-  }, [submittingRef]);
+  }, [submitting, submittingRef]);
 
   const allAnswered = WORKSHOP_POLICY_QUESTIONS.every((question) => Boolean(answers[question.id]));
 
@@ -61,31 +59,31 @@ export function PolicyGateDialogContent({
 
   async function submitQuiz(): Promise<void> {
     if (!agreed || !allAnswered || submitting) return;
-    setSubmitting(true);
-    setDraft((prev) => ({ ...prev, submitError: null, incorrectIds: [] }));
-    try {
-      const response = await api.acceptPolicy({
-        version: CURRENT_POLICY_VERSION,
-        agreed: true,
-        answers,
-      });
-      onCompleted(response.policy);
-    } catch (reason) {
-      if (reason instanceof ApiError) {
-        const details = reason.details as { incorrectQuestionIds?: unknown } | undefined;
-        const nextIncorrectIds =
-          details && Array.isArray(details.incorrectQuestionIds)
-            ? details.incorrectQuestionIds.filter((item): item is string => typeof item === "string")
-            : [];
-        const nextError = formatUserError(reason) || "提交未通过，请检查答案后重试。";
-        setDraft((prev) => ({ ...prev, incorrectIds: nextIncorrectIds, submitError: nextError }));
-      } else {
-        const nextError = formatUserError(reason);
-        setDraft((prev) => ({ ...prev, submitError: nextError }));
+    await run(async (isCurrent) => {
+      setDraft((prev) => ({ ...prev, submitError: null, incorrectIds: [] }));
+      try {
+        const response = await api.acceptPolicy({
+          version: CURRENT_POLICY_VERSION,
+          agreed: true,
+          answers,
+        });
+        if (isCurrent()) onCompleted(response.policy);
+      } catch (reason) {
+        if (!isCurrent()) return;
+        if (reason instanceof ApiError) {
+          const details = reason.details as { incorrectQuestionIds?: unknown } | undefined;
+          const nextIncorrectIds =
+            details && Array.isArray(details.incorrectQuestionIds)
+              ? details.incorrectQuestionIds.filter((item): item is string => typeof item === "string")
+              : [];
+          const nextError = formatUserError(reason) || "提交未通过，请检查答案后重试。";
+          setDraft((prev) => ({ ...prev, incorrectIds: nextIncorrectIds, submitError: nextError }));
+        } else {
+          const nextError = formatUserError(reason);
+          setDraft((prev) => ({ ...prev, submitError: nextError }));
+        }
       }
-    } finally {
-      setSubmitting(false);
-    }
+    });
   }
 
   return (
