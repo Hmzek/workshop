@@ -3,6 +3,7 @@ import { getSessionGeneration } from "../api";
 import { defaultCatalogueQuery } from "../features/catalogue/catalogueQuery";
 import {
   type CatalogueAnchor,
+  type CatalogueReady,
   captureReadingPosition,
   restoreReadingPosition,
 } from "../features/catalogue/catalogueViewport";
@@ -12,6 +13,7 @@ type Visit = Pick<WorkshopPage, "view" | "query"> & {
   overlay: boolean;
   session: number;
   top: number;
+  pages: number;
   card?: string;
   anchor?: CatalogueAnchor;
 };
@@ -53,12 +55,22 @@ export function usePageHistory(
   const replace = useRef(false);
   const overlayTop = useRef(0);
   const pending = useRef<{ page: WorkshopPage; visit: Visit } | null>(null);
-  const onCatalogueReady = useCallback(() => {
-    const target = pending.current;
-    if (target?.page !== page) return;
-    pending.current = null;
-    restore(target.visit, () => active.current === page && target.visit.session === getSessionGeneration());
-  }, [page]);
+  const onCatalogueReady = useCallback<CatalogueReady>(
+    (pages, loadMissing) => {
+      const target = pending.current;
+      if (target?.page === page) {
+        const { visit } = target;
+        const card = visit.card ?? (visit.anchor?.kind === "card" ? visit.anchor.id : undefined);
+        const current = () => active.current === page && visit.session === getSessionGeneration();
+        if (card && current() && pages < visit.pages && loadMissing(card)) return;
+        pending.current = null;
+        restore(visit, current);
+      }
+      const visible = visits.current.get(position.current);
+      if (visible && !page.detail) visible.pages = pages;
+    },
+    [page],
+  );
 
   // Capture the source before React removes the long list and the browser
   // clamps its scroll offset to the height of the new workspace.
@@ -113,6 +125,7 @@ export function usePageHistory(
       overlay: Boolean(page.detail && !page.detail.direct && (push || current?.overlay)),
       session: getSessionGeneration(),
       top: window.scrollY,
+      pages: 1,
     });
     const back = catalogue.current;
     if (
@@ -189,10 +202,17 @@ export function usePageHistory(
       const card = event.target.closest<HTMLElement>("[data-project-id]");
       if (card) current.card = card.dataset.projectId;
     }
+    // A reader acting on the newly visible list takes precedence over a late return.
+    const cancelRestore = () => {
+      pending.current = null;
+    };
+    const interactions = ["pointerdown", "keydown", "wheel"];
+    for (const event of interactions) document.addEventListener(event, cancelRestore, true);
     document.addEventListener("focusin", trackCard);
     window.addEventListener("popstate", traverse);
     return () => {
       history.scrollRestoration = restoration;
+      for (const event of interactions) document.removeEventListener(event, cancelRestore, true);
       document.removeEventListener("focusin", trackCard);
       window.removeEventListener("popstate", traverse);
     };

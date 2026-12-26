@@ -23,7 +23,7 @@ import {
 import type { HomeLoadState, PublicRefresh } from "../../shell/useWorkshopHome";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
 import type { CatalogueQuery } from "./catalogueQuery";
-import { catalogueHeaderBottom } from "./catalogueViewport";
+import { type CatalogueReady, catalogueHeaderBottom } from "./catalogueViewport";
 import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 import { type CatalogueFirstPage, cataloguePublicationKey, useCatalogueUpdates } from "./useCatalogueUpdates";
 
@@ -94,7 +94,7 @@ export function useCatalogue({
   refresh,
 }: {
   query: CatalogueQuery;
-  onReady: () => void;
+  onReady: CatalogueReady;
   setQuery: Dispatch<SetStateAction<CatalogueQuery>>;
   enabled: boolean;
   setError: ReportError;
@@ -145,6 +145,7 @@ export function useCatalogue({
     applyUpdate,
   } = useCatalogueProjects({
     enabled,
+    onReady,
     setError,
     initialHome,
     listRetry,
@@ -153,9 +154,6 @@ export function useCatalogue({
     filters,
     effectivePeriod,
   });
-  useLayoutEffect(() => {
-    if (enabled && !listLoading && !refreshingPublications) onReady();
-  }, [enabled, listLoading, refreshingPublications, onReady]);
   const updateCounts = useCallback<CatalogueState["updateCounts"]>(
     (id, counts) => {
       setProjects((previous) => {
@@ -197,6 +195,7 @@ export function useCatalogue({
 
 function useCatalogueProjects({
   enabled,
+  onReady,
   setError,
   initialHome,
   listRetry,
@@ -206,6 +205,7 @@ function useCatalogueProjects({
   effectivePeriod,
 }: {
   enabled: boolean;
+  onReady: CatalogueReady;
   setError: ReportError;
   initialHome: HomeLoadState | null;
   listRetry: number;
@@ -228,7 +228,7 @@ function useCatalogueProjects({
   const generationRef = useRef(0);
   const getSettled = useEffectEvent(() => settled);
   const loadingMoreRef = useRef(false);
-  const hasMorePagesRef = useRef(false);
+  const loadedCursors = useRef(new Set<string>());
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const initialHomeAvailable = useRef(true);
@@ -237,7 +237,7 @@ function useCatalogueProjects({
 
   const accept = useCallback(
     (request: CatalogueRequest, result: ProjectListResponse, checkedAt: number, freshUntil: number) => {
-      hasMorePagesRef.current = false;
+      loadedCursors.current.clear();
       setProjects(result.items);
       setNextCursor(result.nextCursor);
       setTotal(result.total);
@@ -258,7 +258,7 @@ function useCatalogueProjects({
     canReplace: () => !loadingMoreRef.current,
     canApplyQuietly: () => {
       const toolbar = toolbarRef.current;
-      if (!toolbar || hasMorePagesRef.current || toolbar.closest("[inert]")) return false;
+      if (!toolbar || loadedCursors.current.size > 0 || toolbar.closest("[inert]")) return false;
       if (gridRef.current?.contains(document.activeElement)) return false;
       if (document.querySelector('[aria-modal="true"], dialog[open], .card-more[open]')) return false;
       return toolbar.getBoundingClientRect().top >= catalogueHeaderBottom(toolbar);
@@ -347,7 +347,7 @@ function useCatalogueProjects({
       .projects(buildProjectRequest(filtersRef.current, effectivePeriod, nextCursor))
       .then((result) => {
         if (generation !== generationRef.current) return;
-        hasMorePagesRef.current = true;
+        loadedCursors.current.add(nextCursor);
         setProjects((previous) => appendUniqueProjects(previous, result.items));
         setNextCursor(result.nextCursor);
         setTotal(result.total);
@@ -361,6 +361,29 @@ function useCatalogueProjects({
         setLoadingMore(false);
       });
   }, [enabled, listLoading, refreshingPublications, loadedQuery, queryKey, nextCursor, effectivePeriod]);
+
+  useLayoutEffect(() => {
+    if (!enabled || listLoading || refreshingPublications || loadingMore || loadedQuery !== queryKey) return;
+    onReady(1 + loadedCursors.current.size, (id) => {
+      // A return may read only fresh cursors in this query. Never retry a failed page automatically.
+      if (!nextCursor || loadMoreError || loadedCursors.current.has(nextCursor) || projects.some((p) => p.id === id))
+        return false;
+      loadMore();
+      return true;
+    });
+  }, [
+    enabled,
+    listLoading,
+    refreshingPublications,
+    loadingMore,
+    loadedQuery,
+    queryKey,
+    onReady,
+    nextCursor,
+    loadMoreError,
+    projects,
+    loadMore,
+  ]);
 
   return {
     projects,

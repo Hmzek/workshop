@@ -1,3 +1,4 @@
+export type CatalogueReady = (pages: number, loadMissing: (id: string) => boolean) => void;
 export type CatalogueAnchor = { kind: "keep" | "toolbar" } | { kind: "card"; id: string; top: number };
 
 export function catalogueHeaderBottom(catalogue: HTMLElement): number {
