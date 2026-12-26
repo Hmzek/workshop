@@ -330,6 +330,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     entry,
     form,
     saved: savedFormObj,
+    verifiedFiles: inventory.verifiedFiles,
     coverUrl: openedCoverUrl.current,
     metadataDirty,
     savedEstimateForm,

@@ -1,6 +1,7 @@
-import { normalizeUploadedProjectContent } from "@workshop/domain";
+import { markWorldbookNames, normalizeUploadedProjectContent, type ProjectEntryKind } from "@workshop/domain";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm, projectForm } from "../projectMetadata";
+import type { SavedRawAssets } from "./CurrentVersionEntries";
 
 export type EditorRefresh =
   | "publication"
@@ -11,7 +12,12 @@ export type EditorRefresh =
 export type DraftCommand =
   | { kind: "submit"; body: Parameters<typeof api.submitProject>[3] }
   | { kind: "worldbook" | "regex" | "start"; file: File };
-type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata" };
+type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata"; previous: ProjectForm };
+export type DraftSource = {
+  entry: AuthorProject;
+  saved: ProjectForm;
+  verifiedFiles: SavedRawAssets | null;
+};
 export type Recovery = {
   verifyLabel: string;
   retryLabel?: string;
@@ -121,15 +127,48 @@ async function historicalSubmission(original: AuthorProject, versionId: string, 
   };
 }
 
+// A successful write can leave whitespace in the editor that the Worker
+// trimmed. Compare the values represented by a read, not the two input strings.
+function savedMetadata(form: ProjectForm) {
+  return JSON.stringify(
+    metadataPayload({
+      ...form,
+      title: form.title.trim(),
+      versionLabel: form.versionLabel.trim(),
+      schemaVersion: form.schemaVersion.trim(),
+      discordThreadUrl: form.discordThreadUrl.trim(),
+    }),
+  );
+}
+
+// A matching file that was already present cannot explain a newer row. The
+// earlier metadata step can itself rename the book before its PUT starts.
+function changedUpload(source: DraftSource, kind: ProjectEntryKind, saved: ProjectForm, expected: string) {
+  if (!source.verifiedFiles) return false;
+  const previous = source.verifiedFiles[kind];
+  if (previous === undefined) return source.entry.project.entries[kind] === 0;
+  if (JSON.stringify(previous) === expected) return false;
+  if (kind !== "worldbook" || (source.saved.title === saved.title && source.saved.projectType === saved.projectType))
+    return true;
+  const renamed = structuredClone(previous);
+  markWorldbookNames(
+    renamed,
+    { projectTitle: saved.title, projectType: saved.projectType },
+    { projectTitle: source.saved.title, projectType: source.saved.projectType },
+  );
+  return JSON.stringify(renamed) !== expected;
+}
+
 async function readBack(
   command: DraftWrite,
-  original: AuthorProject,
+  source: DraftSource,
   versionId: string | null,
   before: number,
   saved: ProjectForm,
   coverUrl: string | null,
   active: () => boolean,
 ): Promise<AuthorProject | { history: string } | "unchanged" | "changed"> {
+  const original = source.entry;
   const id = original.project.id;
   const draft = await readDraft(id);
   if (!active() || !draft || draft.rowVersion < before) return "changed";
@@ -150,9 +189,15 @@ async function readBack(
       draft.project.coverUrl !== coverUrl
     )
       return "changed";
-    return JSON.stringify(metadataPayload(projectForm(draft.project, draft))) === JSON.stringify(metadataPayload(saved))
-      ? draft
-      : "changed";
+    const expected = savedMetadata(saved);
+    if (command.kind === "metadata") {
+      // The server may have normalized earlier input. A preceding cover PUT
+      // has already saved its crop, so that alone cannot prove this PATCH.
+      const { coverPositionX, coverPositionY, coverZoom } = command.previous;
+      const opened = { ...projectForm(original.project, original), coverPositionX, coverPositionY, coverZoom };
+      if (savedMetadata(command.previous) === expected || savedMetadata(opened) === expected) return "changed";
+    }
+    return savedMetadata(projectForm(draft.project, draft)) === expected ? draft : "changed";
   }
   if (!versionId) return "changed";
   if (draft.workingVersionId !== versionId) {
@@ -170,7 +215,7 @@ async function readBack(
     return "changed";
   const form = projectForm(draft.project, draft);
   if (command.kind === "worldbook") form.authorTokenEstimate = saved.authorTokenEstimate;
-  if (JSON.stringify(form) !== JSON.stringify(saved)) return "changed";
+  if (savedMetadata(form) !== savedMetadata(saved)) return "changed";
   // Compare the content the Worker actually stores (including name and start-pack
   // normalization), not file names, lengths, entry counts or the increment alone.
   const [raw, stored] = await Promise.all([command.file.text(), api.authorAsset(id, versionId, command.kind)]);
@@ -179,7 +224,9 @@ async function readBack(
     projectType: saved.projectType,
     projectTitle: saved.title,
   });
-  if (!active() || JSON.stringify(stored) !== JSON.stringify(expected)) return "changed";
+  const content = JSON.stringify(expected);
+  if (!active() || JSON.stringify(stored) !== content || !changedUpload(source, command.kind, saved, content))
+    return "changed";
   const latest = await readDraft(id);
   return latest?.rowVersion === draft.rowVersion && latest.workingVersionId === versionId ? draft : "changed";
 }
@@ -192,8 +239,7 @@ const receiptLabels = {
 } as const;
 
 export function recoverDraftWrite(
-  context: {
-    entry: AuthorProject;
+  context: DraftSource & {
     setRecovery: (next: Recovery | null) => void;
     setBusy: (busy: boolean) => void;
     onError: (message: string) => void;
@@ -249,7 +295,7 @@ export function recoverDraftWrite(
       }
       let result: Awaited<ReturnType<typeof readBack>>;
       try {
-        result = await readBack(command, entry, versionId, before, saved, coverUrl, isCurrent);
+        result = await readBack(command, context, versionId, before, saved, coverUrl, isCurrent);
       } catch {
         if (isCurrent()) prompt("暂时读不到服务器上的草稿。请稍后重新核对，不会重复写入。");
         return;

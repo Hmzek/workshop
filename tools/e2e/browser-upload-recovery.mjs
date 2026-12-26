@@ -50,6 +50,81 @@ function makeRegexJson(name) {
   ]);
 }
 
+async function putFile(api, path, body, rowVersion) {
+  const result = await api(
+    path,
+    { method: "PUT", headers: { "content-type": "application/json", "if-match": String(rowVersion) }, body },
+    tokens.author,
+  );
+  assert(result.response.status === 200, `upload ${path}: ${result.response.status}`);
+  return JSON.parse(result.body).rowVersion;
+}
+
+async function checkUnchangedInput({ base, browser, observePage, api }) {
+  for (const metadata of [false, true]) {
+    const title = metadata ? "E2E 同值核对 · 简介" : "E2E 同值核对 · 世界书";
+    const draft = await createDraftProject(api, title);
+    const project = `/api/v1/projects/${draft.project.id}`;
+    const files = `${project}/versions/${draft.workingVersionId}/files`;
+    const book = makeWorldbookJson("原条目", "保持原内容");
+    const before = await putFile(api, files + "/worldbook", book, draft.rowVersion);
+    const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title);
+    try {
+      if (metadata) {
+        await editor
+          .getByRole("tab", { name: /^作品资料/ })
+          .first()
+          .click();
+        // A blank summary and no summary send the same metadata.
+        await editor.getByRole("textbox", { name: /卡片简介/ }).fill(" ");
+        await editor
+          .getByRole("tab", { name: /^版本更新与文件/ })
+          .first()
+          .click();
+      } else {
+        await editor.locator("#worldbook-file").setInputFiles({
+          name: "same.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(book),
+        });
+      }
+      await editor.locator("#regex-file").setInputFiles({
+        name: "pending.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(makeRegexJson("本页")),
+      });
+      await editor.getByRole("button", { name: "核对送审", disabled: false }).waitFor();
+      const endpoint = metadata ? project : files + "/worldbook";
+      const writes = [];
+      page.on("request", (req) => {
+        if (req.method() !== "GET" && req.url().includes(project)) writes.push(req.method());
+      });
+      await page.route("**" + endpoint, (route) => route.fulfill({ status: 504 }), { times: 1 });
+      await editor.getByRole("button", { name: "保存草稿", exact: true }).click();
+      const verify = editor.getByRole("button", {
+        name: metadata ? "核对保存结果" : "核对上传结果",
+        disabled: false,
+      });
+      await verify.waitFor();
+      const other = makeRegexJson("另一页");
+      await putFile(api, files + "/regex", other, before);
+      const [read] = await Promise.all([page.waitForResponse("**/me/projects"), verify.click()]);
+      await read.finished();
+      await verify.waitFor();
+      assert(writes.join() === (metadata ? "PATCH" : "PUT"), "verification must not continue the write queue");
+      assert(await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled(), "save stays locked");
+      await editor
+        .getByRole("region", { name: "正则" })
+        .getByText(/pending\.json/)
+        .waitFor();
+      const stored = await api(files + "/regex", {}, tokens.author);
+      assert(stored.response.ok && stored.body === other, "other window's regex survives");
+    } finally {
+      await closeContext(context);
+    }
+  }
+}
+
 async function checkReopenBeforeReceipt(page, editor, project) {
   const endpoint = "**/api/v1/projects/" + project.id;
   const release = Promise.withResolvers();
@@ -222,6 +297,8 @@ export async function runUploadRecoveryChecks(ctx) {
 
       const saveBtn = editor.getByRole("button", { name: "保存草稿", exact: true });
       const submitBtn = editor.getByRole("button", { name: "核对送审", exact: true });
+      // Start from the verified empty draft, after its saved-file reads finish.
+      await editor.getByRole("button", { name: "核对送审", disabled: false }).waitFor();
       const [lostRes] = await Promise.all([
         page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
         saveBtn.click(),
@@ -254,6 +331,8 @@ export async function runUploadRecoveryChecks(ctx) {
       await closeContext(context);
     }
   });
+
+  await check("verifying unchanged input never adopts another window's regex revision", () => checkUnchangedInput(ctx));
 
   for (const receipt of ["normal", "lost", "retry"]) {
     await check(`pre-submit flush reports unmatched Token annotations after ${receipt} upload receipt`, async () => {
@@ -379,20 +458,12 @@ export async function runUploadRecoveryChecks(ctx) {
 
           // Simulate another window committing a different worldbook to the same working version.
           const otherBook = makeWorldbookJson("窗口B条目", "来自另一窗口的内容，不可被覆盖");
-          const otherRes = await api(
+          await putFile(
+            api,
             `/api/v1/projects/${project.id}/versions/${workingVersionId}/files/worldbook`,
-            {
-              method: "PUT",
-              headers: {
-                "content-type": "application/json",
-                "content-length": String(Buffer.byteLength(otherBook)),
-                "if-match": String(rowVersion),
-              },
-              body: otherBook,
-            },
-            tokens.author,
+            otherBook,
+            rowVersion,
           );
-          assert(otherRes.response.status === 200, `other window upload ${otherRes.response.status}: ${otherRes.body}`);
 
           await verifyBtn.click();
           await page.getByText(/服务器上的草稿与本次操作不符，未覆盖任何资料/).waitFor({ state: "visible" });

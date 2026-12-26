@@ -5,6 +5,7 @@ import { type AuthorProject, api, formatUserError, getSessionGeneration } from "
 import { authorTokenEstimateToForm, metadataPayload, type ProjectForm } from "../projectMetadata";
 import {
   type DraftCommand,
+  type DraftSource,
   type EditorRefresh,
   noteWrite,
   outcomeUnknown,
@@ -17,10 +18,8 @@ import { coverAssetUrl, type useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
 
-export interface DraftFlushContext {
-  entry: AuthorProject;
+export interface DraftFlushContext extends DraftSource {
   form: ProjectForm;
-  saved: ProjectForm;
   coverUrl: string | null;
   savedEstimateForm: ProjectForm["authorTokenEstimate"];
   metadataDirty: boolean;
@@ -218,7 +217,7 @@ export async function runRecoverableDraftFlush(
       if (!isCurrent()) return false;
       if (!outcomeUnknown(error)) throw error;
       recoverDraftWrite(operation, scope, {
-        command: { kind: "metadata" },
+        command: { kind: "metadata", previous: saved },
         versionId,
         before,
         saved: patch,
