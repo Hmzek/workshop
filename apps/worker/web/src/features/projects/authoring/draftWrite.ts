@@ -15,6 +15,7 @@ type DraftWrite = DraftCommand | { kind: "version" } | { kind: "metadata" };
 export type Recovery = {
   verifyLabel: string;
   retryLabel: string;
+  resumeOnly: boolean;
   message: string;
   verify: () => Promise<void>;
   retry?: (() => Promise<void>) | undefined;
@@ -141,7 +142,7 @@ async function readBack(
 const receiptLabels = {
   submit: ["送审结果", "重试送审", "未收到送审结果。请先核对，避免重复提交。"],
   upload: ["上传结果", "重试上传", "未收到上传结果。请先核对，避免重复上传。"],
-  version: ["新版本", "继续编辑", "未收到建稿结果。请先核对，避免重复创建。"],
+  version: ["新版本", "继续操作", "未收到建稿结果。请先核对，避免重复创建。"],
   metadata: ["保存结果", "继续编辑", "未收到资料保存结果。请先核对，避免重复保存。"],
 } as const;
 
@@ -174,6 +175,7 @@ export function recoverDraftWrite(
   const prompt = (message: string, unchanged = false) =>
     setRecovery({
       verifyLabel: "核对" + subject,
+      resumeOnly: !retry,
       retryLabel,
       message,
       verify: () => run(false),
@@ -209,7 +211,10 @@ export function recoverDraftWrite(
       }
       if (!isCurrent()) return;
       if (result === "unchanged") {
-        prompt("仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本" + (retry ? "重试。" : "继续编辑。"), true);
+        prompt(
+          "仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本" + (retry ? "重试。" : retryLabel + "。"),
+          true,
+        );
       } else if (result === "changed") {
         prompt("服务器上的草稿与本次操作不符，未覆盖任何资料。请复制未保存的文字，再返回列表重新打开项目核对。");
       } else if ("history" in result) {

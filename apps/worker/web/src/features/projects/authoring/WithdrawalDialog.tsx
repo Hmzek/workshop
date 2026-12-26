@@ -3,6 +3,7 @@ import { formatUserError } from "../../../api";
 import { Alert } from "../../../components/ui/alert";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
+import { outcomeUnknown } from "./draftWrite";
 import { useActionConflict } from "./useActionConflict";
 
 function focusFailure(element: HTMLDivElement | null) {
@@ -30,7 +31,8 @@ export function WithdrawalDialog({
     try {
       await onConfirm();
     } catch (reason) {
-      if (!conflict.reject(reason)) setError(formatUserError(reason));
+      if (outcomeUnknown(reason)) conflict.requireRead("撤回结果尚未确认。请先刷新项目，避免重复撤回。");
+      else if (!conflict.reject(reason)) setError(formatUserError(reason));
     }
   }
 

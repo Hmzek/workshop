@@ -55,8 +55,13 @@ export function useLazyVersionFork(input: {
     setRowVersion((current) => Math.max(current, next));
   }
 
-  async function ensureEditableVersion(operation: DraftFlushOperation): Promise<EditableVersionTarget | null> {
-    if (access.readOnly) return null;
+  async function ensureEditableVersion(
+    operation: DraftFlushOperation,
+    manual = false,
+  ): Promise<EditableVersionTarget | null> {
+    // An explicit new version is allowed during review. The frozen source
+    // itself must remain read-only for every ordinary save or upload.
+    if (manual ? !access.underReview || !canAuthor || archived || access.hiddenPublished : access.readOnly) return null;
     const scope = captureDraftFlushScope(operation.assets);
     const saved = workingVersionId ? operation.saved : operation.form;
     const create = async () => {
@@ -67,12 +72,12 @@ export function useLazyVersionFork(input: {
     };
     function apply({ versionId, rowVersion: next }: { versionId: string; rowVersion: number }) {
       if (!scope.isCurrent()) return;
-      acceptVersion(versionId, next);
+      if (!manual) acceptVersion(versionId, next);
       if (!workingVersionId) operation.setSavedForm(JSON.stringify(saved));
     }
 
     try {
-      if (!workingVersionId) {
+      if (!workingVersionId || manual) {
         const first = await create();
         apply(first);
         return { ...first, forked: true };
@@ -102,7 +107,12 @@ export function useLazyVersionFork(input: {
           if (!draft.workingVersionId) return;
           apply({ versionId: draft.workingVersionId, rowVersion: draft.rowVersion });
           await operation.onRefresh({ confirmed: draft });
-          if (scope.isCurrent()) operation.onNotice("已核对到新版本，已保留本页修改。请确认后继续操作。");
+          if (scope.isCurrent())
+            operation.onNotice(
+              manual
+                ? "已核对到新版本，可继续修改资料与上传文件。"
+                : "已核对到新版本，已保留本页修改。请确认后继续操作。",
+            );
         },
       });
       return null;

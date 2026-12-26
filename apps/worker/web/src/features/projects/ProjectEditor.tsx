@@ -31,7 +31,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
     onWithdrawAndEdit,
     onWithdrawOnly,
     visibilityRecovery,
-    onNewVersion,
+    confirmNewVersion,
   } = props;
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
@@ -65,8 +65,8 @@ export function ProjectEditor(props: ProjectEditorProps) {
         onBack={onBack}
         onPreview={onPreview}
         onSave={() => void state.save()}
-        onNewVersion={onNewVersion}
-        onCreateFirstVersion={() => void state.actions.createFirstVersion()}
+        onNewVersion={() => void state.actions.createVersion(confirmNewVersion)}
+        onCreateFirstVersion={() => void state.actions.createVersion()}
         onSubmit={state.actions.submit}
         onSelectTab={state.selectTab}
       />
@@ -137,7 +137,11 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
   return (
     <>
       {state.recovery ? (
-        <RecoveryFooter recovery={state.recovery} writing={state.writing} retryAllowed={canAuthor && !state.readOnly} />
+        <RecoveryFooter
+          recovery={state.recovery}
+          writing={state.writing}
+          retryAllowed={canAuthor && (!state.readOnly || state.recovery.resumeOnly)}
+        />
       ) : canAuthor ? (
         <>
           {state.readiness ? (

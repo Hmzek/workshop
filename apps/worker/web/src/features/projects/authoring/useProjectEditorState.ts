@@ -1,3 +1,4 @@
+import type { CoverCrop } from "@workshop/contracts";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AuthorCollection,
@@ -66,7 +67,7 @@ export interface ProjectEditorProps {
   visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   acknowledgedRowVersion?: number | null;
-  onNewVersion?: () => void;
+  confirmNewVersion?: () => Promise<boolean>;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   checkCover: boolean;
@@ -332,11 +333,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
-  const onCoverUploaded = (
-    file: File,
-    key: string,
-    crop: { coverPositionX: number; coverPositionY: number; coverZoom: number },
-  ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
+  const onCoverUploaded = (file: File, key: string, crop: CoverCrop) =>
+    applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
   const worldbookEstimateDirty =
     metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
   const draftWrite = {
@@ -371,7 +369,10 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   };
-  const sharedDraftWrite = { ...draftWrite, ensureEditableVersion: () => ensureEditableVersion(draftWrite) };
+  const sharedDraftWrite = {
+    ...draftWrite,
+    ensureEditableVersion: (manual = false) => ensureEditableVersion(draftWrite, manual),
+  };
   const { save, feedback } = useDraftMetadataActions({
     ...sharedDraftWrite,
     onBeforeLocate: (field) =>
@@ -420,7 +421,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     activeTab,
     lock,
     readOnly,
-    allowNewVersion: Boolean(props.onNewVersion),
+    allowNewVersion: Boolean(props.confirmNewVersion),
     workingVersionId,
     form,
     anyBusy,

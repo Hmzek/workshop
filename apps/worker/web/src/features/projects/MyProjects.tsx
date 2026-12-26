@@ -1,14 +1,7 @@
 import { clsx } from "clsx";
 import { Bot, Plus, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  type AuthorProject,
-  api,
-  formatUserErrorDetail,
-  type ProjectSummary,
-  type ReportRequiredError,
-  withErrorPrefix,
-} from "../../api";
+import { type AuthorProject, api, type ProjectSummary, type ReportRequiredError, withErrorPrefix } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 import {
@@ -25,6 +18,7 @@ import {
 import { CollectionsManager } from "../collections/CollectionsManager";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import { noteWrite, outcomeUnknown } from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/editorState";
 import type { useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
@@ -148,8 +142,8 @@ export function MyProjects({
     returnToList();
   }
 
-  async function createVersion(entry: AuthorProject): Promise<void> {
-    if (busy) return;
+  async function confirmNewVersion(): Promise<boolean> {
+    if (busy) return false;
     if (dirty) {
       const ok = await confirm({
         title: "放弃未保存的内容并新建版本？",
@@ -158,18 +152,9 @@ export function MyProjects({
         tone: "danger",
         dedupeKey: "projects-create-version",
       });
-      if (!ok || busyRef.current) return;
+      return ok && !busyRef.current;
     }
-    setBusy(true);
-    try {
-      await api.createVersion(entry.project.id, entry.rowVersion, metadataPayload(projectForm(entry.project, entry)));
-      onNotice("已创建新版本，现在可以修改资料与上传文件。");
-      await refresh();
-    } catch (reason) {
-      onError(formatUserErrorDetail(reason));
-    } finally {
-      setBusy(false);
-    }
+    return true;
   }
 
   async function confirmBannerWithdraw(): Promise<void> {
@@ -207,7 +192,10 @@ export function MyProjects({
           );
           onNotice("已撤回审核并创建新版本，可直接继续修改。");
         } catch (versionError) {
-          onError(withErrorPrefix("审核已撤回，请点击「新建版本」继续修改：", versionError));
+          if (outcomeUnknown(versionError)) {
+            noteWrite(entry.project.id, withdrawn.rowVersion);
+            onError("审核已撤回，新版本创建结果尚未确认。请先核对当前草稿，避免重复创建。");
+          } else onError(withErrorPrefix("审核已撤回，新版本未能创建。", versionError));
         }
       } else if (action === "reuse") {
         onNotice("已撤回上次提交，可继续编辑现有草稿。");
@@ -279,7 +267,7 @@ export function MyProjects({
                 ? acknowledgedWrite.rowVersion
                 : null
             }
-            onNewVersion={() => void createVersion(selected)}
+            confirmNewVersion={confirmNewVersion}
             onRefresh={refresh}
             uploadCoverFile={coverWrites.upload}
             checkCover={checkCover}

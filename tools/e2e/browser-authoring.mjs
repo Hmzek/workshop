@@ -817,13 +817,39 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await editor.getByRole("button", { name: /^预计转人工 / }).waitFor();
   await button("核对送审").click();
   await button("忽略阻断，提交人工审核").click();
-  const [created] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/versions") && r.request().method() === "POST"),
-    button("新建版本").click(),
-  ]);
-  const { versionId } = await created.json();
+  // A lost withdrawal must turn confirmation into a read. Keep the actual
+  // submission pending so the author can choose to start a separate version.
+  const writes = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/(withdraw|versions)$/.test(request.url()))
+      writes.push(request.url().split("/").at(-1));
+  });
+  await page.route("**/withdraw", (route) => route.fulfill({ status: 504, body: "lost withdrawal" }), { times: 1 });
+  await button("撤回审核并继续修改").click();
+  await button("确认撤回并修改").click();
+  await button("刷新项目").click();
+  await button("刷新项目").waitFor({ state: "hidden" });
+  assert(writes.join() === "withdraw", "refresh must not withdraw again or create a draft");
+
+  let versionId;
+  await page.route(
+    "**/versions",
+    async (route) => {
+      const created = await route.fetch();
+      assert(created.status() === 201, "new version committed");
+      versionId = (await created.json()).versionId;
+      await route.fulfill({ status: 504, body: "lost version receipt" });
+    },
+    { times: 1 },
+  );
+  await button("新建版本").click();
+  await button("核对新版本").click();
   const reuse = button("撤回并继续编辑现有草稿");
   await reuse.waitFor();
+  assert(
+    writes.join() === "withdraw,versions",
+    "verification must preserve the pending review and create only one version",
+  );
   await openEditorTab(editor, "合集、记录与管理");
   const pending = editor.locator(".submission-item").first();
   const submittedAt = await pending.getByText(/^提交于 /).textContent();

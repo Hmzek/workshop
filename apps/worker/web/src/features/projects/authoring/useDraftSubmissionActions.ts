@@ -24,7 +24,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   rowVersion: number;
   busy: boolean;
   readOnly: boolean;
-  ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
+  ensureEditableVersion: (manual?: boolean) => Promise<EditableVersionTarget | null>;
   dirty: boolean;
   galleryPending: boolean;
   onEntryDeleted: (versionId: string, rowVersion: number) => void;
@@ -345,15 +345,20 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     onError,
   } = options;
 
-  async function createFirstVersion(): Promise<void> {
-    if (busy || workingVersionId || readOnly || !form.projectType) return;
-    if (options.metadataFeedback.first) return options.metadataFeedback.locate();
+  async function createVersion(confirmNewVersion?: () => Promise<boolean>): Promise<void> {
+    if (busy) return;
     const { session, isCurrent } = captureDraftFlushScope(assets);
+    if (workingVersionId) {
+      if (!confirmNewVersion || !readOnly || !(await confirmNewVersion()) || !isCurrent()) return;
+    } else {
+      if (readOnly || !form.projectType) return;
+      if (options.metadataFeedback.first) return options.metadataFeedback.locate();
+    }
     setBusy(true);
     try {
-      const target = await ensureEditableVersion();
+      const target = await ensureEditableVersion(Boolean(workingVersionId));
       if (!target || !isCurrent()) return;
-      onNotice("已创建新版本，现在可以上传文件。");
+      onNotice(workingVersionId ? "已创建新版本，现在可以修改资料与上传文件。" : "已创建新版本，现在可以上传文件。");
       await onRefresh({
         written: "已创建新版本。",
         id: entry.project.id,
@@ -470,5 +475,5 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     setConfirm(true);
   }
 
-  return { ...uploads, createFirstVersion, sendSubmission, confirmWithdrawSubmission, submit };
+  return { ...uploads, createVersion, sendSubmission, confirmWithdrawSubmission, submit };
 }
