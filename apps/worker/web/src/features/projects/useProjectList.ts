@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AuthorCollection,
   type AuthorProject,
@@ -260,6 +260,10 @@ function usePendingSubmissionPoll(
 }
 
 type RefreshScope = "visibility" | "collection" | "collectionWrite" | EditorRefresh;
+function applyMembership(items: AuthorProject[], membership: string, collectionIds: string[]) {
+  return items.map((item) => (item.project.id === membership ? { ...item, collectionIds } : item));
+}
+
 function confirmWrite(
   items: AuthorProject[],
   receipt: Extract<EditorRefresh, { written: string }>,
@@ -342,6 +346,14 @@ export function useProjectList({
   const [returnedId, setReturnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const refreshGeneration = useRef(0);
+  const listMounted = useRef(true);
+  useLayoutEffect(() => {
+    listMounted.current = true;
+    return () => {
+      listMounted.current = false;
+      refreshGeneration.current += 1;
+    };
+  }, []);
   const reportError = useRef(onError);
   useEffect(() => {
     reportError.current = onError;
@@ -349,6 +361,10 @@ export function useProjectList({
 
   const refresh = useCallback(
     async (scope?: RefreshScope): Promise<void> => {
+      // Confirmed writes can outlive an editor. Only its live list should reload private data.
+      const deleted = typeof scope === "object" && "deleted" in scope ? scope : null;
+      if (scope === "publication" || deleted?.publication) onPublication();
+      if (!listMounted.current) return;
       if (typeof scope === "object" && "confirmed" in scope) {
         const draft = scope.confirmed;
         setItems((current) =>
@@ -358,24 +374,18 @@ export function useProjectList({
         );
         return;
       }
-      const deleted = typeof scope === "object" && "deleted" in scope ? scope : null;
       const receipt = typeof scope === "object" && "written" in scope ? scope : null;
       if (deleted) {
         setItems((current) => current.filter((it) => it.project.id !== deleted.deleted));
         clearSelection((id) => id !== deleted.deleted);
       }
-      if (scope === "publication" || deleted?.publication) onPublication();
       const generation = ++refreshGeneration.current;
       const sessionGeneration = getSessionGeneration();
       const isCurrent = () => generation === refreshGeneration.current && sessionGeneration === getSessionGeneration();
       // Invalidate before reading so a superseding refresh must also obtain a fresh list.
       if (typeof scope === "object" && "membership" in scope) {
         // The PUT receipt confirms membership even if either follow-up read fails.
-        setItems((current) =>
-          current.map((item) =>
-            item.project.id === scope.membership ? { ...item, collectionIds: scope.collectionIds } : item,
-          ),
-        );
+        setItems((current) => applyMembership(current, scope.membership, scope.collectionIds));
         setCollectionsStale(true);
       } else if (scope === "collectionWrite") setCollectionsStale(true);
       setLoading(true);
@@ -384,32 +394,31 @@ export function useProjectList({
       try {
         const [projectsSettled, collectionsSettled] = await Promise.allSettled([api.myProjects(), api.myCollections()]);
         if (!isCurrent()) return;
+        if (
+          projectsSettled.status === "fulfilled" &&
+          receipt &&
+          !confirmWrite(projectsSettled.value.items, receipt, reportError.current)
+        )
+          return;
+        if (collectionsSettled.status === "fulfilled") {
+          setCollections(collectionsSettled.value.items);
+          setCollectionsError(null);
+          if (projectsSettled.status === "fulfilled") setCollectionsStale(false);
+        } else {
+          setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
+        }
         if (projectsSettled.status === "fulfilled") {
           const projectResult = projectsSettled.value;
-          if (receipt && !confirmWrite(projectResult.items, receipt, reportError.current)) return;
           const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
           setItems(nextItems);
           setHasLoaded(true);
           setLoadError(null);
           setStaleVisibility(new Set());
-          if (collectionsSettled.status === "fulfilled") {
-            setCollections(collectionsSettled.value.items);
-            setCollectionsStale(false);
-            setCollectionsError(null);
-          } else {
-            setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
-          }
           clearSelection((id) => nextItems.some((item) => item.project.id === id));
           if (collectionsSettled.status === "rejected" && scope === "collection") {
             throw collectionsSettled.reason;
           }
         } else {
-          if (collectionsSettled.status === "fulfilled") {
-            setCollections(collectionsSettled.value.items);
-            setCollectionsError(null);
-          } else {
-            setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
-          }
           setLoadError(formatUserErrorDetail(projectsSettled.reason));
           handleRefreshFailure(scope, projectsSettled.reason, reportError.current);
         }
@@ -451,7 +460,7 @@ export function useProjectList({
         .map((item) => item.id);
       setCollections(updatedCollections);
       setCollectionsError(null);
-      setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
+      setItems((current) => applyMembership(current, projectId, collectionIds));
     } catch (reason) {
       if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
         setCollectionsError(formatUserErrorDetail(reason));
@@ -464,9 +473,6 @@ export function useProjectList({
   const consumedSelectionNonce = useRef<number | undefined>(undefined);
   useEffect(() => {
     void refresh();
-    return () => {
-      refreshGeneration.current += 1;
-    };
   }, [refresh]);
   useEffect(() => {
     if (

@@ -7,6 +7,7 @@ import {
   type AuthorProject,
   api,
   formatUserErrorDetail,
+  getSessionGeneration,
   type ReportRequiredError,
   type UserFacingError,
 } from "../../api";
@@ -18,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../components/ui/error-state";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { collectionMembership } from "./collectionMembership";
 import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
 import {
@@ -109,7 +111,6 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
   const {
     draft,
     dispatch,
-    saving,
     busy,
     deleting,
     setDeleting,
@@ -271,7 +272,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
                 className="bg-bg"
                 maxLength={COLLECTION_LIMITS.title}
                 value={title}
-                disabled={saving}
+                disabled={busy}
                 placeholder="例如：北境编年史系列"
                 onChange={(event) => dispatch({ type: "title", value: event.target.value })}
               />
@@ -284,7 +285,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
                 rows={3}
                 maxLength={COLLECTION_LIMITS.description}
                 value={description}
-                disabled={saving}
+                disabled={busy}
                 placeholder="简要说明本合集包含的内容脉络或推荐搭配顺序"
                 onChange={(event) => dispatch({ type: "description", value: event.target.value })}
               />
@@ -294,7 +295,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
               projectsError={projectsError}
               loading={loading}
               selectedIds={selectedIds}
-              saving={saving}
+              saving={busy}
               projectsFull={projectsFull}
               onToggleProject={toggleProject}
               onReload={() => void onReload()}
@@ -304,7 +305,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
             <Button
               type="button"
               variant="secondary"
-              disabled={saving}
+              disabled={busy}
               onClick={() => (conflict ? dismissEditor(false) : dispatch({ type: "close" }))}
             >
               取消
@@ -313,14 +314,14 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
               <Button
                 type="button"
                 variant="default"
-                disabled={saving || (conflict === "ready" && !latest)}
+                disabled={busy || (conflict === "ready" && !latest)}
                 onClick={() => (conflict === "failed" ? void readLatest() : loadLatest())}
               >
                 {conflict === "loading" ? "读取中…" : conflict === "failed" ? "重试读取" : "载入最新版"}
               </Button>
             ) : (
               <Button type="button" variant="default" disabled={!canSave} onClick={() => void saveCollection()}>
-                {saving ? "保存中…" : "保存合集"}
+                {busy ? "保存中…" : "保存合集"}
               </Button>
             )}
           </div>
@@ -374,6 +375,7 @@ export function ProjectCollectionsField({
   onNotice: (message: string) => void;
   onError: ReportRequiredError;
 }) {
+  const { begin } = useSessionRequestGuard();
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
   const [selectionRemoved, setSelectionRemoved] = useState(false);
   const [recovery, setRecovery] = useState<"stale" | "read-failed" | "reloaded" | null>(null);
@@ -428,14 +430,20 @@ export function ProjectCollectionsField({
 
   async function saveMembership(): Promise<void> {
     if (!canSave) return;
+    const request = begin();
+    const session = getSessionGeneration();
     setBusy(true);
     try {
       const { collectionIds } = await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
-      setSelectionRemoved(false);
-      setRecovery(null);
-      onNotice("项目所属合集已更新。");
-      await onSaved(collectionIds);
+      if (request.isCurrent()) {
+        setSelectionRemoved(false);
+        setRecovery(null);
+        onNotice("项目所属合集已更新。");
+      }
+      // The author's list can outlive this editor and still needs the confirmed membership.
+      if (session === getSessionGeneration()) await onSaved(collectionIds);
     } catch (reason) {
+      if (!request.isCurrent()) return;
       if (reason instanceof ApiError && reason.status === 412) {
         setRecovery("stale");
       } else {
