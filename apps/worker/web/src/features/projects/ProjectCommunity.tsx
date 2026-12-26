@@ -14,6 +14,8 @@ import {
 } from "../../api";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
@@ -101,8 +103,8 @@ export function ProjectCommunity({
     refresh,
   } = interactions;
   const { isArchived, canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor);
-  const likePending = useRef(false);
-  const [likeSaving, setLikeSaving] = useState(false);
+  const likeAction = useAsyncAction(onError);
+  const subscriptionGuard = useSessionRequestGuard();
   const subscriptionSaving = subscriptionMutations.pendingWrites.has(project.id);
   const recommendationPending = useRef(false);
   const [editedComment, setEditedComment] = useState<string | null>(null);
@@ -214,28 +216,19 @@ export function ProjectCommunity({
             interaction?.liked &&
               "border-rose-400/45 bg-rose-500/15 text-rose-200 [&_svg]:fill-rose-400 [&_svg]:text-rose-400",
           )}
-          disabled={loggedIn && (interaction === null || likeSaving)}
+          disabled={loggedIn && (interaction === null || likeAction.busy)}
           aria-pressed={loggedIn ? Boolean(interaction?.liked) : undefined}
           onClick={() => {
             if (!loggedIn) {
               onLogin();
               return;
             }
-            if (likePending.current) return;
-            likePending.current = true;
-            setLikeSaving(true);
             const next = !interaction?.liked;
-            void api
-              .setLike(project.id, next)
-              .then(() => {
-                setInteraction((value) => ({ ...value, liked: next }));
-                void refresh(project.id);
-              })
-              .catch((reason) => onError(formatUserErrorDetail(reason)))
-              .finally(() => {
-                likePending.current = false;
-                setLikeSaving(false);
-              });
+            void likeAction.run(async () => {
+              await api.setLike(project.id, next);
+              setInteraction((value) => ({ ...value, liked: next }));
+              void refresh(project.id);
+            });
           }}
         >
           <Heart aria-hidden="true" fill={interaction?.liked ? "currentColor" : "none"} />
@@ -256,6 +249,7 @@ export function ProjectCommunity({
               return;
             }
             const next = !interaction?.subscribed;
+            const request = subscriptionGuard.begin();
             void subscriptionMutations
               .writeSubscription(project, next)
               .then((applied) => {
@@ -267,7 +261,9 @@ export function ProjectCommunity({
                   recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
                 }));
               })
-              .catch((reason) => onError(formatUserErrorDetail(reason)));
+              .catch((reason) => {
+                if (request.isCurrent()) onError(formatUserErrorDetail(reason));
+              });
           }}
         >
           <Bookmark aria-hidden="true" fill={interaction?.subscribed ? "currentColor" : "none"} />
