@@ -94,3 +94,59 @@ export async function checkTokenClipboard({ browser, base, observePage, check })
     }
   });
 }
+
+export async function checkInboxReceipts({ browser, base, observePage, check }) {
+  await check("read-all receipt preserves the unread count of a newer message", async () => {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const receipt = Promise.withResolvers();
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+      const previous = {
+        id: "old",
+        projectId: null,
+        readAt: null,
+        createdAt: "2026-02-01T00:00:00Z",
+        kind: "member_unbanned",
+        payload: {},
+      };
+      const incoming = {
+        ...previous,
+        id: "new",
+        createdAt: "2026-02-02T00:00:00Z",
+        kind: "member_role_changed",
+        payload: { fromRole: "reviewer", toRole: "member" },
+      };
+      let writes = 0;
+      const totals = (item) => ({ unreadCount: 1, unreadByKind: { [item.kind]: 1 } });
+      const inbox = "**/api/v1/me/notifications";
+      await page.route(`${inbox}?*`, (route) => {
+        const item = writes ? incoming : previous;
+        return route.fulfill({ json: { items: [item], nextCursor: null, ...totals(item) } });
+      });
+      await page.route(`${inbox}/unread`, (route) => route.fulfill({ json: totals(incoming) }));
+      await page.route(`${inbox}/read`, async (route) => {
+        writes++;
+        await receipt.promise;
+        await route.fulfill({ json: { updated: 1, unreadCount: 0, unreadByKind: {} } });
+      });
+      await page.goto(base);
+      await page.getByRole("button", { name: /^账号菜单/ }).click();
+      await page.getByRole("button", { name: /^收件箱/ }).click();
+      const dialog = page.getByRole("dialog", { name: /收件箱/ });
+      await dialog.getByText("账号封禁已解除").waitFor();
+      const markAll = dialog.getByRole("button", { name: "全部已读", exact: true });
+      const submitted = page.waitForRequest(`${inbox}/read`);
+      await markAll.click();
+      assert((await submitted).postDataJSON().before === previous.createdAt, "read only through the old message");
+      await dialog.getByRole("button", { name: "刷新消息" }).click();
+      await dialog.getByText(/账号身份已变更/).waitFor();
+      receipt.resolve();
+      await markAll.and(page.locator(":enabled")).waitFor({ timeout: 5000 });
+      assert(writes === 1, "checking the new count does not repeat the read-all write");
+    } finally {
+      receipt.resolve();
+      await closePage(page);
+    }
+  });
+}

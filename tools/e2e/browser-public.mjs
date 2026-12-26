@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { checkAccountMenu, checkTokenClipboard } from "./browser-account.mjs";
+import { checkAccountMenu, checkInboxReceipts, checkTokenClipboard } from "./browser-account.mjs";
 import { checkCatalogueRefresh } from "./browser-catalogue-refresh.mjs";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
@@ -869,6 +869,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkLazyDialogSplitting(ctx);
   await checkAccountMenu(ctx);
   await checkTokenClipboard(ctx);
+  await checkInboxReceipts(ctx);
   await checkMigrationDownload(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);

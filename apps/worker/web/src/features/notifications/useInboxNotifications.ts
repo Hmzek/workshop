@@ -29,6 +29,23 @@ import {
 const UNREAD_REFRESH_THROTTLE_MS = 5 * 60 * 1000;
 const PAGE_LIMIT = 20;
 
+async function persistRead(read: NotificationRead, session: number) {
+  if (!("ids" in read)) {
+    return api.markNotificationsRead({
+      all: true,
+      before: read.before,
+      ...(read.kinds ? { kinds: [...read.kinds] } : {}),
+    });
+  }
+  const ids = [...read.ids];
+  let result: Awaited<ReturnType<typeof api.markNotificationsRead>> | undefined;
+  for (let index = 0; index < ids.length; index += 50) {
+    if (session !== getSessionGeneration()) return;
+    result = await api.markNotificationsRead({ ids: ids.slice(index, index + 50) });
+  }
+  return result;
+}
+
 function useMutedDotPreferences(userId: string | null) {
   const [mutedDotCategories, setMutedDotCategories] = useState<NotificationCategoryId[]>(() =>
     userId ? readMutedDotCategories(userId) : [],
@@ -99,7 +116,7 @@ export function useInboxNotifications({
   const pendingReads = useRef(new Set<NotificationRead>());
   const pageReads = useRef<Set<NotificationRead> | null>(null);
   const listScope = useRef({ filter, category });
-  const mutationSeqRef = useRef(0);
+  const activitySeqRef = useRef(0);
   const prevUserIdRef = useRef<string | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
@@ -175,6 +192,7 @@ export function useInboxNotifications({
     ): Promise<void> => {
       if (!userId) return;
       const session = getSessionGeneration();
+      activitySeqRef.current++;
       const reads = new Set(pendingReads.current);
       pageReads.current = reads;
       unreadRequest.invalidate();
@@ -212,10 +230,11 @@ export function useInboxNotifications({
           pageReads.current = null;
           setLoading(false);
           setLoadingMore(false);
+          if (reads.size && !pendingReads.current.size) void refreshUnread(true);
         }
       }
     },
-    [userId, unreadRequest],
+    [userId, unreadRequest, refreshUnread],
   );
 
   // Lazy-load page 1 whenever dialog opens, filter changes, or category changes while open.
@@ -228,27 +247,15 @@ export function useInboxNotifications({
     async (read: NotificationRead) => {
       const session = getSessionGeneration();
       const scope = listScope.current;
-      const sequence = ++mutationSeqRef.current;
+      const sequence = ++activitySeqRef.current;
       const pending = pendingReads.current;
-      const concurrent = pending.size > 0;
+      const concurrent = pending.size > 0 || pageReads.current !== null;
       pending.add(read);
       pageReads.current?.add(read);
       unreadRequest.invalidate();
-      let result: Awaited<ReturnType<typeof api.markNotificationsRead>> | undefined;
+      let result: Awaited<ReturnType<typeof persistRead>>;
       try {
-        if ("ids" in read) {
-          const ids = [...read.ids];
-          for (let index = 0; index < ids.length; index += 50) {
-            if (session !== getSessionGeneration()) return;
-            result = await api.markNotificationsRead({ ids: ids.slice(index, index + 50) });
-          }
-        } else {
-          result = await api.markNotificationsRead({
-            all: true,
-            before: read.before,
-            ...(read.kinds ? { kinds: [...read.kinds] } : {}),
-          });
-        }
+        result = await persistRead(read, session);
       } catch (reason) {
         if (session !== getSessionGeneration()) return;
         pending.delete(read);
@@ -262,8 +269,10 @@ export function useInboxNotifications({
       if (!result || session !== getSessionGeneration()) return;
       pending.delete(read);
       if (pending.size) return;
-      // With overlapping writes neither arrival order nor dispatch order identifies the newest totals.
-      if (concurrent || sequence !== mutationSeqRef.current) {
+      // A new notification may arrive between a write and a refresh. The last operation
+      // to finish checks the totals once, independent of response order.
+      if (pageReads.current) return;
+      if (concurrent || sequence !== activitySeqRef.current) {
         void refreshUnread(true);
       } else {
         setUnreadCount(result.unreadCount);
