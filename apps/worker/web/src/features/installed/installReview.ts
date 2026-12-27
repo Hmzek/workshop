@@ -129,6 +129,12 @@ export function displayRepairText(text: string, book?: string) {
   return `${text}（目标世界书「${label}」）`;
 }
 
+// Both ends of a migration can produce the same host label. Never guess between them.
+function uniquePreviewBook(books: (string | null | undefined)[], matches: (name: string) => boolean) {
+  const found = [...new Set(books)].filter((name) => name && (matches(name) || matches(shortBookName(name))));
+  return found.length === 1 ? found[0] : null;
+}
+
 export function displayPreviewAnomaly(preview: InstallPreview, anomaly: InstallPreviewAnomaly): InstallPreviewAnomaly {
   const { kind, count, location, scope } = anomaly;
   if (scope !== "worldbook" || !count || !location) return anomaly;
@@ -143,13 +149,20 @@ export function displayPreviewAnomaly(preview: InstallPreview, anomaly: InstallP
       : kind === "duplicate_entries"
         ? [source]
         : [source, target];
-  // The host shortens bookDisplayName to 40 characters. Both ends of a
-  // migration can produce the same location, so never guess between them.
-  const matches = [...new Set(books)].filter((name) => name && (name === location || shortBookName(name) === location));
-  const book = matches[0];
-  if (!book || matches.length !== 1) return anomaly;
+  const book = uniquePreviewBook(books, (name) => name === location);
+  if (!book) return anomaly;
   const label = displayWorldbookName(book);
   return label === location ? anomaly : { ...anomaly, location: label, summary: describe(label, count) };
+}
+
+function displayOwnershipNotice(preview: InstallPreview, message: string) {
+  const describe = (name: string) =>
+    `世界书「${name}」存在无法确认唯一归属的异常条目，工坊已原样保留未改动，将继续正常操作。`;
+  const book = uniquePreviewBook(
+    [preview.instance?.location.worldbook, preview.target.worldbook],
+    (name) => describe(name) === message,
+  );
+  return book ? describe(displayWorldbookName(book)) : message;
 }
 
 /**
@@ -166,7 +179,10 @@ export function previewNotices(preview: InstallPreview): InstallPreviewNotice[] 
     const key = `${notice.kind}:${message}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    notices.push({ kind: notice.kind, message });
+    notices.push({
+      kind: notice.kind,
+      message: notice.kind === "unknown_ownership" ? displayOwnershipNotice(preview, message) : message,
+    });
   }
   const structuredMessages = legacyInstallWarnings(preview);
   for (const rawWarning of preview.warnings ?? []) {

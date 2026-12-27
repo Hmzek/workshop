@@ -18,6 +18,7 @@ import {
   installedCopyChoices,
   installReviewMode,
   matchesInstallIntent,
+  previewNotices,
 } from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
@@ -439,6 +440,38 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     const regex = { entryKind: "regex" as const, location, regexId: "r", entryName: "角色正则" };
     expect(filterConflictCandidates([match, regex], label)).toEqual([match]);
     expect(filterConflictCandidates([match], location)).toEqual([match]);
+  });
+
+  it("labels ownership notices only for a unique book and keeps legacy copies out of write warnings", () => {
+    const label = "北岸〔2个空格〕副本";
+    const message = `世界书「${label}」存在无法确认唯一归属的异常条目，工坊已原样保留未改动，将继续正常操作。`;
+    const target = { worldbook: label, character: null };
+    const preview: InstallPreview = {
+      action: "update",
+      previewId: "ownership",
+      instanceId: "copy",
+      instance: makeInstance({ location: target }),
+      target,
+      changes: [],
+      playerChanges: [],
+      notices: [{ kind: "unknown_ownership", message }],
+      warnings: [message],
+    };
+    expect(previewNotices(preview)).toEqual([
+      { kind: "unknown_ownership", message: message.replace(label, "北岸〔原文·2个空格〕副本") },
+    ]);
+    const sameShortName = { worldbook: "北岸 副本", character: null };
+    const collision = message.replace(label, sameShortName.worldbook);
+    expect(
+      previewNotices({
+        ...preview,
+        action: "migrate",
+        target: sameShortName,
+        instance: makeInstance({ location: { ...sameShortName, worldbook: "北岸  副本" } }),
+        notices: [{ kind: "unknown_ownership", message: collision }],
+        warnings: [],
+      })[0]?.message,
+    ).toBe(collision);
   });
 
   it("identifies the actual repair target without rewriting entry names or custom warnings", () => {
