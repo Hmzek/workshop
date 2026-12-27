@@ -32,11 +32,20 @@ export async function runTavernClientCheck(
     await page.route("https://host.site.test/", (route) =>
       route.fulfill({ contentType: "text/html", body: "<body></body>" }),
     );
+    const acquisition = `/api/v1/projects/${mixedProject.id}/acquisitions`;
+    const missingEntry = "原卡航线规则";
     await page.route("https://site.test/**", async (route) => {
       const { pathname, search } = new URL(route.request().url());
-      await route.fulfill({ response: await route.fetch({ url: base + pathname + search }) });
+      const response = await route.fetch({ url: base + pathname + search });
+      if (pathname !== acquisition) return route.fulfill({ response });
+      // An unresolved override requires the user to acknowledge the conflict report.
+      const json = await response.json();
+      json.project.conflicts = [
+        { mode: "override", target: { kind: "original-entry", entryKind: "worldbook", key: missingEntry } },
+      ];
+      await route.fulfill({ response, json });
     });
-    await loadClient(page, bundle);
+    await loadClient(page, bundle, failPostInstallContext);
 
     const site = page.frameLocator("iframe");
     await site.getByRole("button", { name: /账号菜单/ }).waitFor();
@@ -45,13 +54,19 @@ export async function runTavernClientCheck(
       .getByRole("button", { name: mixedProject.title, exact: true })
       .click();
     const [acquired] = await Promise.all([
-      page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/projects/${mixedProject.id}/acquisitions`),
+      page.waitForResponse((r) => new URL(r.url()).pathname === acquisition),
       site.getByRole("button", { name: /安装到角色卡/ }).click(),
     ]);
     const { project, release } = await acquired.json();
     await site.getByRole("button", { name: "安装", exact: true }).click();
     await site.getByRole("button", { name: "确认安装", exact: true }).click();
-    await site.getByRole("button", { name: "完成", exact: true }).waitFor();
+    const report = site.getByRole("dialog", { name: "安装完成" });
+    await report.getByText(missingEntry, { exact: true }).waitFor();
+    const writes = await page.evaluate(() => window.hostWrites);
+    await report.getByRole("button", { name: /稍后核对/ }).click();
+    await site.getByText(/安装完成.*手动核对/).waitFor();
+    await site.getByTitle(/读取世界书清单失败/).waitFor();
+    assert.deepEqual(await page.evaluate(() => [window.confirmations, window.hostWrites]), [1, writes]);
     const [rule] = await page.evaluate(() => JSON.parse(localStorage.regex));
     assert.match(rule.id, new RegExp(`^cw2_${project.id}_[a-f0-9]{32}_${release.regexKeys[0]}$`));
     // Reopen with just the host data. A stale registry must not mask a broken link.
@@ -278,6 +293,18 @@ export async function runTavernClientCheck(
       await page.locator("iframe").waitFor({ state: "detached" });
     } finally {
       await closePage(page);
+    }
+  });
+}
+
+function failPostInstallContext() {
+  window.confirmations = 0;
+  window.addEventListener("message", ({ data }) => {
+    if (data?.type === "cw:confirm-install") window.confirmations++;
+    if (data?.type === "cw:request-context" && window.confirmations) {
+      window.getWorldbookNames = () => {
+        throw new Error("读取世界书清单失败");
+      };
     }
   });
 }

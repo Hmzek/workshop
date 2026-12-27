@@ -274,6 +274,7 @@ export function useInstallation({
               ...selection,
               projectTitle: installTarget.title,
               intent: installTarget.intent,
+              completed: installTarget.completed,
               source: installTarget.source,
               scan,
               bridge,

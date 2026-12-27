@@ -354,7 +354,8 @@ export function useHostConnection({
         return merged;
       });
       if (!next.connected) {
-        mutations.setInstallTarget(null);
+        // A disconnected host invalidates previews, not confirmed results.
+        mutations.setInstallTarget((target) => (target?.completed ? target : null));
         mutations.setInstanceChoice(null);
         if (next.duplicateHost && next.error) setError(next.error);
       }

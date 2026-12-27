@@ -95,6 +95,7 @@ export function useHostMutations(host: HostMutationOptions) {
     intent: InstallIntent;
     source: InstallInstance | null;
     session: number;
+    completed?: InstallCompletion;
     requirements?: ConflictProjectRequirements | null;
   } | null>(null);
   const [instanceChoice, setInstanceChoice] = useState<{
@@ -316,6 +317,11 @@ export function useHostMutations(host: HostMutationOptions) {
       const result = await bridge.confirm(previewId, options);
       if (latest.current?.bridge === bridge) {
         latest.current.onCompleted(result);
+        // A refresh can disconnect the host. Keep the receipt on its original
+        // dialog, without reopening one closed by a session change.
+        if (installTarget.session === getSessionGeneration()) {
+          setInstallTarget((current) => (current === installTarget ? { ...current, completed: result } : current));
+        }
         latest.current.requestHostContext("cw:request-context");
       }
       return result;
@@ -325,6 +331,7 @@ export function useHostMutations(host: HostMutationOptions) {
   };
 
   function finishInstall(result: InstallCompletion): void {
+    if (installTarget?.completed !== result || installTarget.session !== getSessionGeneration()) return;
     setInstallTarget(null);
     const toast = formatConflictCompletionToast(completionNotices[result.action], result.conflictReport);
     pushToast({

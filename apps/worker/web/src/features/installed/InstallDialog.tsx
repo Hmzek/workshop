@@ -44,6 +44,7 @@ interface InstallDialogContentProps {
   installBlock: string | null;
   bookGroups: WorldbookGroups;
   characterName?: string | null;
+  completed?: InstallCompletion;
   onConfirm: InstallBridge["confirm"];
   onFinish: (result: InstallCompletion) => void;
   onOpenWorldbookManager?: () => void;
@@ -277,6 +278,7 @@ function InstallSession({
   installBlock: hostBlock,
   bookGroups,
   characterName,
+  completed,
   onConfirm,
   onFinish,
   onOpenWorldbookManager,
@@ -306,7 +308,6 @@ function InstallSession({
     previewId: string;
     tokens: Set<string>;
   } | null>(null);
-  const [completed, setCompleted] = useState<InstallCompletion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UserFacingError | null>(null);
   const [stale, setStale] = useState(false);
@@ -449,8 +450,7 @@ function InstallSession({
     // The host consumes a preview on every confirm attempt, including stale failures.
     previewId.current = null;
     try {
-      const result = await onConfirm(id, confirmOptions);
-      if (active.current) setCompleted(result);
+      await onConfirm(id, confirmOptions);
     } catch (reason) {
       if (active.current) {
         if (reason instanceof UncertainInstallError) {
