@@ -168,9 +168,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || assets.parsingAssets > 0) return;
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    const { session, isCurrent } = captureDraftFlushScope(assets);
     setSavingAsset(command.kind);
     setBusy(true);
     let handedOff = false;
@@ -195,9 +193,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function deleteSavedEntry(kind: "worldbook" | "regex" | "start", key: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || dirty) return;
-    const generation = assets.assetGeneration.current;
-    const session = getSessionGeneration();
-    const isCurrent = () => generation === assets.assetGeneration.current && session === getSessionGeneration();
+    const { session, isCurrent } = captureDraftFlushScope(assets);
     setBusy(true);
     let forked = false;
     try {
@@ -267,9 +263,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   async function uploadCover(): Promise<void> {
     const pending = cover.pending;
     if (!pending || !workingVersionId || busy || readOnly) return;
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    const { session, isCurrent } = captureDraftFlushScope(assets);
     setBusy(true);
     let forked = false;
     try {
@@ -449,9 +443,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       onError(fileBlock);
       return;
     }
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    const { session, isCurrent } = captureDraftFlushScope(assets);
     if (assets.pending.worldbook && worldbookEstimateDirty) {
       const ok = await options.confirmDraft({
         title: "继续提交审核？",

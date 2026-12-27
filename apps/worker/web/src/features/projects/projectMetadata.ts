@@ -6,6 +6,7 @@ import type {
 } from "@workshop/contracts";
 import {
   changedTokenPeakIsTooLow,
+  inspectProjectMetadata,
   invalidTokenPeakField,
   MAX_AUTHOR_TOKEN_ESTIMATE,
   MAX_CHANGELOG_LENGTH,
@@ -387,8 +388,7 @@ export function projectForm(project: ProjectSummary, entry?: AuthorProject): Pro
   };
 }
 
-export function metadataPayload(form: ProjectForm): Record<string, unknown> {
-  const tokenEstimate = parseAuthorTokenEstimateForm(form.authorTokenEstimate);
+function metadataFields(form: ProjectForm) {
   return {
     title: form.title,
     summary: form.summary.trim() || null,
@@ -396,15 +396,26 @@ export function metadataPayload(form: ProjectForm): Record<string, unknown> {
     description: form.description || null,
     requirements: form.requirements,
     variableUsage: form.variableUsage,
-    authorTokenEstimate: tokenEstimate.value,
     versionLabel: form.versionLabel || null,
-    projectType: form.projectType,
-    includedTypes: form.includedTypes,
     coverPositionX: Number(form.coverPositionX),
     coverPositionY: Number(form.coverPositionY),
     coverZoom: Number(form.coverZoom),
+    tags: form.tags,
+  };
+}
+
+export function inspectFormMetadata(form: ProjectForm) {
+  return inspectProjectMetadata(metadataFields(form));
+}
+
+export function metadataPayload(form: ProjectForm): Record<string, unknown> {
+  const tokenEstimate = parseAuthorTokenEstimateForm(form.authorTokenEstimate);
+  return {
+    ...metadataFields(form),
+    authorTokenEstimate: tokenEstimate.value,
+    projectType: form.projectType,
+    includedTypes: form.includedTypes,
     schemaVersion: form.schemaVersion || null,
     discordThreadUrl: form.discordThreadUrl || null,
-    tags: form.tags,
   };
 }

@@ -1,12 +1,12 @@
 import type { ServerBudgetBreach, ServerBudgetEvaluation } from "@workshop/content";
 import { evaluateServerBudgetUsage, REMOTE_CHECKER_MAX_REQUEST_BYTES } from "@workshop/content/policy-utils";
+import type { BaselineExemptionResult, BaselineExemptionTier } from "@workshop/domain";
 import {
-  type BaselineExemptionResult,
-  type BaselineExemptionTier,
-  inspectProjectMetadata,
-  type MetadataInspection,
-} from "@workshop/domain";
-import { type MetadataIssue, type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
+  inspectFormMetadata,
+  type MetadataIssue,
+  type ProjectForm,
+  parseAuthorTokenEstimateForm,
+} from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 
 export type ReadinessOutcome = "loading" | "cannot_submit" | "manual_review" | "auto_publish";
@@ -69,22 +69,6 @@ export function describeLocalCheck(check: LocalCheck): string {
   if (check.gate === "block") return "本地自检未通过，请核对检查报告。";
   if (advisory > 0) return `本地自检未发现阻断项，有 ${advisory} 条提示。`;
   return "本地自检通过，未发现阻断项。";
-}
-
-function inspectFormMetadata(form: ProjectForm): MetadataInspection {
-  return inspectProjectMetadata({
-    title: form.title,
-    summary: form.summary.trim() || null,
-    changelog: form.changelog.trim() || null,
-    description: form.description || null,
-    requirements: form.requirements,
-    variableUsage: form.variableUsage,
-    versionLabel: form.versionLabel || null,
-    tags: form.tags,
-    coverPositionX: Number(form.coverPositionX),
-    coverPositionY: Number(form.coverPositionY),
-    coverZoom: Number(form.coverZoom),
-  });
 }
 
 function summarizeRuleIds(ruleIds: readonly string[]): string {

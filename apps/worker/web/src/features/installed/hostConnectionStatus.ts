@@ -1,6 +1,7 @@
 import type { InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
 import { formatUnverifiedClientMessage } from "../../lib/api-client";
 import { INSTALL_WRITE_PROTOCOL, isInstallScan } from "../../lib/install-bridge";
+import { isRecord } from "../../lib/isRecord";
 import { newId } from "../../lib/newId";
 import { WORLDBOOK_MANAGER_PROTOCOL } from "../../lib/worldbook-bridge";
 import { sumTokenEstimates } from "./installedStats";
@@ -42,10 +43,6 @@ export const DUPLICATE_HOST_SCRIPT_ERROR =
   "检测到酒馆中同时运行了多个创意工坊客户端脚本，已禁用安装功能。请移除全局或第三方工坊脚本，仅保留角色卡内置版本后重新打开工坊。";
 export const UNVERIFIED_CLIENT_SCRIPT_ERROR =
   "未能通过官方客户端脚本校验。请移除全局或第三方工坊脚本，仅保留角色卡内置或官方最新版本后重新打开工坊。";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function parseWorldbooks(value: unknown): ParsedHostWorldbooks | null {
   if (!isRecord(value)) return null;

@@ -1,13 +1,10 @@
 import { useEffect, useEffectEvent } from "react";
 import { isTrustedHostSource } from "../../lib/install-bridge";
+import { isRecord } from "../../lib/isRecord";
 import type { HostContext } from "./hostConnectionStatus";
 
 const PROBE_RETRY_INTERVAL_MS = 1500;
 const PROBE_MAX_RETRIES = 5;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 type HostMessagesOptions = {
   hasUnsavedChanges: () => boolean;

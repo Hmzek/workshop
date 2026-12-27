@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
 import { InlineErrorBanner } from "../../components/ui/error-state";
 import { FieldHint, FieldLabel } from "../../components/ui/field";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { ADMIN_CARD_CLASS, ADMIN_SECTION_TITLE_CLASS, ADMIN_SELECT_CLASS } from "./adminStyles";
 import type { useAdminAudit } from "./useAdminAudit";
 
@@ -46,13 +47,6 @@ const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
 };
 
 const AUDIT_ACTION_OPTIONS = AUDIT_ACTIONS;
-
-function formatDateTime(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 function auditReason(detail: JsonValue): string | null {
   if (typeof detail !== "object" || detail === null || Array.isArray(detail)) return null;

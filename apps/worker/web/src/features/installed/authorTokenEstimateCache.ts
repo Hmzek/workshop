@@ -1,6 +1,7 @@
 import type { AuthorTokenEstimateContract, InstallInstance, TokenRangeContract } from "@workshop/contracts";
 import { parseAuthorTokenEstimate, projectAuthorTokenEstimateSummary } from "@workshop/domain";
 import type { ProjectSummary } from "../../api";
+import { isRecord } from "../../lib/isRecord";
 import { isInstalledVersionCurrent } from "./version-match";
 
 const CACHE_STORAGE_KEY = "cw_author_token_estimates_v1";
@@ -12,10 +13,6 @@ interface StoredCachePayload {
 }
 
 export type AuthorTokenEstimateCacheMap = Record<string, AuthorTokenEstimateContract>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 // Installed-list stats and localStorage cache only consume top-level `constant`/`peak` summary
 // ranges; validate with the authoritative parser first and explicitly drop per-entry `entries`.

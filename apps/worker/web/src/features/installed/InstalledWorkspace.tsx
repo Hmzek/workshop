@@ -33,16 +33,7 @@ function resolveInitialInstalledSubTab(command: InstalledWorkspaceCommand | null
 }
 
 export function InstalledWorkspace({
-  state: {
-    command,
-    onClearCommand,
-    context,
-    worldbookBridge,
-    worldbookManagerSupported,
-    onReconnect,
-    onHostMutated,
-    panel,
-  },
+  state: { command, onClearCommand, manager, panel },
   onDirtyChange,
   DeferredWrapper,
   onOpenProject,
@@ -58,14 +49,9 @@ export function InstalledWorkspace({
   onReinstall: () => void;
   isMobile: boolean;
 }) {
-  const installedItems = panel.items;
   const [activeTab, setActiveTab] = useState<InstalledWorkspaceTab>(() => resolveInitialInstalledSubTab(command));
-  const [hasVisitedWorldbooks, setHasVisitedWorldbooks] = useState(
-    () => resolveInitialInstalledSubTab(command) === "worldbooks",
-  );
-  const [hasVisitedRegexes, setHasVisitedRegexes] = useState(
-    () => resolveInitialInstalledSubTab(command) === "regexes",
-  );
+  const [hasVisitedWorldbooks, setHasVisitedWorldbooks] = useState(activeTab === "worldbooks");
+  const [hasVisitedRegexes, setHasVisitedRegexes] = useState(activeTab === "regexes");
   const [pendingProjectFilter, setPendingProjectFilter] = useState<WorldbookInitialProjectFilter | null>(
     () => command?.projectFilter ?? null,
   );
@@ -79,37 +65,20 @@ export function InstalledWorkspace({
 
   const selectTab = useCallback((next: InstalledWorkspaceTab) => {
     setActiveTab(next);
-    if (next === "worldbooks") {
-      setHasVisitedWorldbooks(true);
-      setPendingRegexFilter(null);
-    } else {
-      setPendingProjectFilter(null);
-      if (next === "regexes") {
-        setHasVisitedRegexes(true);
-      } else {
-        setPendingRegexFilter(null);
-      }
-    }
+    if (next === "worldbooks") setHasVisitedWorldbooks(true);
+    else setPendingProjectFilter(null);
+    if (next === "regexes") setHasVisitedRegexes(true);
+    else setPendingRegexFilter(null);
   }, []);
 
   useEffect(() => {
     if (!command || command.nonce === consumedNonceRef.current) return;
     consumedNonceRef.current = command.nonce;
-    setActiveTab(command.tab);
-    if (command.tab === "worldbooks") {
-      setHasVisitedWorldbooks(true);
-      setPendingProjectFilter(command.projectFilter ?? null);
-      setPendingRegexFilter(null);
-    } else if (command.tab === "regexes") {
-      setHasVisitedRegexes(true);
-      setPendingRegexFilter(command.regexFilter ?? null);
-      setPendingProjectFilter(null);
-    } else {
-      setPendingProjectFilter(null);
-      setPendingRegexFilter(null);
-    }
+    selectTab(command.tab);
+    if (command.tab === "worldbooks") setPendingProjectFilter(command.projectFilter ?? null);
+    if (command.tab === "regexes") setPendingRegexFilter(command.regexFilter ?? null);
     onClearCommand();
-  }, [command, onClearCommand]);
+  }, [command, onClearCommand, selectTab]);
 
   useReportDirtyState(worldbookDirty || regexDirty, onDirtyChange);
 
@@ -184,17 +153,12 @@ export function InstalledWorkspace({
         {hasVisitedWorldbooks ? (
           <DeferredWrapper title="世界书条目管理">
             <WorldbookManager
+              {...manager}
               activeTab="worldbooks"
-              context={context}
-              bridge={worldbookBridge}
-              supported={worldbookManagerSupported}
-              onReconnect={onReconnect}
-              installedItems={installedItems}
               initialProjectFilter={pendingProjectFilter}
               onClearInitialProjectFilter={clearPendingProjectFilter}
               isMobile={isMobile}
               onDirtyChange={setWorldbookDirty}
-              onHostMutated={onHostMutated}
             />
           </DeferredWrapper>
         ) : null}
@@ -209,19 +173,14 @@ export function InstalledWorkspace({
         {hasVisitedRegexes ? (
           <DeferredWrapper title="角色正则管理">
             <WorldbookManager
+              {...manager}
               activeTab="regexes"
-              context={context}
-              bridge={worldbookBridge}
-              supported={worldbookManagerSupported}
-              onReconnect={onReconnect}
-              installedItems={installedItems}
               initialProjectFilter={null}
               onClearInitialProjectFilter={NOOP}
               initialRegexFilter={pendingRegexFilter}
               onClearInitialRegexFilter={clearPendingRegexFilter}
               isMobile={isMobile}
               onDirtyChange={setRegexDirty}
-              onHostMutated={onHostMutated}
             />
           </DeferredWrapper>
         ) : null}

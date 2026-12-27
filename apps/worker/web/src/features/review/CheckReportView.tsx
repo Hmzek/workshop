@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { memo, useState } from "react";
 import { TabButton, useTabs } from "../../components/ui/tabs";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { keyedItems } from "../../lib/keyedItems";
 import {
   bookLabel,
@@ -54,13 +55,6 @@ const RISK_CODE_CLASS =
   "rounded-[3px] bg-black/25 px-1.5 py-0.5 font-mono text-xs leading-normal text-ink whitespace-pre-wrap [overflow-wrap:anywhere]";
 const REPORT_META_DT = "text-xs text-muted";
 const REPORT_META_DD = "mt-0.5 ml-0 text-compact text-ink [overflow-wrap:anywhere]";
-
-function formatReportDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 function targetFor(finding: CheckFinding): SourceTarget {
   return {
@@ -419,7 +413,7 @@ function ReportMetadata({ report }: { report: CheckReport }) {
         </div>
         <div className="min-w-0">
           <dt className={REPORT_META_DT}>生成时间</dt>
-          <dd className={REPORT_META_DD}>{report.generatedAt ? formatReportDate(report.generatedAt) : "未记录"}</dd>
+          <dd className={REPORT_META_DD}>{report.generatedAt ? formatDateTime(report.generatedAt) : "未记录"}</dd>
         </div>
       </dl>
 
@@ -486,7 +480,7 @@ export const CheckReportSection = memo(function CheckReportSection({
       {!report ? (
         <p className="m-0 text-compact leading-normal text-muted">
           {reportCleanedAt
-            ? `完整报告已清理（${formatReportDate(reportCleanedAt)}）；检查结论仍保留。`
+            ? `完整报告已清理（${formatDateTime(reportCleanedAt)}）；检查结论仍保留。`
             : checkStatus === "queued" || checkStatus === "running"
               ? "检查尚在排队或运行，报告完成后会自动刷新。"
               : "服务端尚未生成完整检查报告。"}

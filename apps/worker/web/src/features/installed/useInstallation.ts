@@ -31,93 +31,57 @@ function useInstalledWorkspaceCommands({
   setInstallTarget: (target: null) => void;
   prepareInstallInspection: () => void;
 }) {
-  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
-  const installedCommandNonceRef = useRef(0);
-  const issueInstalledCommand = useCallback(
-    (
-      tab: InstalledWorkspaceTab,
-      filters?: {
-        projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">;
-        regexFilter?: Omit<RegexInitialFilter, "nonce">;
-      },
-    ) => {
-      installedCommandNonceRef.current += 1;
-      const nonce = installedCommandNonceRef.current;
-      setInstalledCommand({
+  const [command, setCommand] = useState<InstalledWorkspaceCommand | null>(null);
+  const sequence = useRef(0);
+  const onClearCommand = useCallback(() => setCommand(null), []);
+
+  function openTab(
+    tab: InstalledWorkspaceTab,
+    filters?: {
+      projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">;
+      regexFilter?: Omit<RegexInitialFilter, "nonce">;
+    },
+  ) {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      if (tab === "mods") {
+        setInstallTarget(null);
+        prepareInstallInspection();
+      }
+      const nonce = ++sequence.current;
+      setCommand({
         tab,
         ...(filters?.projectFilter ? { projectFilter: { ...filters.projectFilter, nonce } } : {}),
         ...(filters?.regexFilter ? { regexFilter: { ...filters.regexFilter, nonce } } : {}),
         nonce,
       });
-    },
-    [],
-  );
-  const clearInstalledCommand = useCallback(() => {
-    setInstalledCommand(null);
-  }, []);
-  const inspectInstall = () => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      setInstallTarget(null);
-      prepareInstallInspection();
-      issueInstalledCommand("mods");
     });
-  };
-  const openWorldbookManager = useCallback(() => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      issueInstalledCommand("worldbooks");
-    });
-  }, [issueInstalledCommand, setView]);
-  const openWorldbookEntriesForItem = useCallback(
-    (item: {
-      instance: { projectId: string; location: { worldbook: string | null } };
-      project?: { title?: string } | null;
-    }) => {
-      void setView("installed").then((moved) => {
-        if (!moved) return;
-        issueInstalledCommand("worldbooks", {
-          projectFilter: {
-            projectId: item.instance.projectId,
-            projectTitle: item.project?.title,
-            worldbook: item.instance.location.worldbook,
-          },
-        });
-      });
-    },
-    [issueInstalledCommand, setView],
-  );
-  const openUnmanagedGroup = useCallback(
-    (group: InstallUnmanagedGroup) => {
-      void setView("installed").then((moved) => {
-        if (!moved) return;
-        if (group.kind === "worldbook") {
-          issueInstalledCommand("worldbooks", {
-            projectFilter: {
-              worldbook: group.location.worldbook,
-              origin: "workshop",
-              search: group.groupName ?? "",
-            },
-          });
-        } else {
-          issueInstalledCommand("regexes", {
-            regexFilter: {
-              search: group.groupName ?? "",
-              workshopOnly: true,
-            },
-          });
-        }
-      });
-    },
-    [issueInstalledCommand, setView],
-  );
+  }
+
   return {
-    installedCommand,
-    clearInstalledCommand,
-    inspectInstall,
-    openWorldbookManager,
-    openWorldbookEntriesForItem,
-    openUnmanagedGroup,
+    command,
+    onClearCommand,
+    inspectInstall: () => openTab("mods"),
+    openWorldbookManager: () => openTab("worldbooks"),
+    openWorldbookEntriesForItem({ instance, project }: InstalledItem) {
+      openTab("worldbooks", {
+        projectFilter: {
+          projectId: instance.projectId,
+          projectTitle: project?.title,
+          worldbook: instance.location.worldbook,
+        },
+      });
+    },
+    openUnmanagedGroup(group: InstallUnmanagedGroup) {
+      const search = group.groupName ?? "";
+      if (group.kind === "worldbook") {
+        openTab("worldbooks", {
+          projectFilter: { worldbook: group.location.worldbook, origin: "workshop", search },
+        });
+      } else {
+        openTab("regexes", { regexFilter: { search, workshopOnly: true } });
+      }
+    },
   };
 }
 
@@ -159,14 +123,7 @@ export function useInstallation({
   const { context, installBlock, installTarget, bridge, worldbookManagerSupported } = host;
   const { installedItems, installedUpdateCount, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(context, visible);
-  const {
-    installedCommand,
-    clearInstalledCommand,
-    inspectInstall,
-    openWorldbookManager,
-    openWorldbookEntriesForItem,
-    openUnmanagedGroup,
-  } = useInstalledWorkspaceCommands({
+  const commands = useInstalledWorkspaceCommands({
     setView,
     setInstallTarget: host.setInstallTarget,
     prepareInstallInspection: host.prepareInstallInspection,
@@ -188,7 +145,7 @@ export function useInstallation({
   const selection = {
     characterName: context?.characterName ?? null,
     installBlock,
-    onInspect: inspectInstall,
+    onInspect: commands.inspectInstall,
   };
   const batchCharacter = context?.characterName ? (context.characterAvatar ?? null) : null;
   const changingCharacter =
@@ -196,7 +153,6 @@ export function useInstallation({
   const installedAvailable = embedded || Boolean(context?.connected);
   const confirmation = installTarget?.confirmation;
   const mutating = host.installing || installTarget !== null || host.scanWritePending;
-  const onHostMutated = host.markHostMutated;
   const { runBatchInstall, runBatchUpdate, ensureBatchLogin } = host.batchActions;
   return {
     installedAvailable,
@@ -224,13 +180,16 @@ export function useInstallation({
     },
     workspace: {
       available: installedAvailable,
-      command: installedCommand,
-      onClearCommand: clearInstalledCommand,
-      context,
-      worldbookBridge: host.worldbookBridge,
-      onReconnect: host.requestHostContext,
-      worldbookManagerSupported,
-      onHostMutated,
+      command: commands.command,
+      onClearCommand: commands.onClearCommand,
+      manager: {
+        context,
+        bridge: host.worldbookBridge,
+        supported: worldbookManagerSupported,
+        installedItems,
+        onReconnect: host.requestHostContext,
+        onHostMutated: host.markHostMutated,
+      },
       panel: {
         worldbooks,
         ...selection,
@@ -252,8 +211,8 @@ export function useInstallation({
           reloadInstalledProjects();
           if (scan) void host.rescanInstalls(scan.scope.worldbooks);
         },
-        onOpenWorldbookEntries: worldbookManagerSupported ? openWorldbookEntriesForItem : undefined,
-        onOpenUnmanagedGroup: worldbookManagerSupported ? openUnmanagedGroup : undefined,
+        onOpenWorldbookEntries: worldbookManagerSupported ? commands.openWorldbookEntriesForItem : undefined,
+        onOpenUnmanagedGroup: worldbookManagerSupported ? commands.openUnmanagedGroup : undefined,
         onUpdate: (item: InstalledItem) => {
           if (item.project) void host.prepareInstall(item.project, item.instance);
         },
@@ -281,7 +240,7 @@ export function useInstallation({
               projectTitleMap,
               onConfirm: host.confirmInstall,
               onFinish: host.finishInstall,
-              onOpenWorldbookManager: worldbookManagerSupported ? openWorldbookManager : undefined,
+              onOpenWorldbookManager: worldbookManagerSupported ? commands.openWorldbookManager : undefined,
               onClose: () => host.setInstallTarget(null),
             }
           : null,

@@ -21,7 +21,6 @@ import type {
   ManualContentScope,
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
-
 import type {
   MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
   INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
@@ -29,6 +28,7 @@ import type {
 import { parseAuthorTokenEstimate } from "@workshop/domain";
 import { DiagnosticError } from "./api-errors";
 import { createHostTransport, isTauriHostOrigin, isTrustedHostSource, parseHostOrigin } from "./host-transport";
+import { isRecord } from "./isRecord";
 
 export { isTauriHostOrigin, isTrustedHostSource, parseHostOrigin };
 
@@ -124,10 +124,6 @@ export async function openDeviceLoginUrl(
     if (result === "failed") return false;
   }
   return Boolean(fallbackOpen(url, "_blank"));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isInstallAction(value: unknown): value is InstallIntent["action"] {

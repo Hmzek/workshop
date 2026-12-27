@@ -4,6 +4,7 @@ import {
   isInternalWorldbookEntry,
   type WorldbookDlcCategory,
 } from "@workshop/domain";
+import { isRecord } from "../../lib/isRecord";
 
 export type MigrationKind = "worldbook" | "regex";
 export type MigrationDirection = "to-new" | "to-legacy";
@@ -64,10 +65,6 @@ const COMPAT_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\
 const RAW_EVENT_HINT =
   /^(?:(?:\[工坊\]|\[WS\])\s*)*\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)*\[(?:事件|世界与事件\/剧情事件)\]/;
 const LEADING_WS_PREFIX = /^(?:(?:\[工坊\]|\[WS\])\s*)+/;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function stripWorkshopMetadataFields(entry: JsonRecord): boolean {
   let cleaned = false;

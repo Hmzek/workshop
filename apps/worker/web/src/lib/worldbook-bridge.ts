@@ -23,6 +23,7 @@ import type {
 } from "@workshop/contracts";
 import type { DestinedMeta, WorldbookEntryStrategyType } from "@workshop/domain";
 import { createHostTransport } from "./host-transport";
+import { isRecord } from "./isRecord";
 
 export const WORLDBOOK_MANAGER_PROTOCOL: typeof HostWorldbookManagerProtocol = "workshop-wb-manager-v1";
 
@@ -47,10 +48,6 @@ const VALID_REGEX_SCOPES = new Set<RegexManagerScope>(["character", "global"]);
 const VALID_TARGET_KINDS = new Set(["worldbook", "regex"]);
 const VALID_MATCH_MODES = new Set(["exact", "prefix", "tag", "id"]);
 const VALID_CONFLICT_MODES = new Set(["conflict", "override"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");

@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { REVIEW_SECTION_HEAD_CLASS, reviewGateClass } from "./reviewStyles";
 import type { useReviewQueue } from "./useReviewQueue";
 
@@ -18,13 +19,6 @@ const gateLabels: Record<string, string> = {
   block: "阻断",
   missing: "未预检",
 };
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 export function ReviewQueue({
   queue,
@@ -150,7 +144,7 @@ export function ReviewQueue({
                   <strong className="truncate text-sm font-semibold">{item.projectTitle}</strong>
                   <span className="truncate text-compact text-muted">{item.author.name}</span>
                   <small className="truncate text-xs text-dim">
-                    {formatDate(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus} ·{" "}
+                    {formatDateTime(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus} ·{" "}
                     {item.projectVisibility === "public" ? "公开" : "私有"}
                   </small>
                 </span>

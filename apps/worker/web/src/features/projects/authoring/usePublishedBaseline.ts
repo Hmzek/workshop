@@ -7,7 +7,6 @@ import {
   evaluateBaselineBlockingExemption,
   type IndexedProjectContent,
   indexProjectContent,
-  inspectProjectMetadata,
   type ProjectEntryKind,
   type ProjectType,
   type VariableUsage,
@@ -23,7 +22,7 @@ import {
   subscribeSessionChange,
 } from "../../../api";
 import { analyzeProjectCodeInWorker, isCheckerAbortError } from "../../../lib/checkerWorkerClient";
-import type { ProjectForm } from "../projectMetadata";
+import { inspectFormMetadata, type ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 
 interface BaselineCacheEntry {
@@ -40,22 +39,6 @@ export interface PublishedBaselineState {
   error: string | null;
   exemption: BaselineExemptionResult | null;
   retry: () => void;
-}
-
-function inspectFormMetadataGate(form: ProjectForm): "pass" | "warn" | "block" {
-  return inspectProjectMetadata({
-    title: form.title,
-    summary: form.summary.trim() || null,
-    changelog: form.changelog.trim() || null,
-    description: form.description || null,
-    requirements: form.requirements,
-    variableUsage: form.variableUsage,
-    versionLabel: form.versionLabel || null,
-    tags: form.tags,
-    coverPositionX: Number(form.coverPositionX),
-    coverPositionY: Number(form.coverPositionY),
-    coverZoom: Number(form.coverZoom),
-  }).gate;
 }
 
 function applyMetadataGateToExemption(
@@ -314,7 +297,7 @@ export function usePublishedBaseline(input: {
   ]);
 
   const metadataBlocked = useMemo(
-    () => (contentExemption ? inspectFormMetadataGate(form) === "block" : false),
+    () => (contentExemption ? inspectFormMetadata(form).gate === "block" : false),
     [contentExemption, form],
   );
 

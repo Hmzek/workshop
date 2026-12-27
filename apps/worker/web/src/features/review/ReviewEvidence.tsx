@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { keyedItems } from "../../lib/keyedItems";
 import { Markdown } from "../../lib/markdown";
 import { CheckReportSection } from "./CheckReportView";
@@ -30,13 +31,6 @@ const kindLabels: Record<EvidenceKind, string> = {
 const FACT_CELL = "min-w-0 py-2.5 pr-3.5";
 const FACT_DT = "text-xs text-muted";
 const FACT_DD = "mt-0.5 ml-0 text-compact text-ink [overflow-wrap:anywhere]";
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 function SubmissionMetadataDetails({ detail, routeGate }: { detail: AdminSubmissionDetail; routeGate: string | null }) {
   return (
@@ -77,7 +71,7 @@ function SubmissionMetadataDetails({ detail, routeGate }: { detail: AdminSubmiss
           </div>
           <div className={FACT_CELL}>
             <dt className={FACT_DT}>提交时间</dt>
-            <dd className={FACT_DD}>{formatDate(detail.submission.submittedAt)}</dd>
+            <dd className={FACT_DD}>{formatDateTime(detail.submission.submittedAt)}</dd>
           </div>
           <div className={FACT_CELL}>
             <dt className={FACT_DT}>提交版本</dt>
@@ -337,7 +331,7 @@ export const ReviewEvidence = memo(function ReviewEvidence({
           <p className="mb-0 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted">
             <span>作者：{detail.project.author.name}</span>
             <span>·</span>
-            <span>{formatDate(detail.submission.submittedAt)}</span>
+            <span>{formatDateTime(detail.submission.submittedAt)}</span>
             <span>·</span>
             <span>{detail.project.visibility === "public" ? "已公开" : "未公开"}</span>
             <span>·</span>
@@ -437,7 +431,7 @@ export const ReviewEvidence = memo(function ReviewEvidence({
               routeGate={routeGate}
               checkError={detail.submission.checkError}
               reportCleanedAt={detail.submission.reportCleanedAt}
-              checkedAt={detail.submission.checkedAt ? formatDate(detail.submission.checkedAt) : null}
+              checkedAt={detail.submission.checkedAt ? formatDateTime(detail.submission.checkedAt) : null}
               checkerVersion={detail.submission.checkerVersion}
             />
           )}

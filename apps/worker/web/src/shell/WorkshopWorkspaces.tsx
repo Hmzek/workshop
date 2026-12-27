@@ -143,6 +143,11 @@ export function WorkshopWorkspaces({
   children: ReactNode;
 }) {
   const coverWrites = useCoverWrites();
+  function reportSuccess(message: string) {
+    setNotice(message);
+    setError(null);
+  }
+
   const canManageSubmissionToken = Boolean(me && !me.banned);
   if (view === "toolbox") {
     return (
@@ -205,10 +210,7 @@ export function WorkshopWorkspaces({
         onOpenAgentSkill={onOpenAgentSkill}
         onPreview={onOpenProject}
         onError={setError}
-        onNotice={(message) => {
-          setNotice(message);
-          setError(null);
-        }}
+        onNotice={reportSuccess}
       />
     </DeferredView>
   ) : view === "subs" && me ? (
@@ -221,10 +223,7 @@ export function WorkshopWorkspaces({
         onOpenProject={onOpenProjectById}
         onDirtyChange={onDirtyChange}
         onError={setError}
-        onNotice={(message) => {
-          setNotice(message);
-          setError(null);
-        }}
+        onNotice={reportSuccess}
       />
     </DeferredView>
   ) : view === "tools" && reviewer && me ? (
@@ -235,10 +234,7 @@ export function WorkshopWorkspaces({
         currentUserRole={me.role}
         onOpenProject={onOpenProjectById}
         onError={setError}
-        onNotice={(message) => {
-          setNotice(message);
-          setError(null);
-        }}
+        onNotice={reportSuccess}
       />
     </DeferredView>
   ) : view === "installed" && (installedWorkspace.available || import.meta.env.DEV) ? (

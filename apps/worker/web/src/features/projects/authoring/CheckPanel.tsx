@@ -172,7 +172,6 @@ function MarkdownExportDialog({
 function FindingGroupList({
   groups,
   files,
-  defaultOpen,
   blockingSection,
   copiedKey,
   onOpenVariables,
@@ -181,7 +180,6 @@ function FindingGroupList({
 }: {
   groups: readonly FindingGroup[];
   files: LocalCheck["files"];
-  defaultOpen: boolean;
   blockingSection: boolean;
   copiedKey: string | null;
   onOpenVariables: () => void;
@@ -193,7 +191,7 @@ function FindingGroupList({
       {groups.map((group) => (
         <details
           key={group.key}
-          open={defaultOpen}
+          open={blockingSection}
           className={clsx(
             "rounded-md border bg-surface",
             blockingSection ? "border-[rgba(224,120,120,0.45)]" : "border-border",
@@ -426,6 +424,20 @@ export function CheckPanel({
   const copyTargets = (blockingCount > 0 ? check.blockingFindings : check.warnings).filter(isCodeFinding);
   const topPromptLabel = blockingCount > 0 ? "阻断项修复提示" : "全部修复提示";
 
+  function renderFindings(groups: readonly FindingGroup[], blocking = false) {
+    return (
+      <FindingGroupList
+        groups={groups}
+        blockingSection={blocking}
+        copiedKey={copiedKey}
+        files={check.files}
+        onOpenVariables={onOpenVariables}
+        onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
+        onViewPrompt={(text, label, opener) => showExport({ kind: "prompt", label, text, copyFailed: false }, opener)}
+      />
+    );
+  }
+
   return (
     <section
       id="editor-sec-check"
@@ -626,18 +638,7 @@ export function CheckPanel({
                 <strong className="text-xs font-semibold text-danger">本地自检阻断项（{blockingCount} 项）</strong>
                 <span className="text-[11px] text-muted">建议先核对并修复</span>
               </div>
-              <FindingGroupList
-                groups={check.blockingGroups}
-                defaultOpen
-                blockingSection
-                copiedKey={copiedKey}
-                files={check.files}
-                onOpenVariables={onOpenVariables}
-                onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
-                onViewPrompt={(text, label, opener) =>
-                  showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
-                }
-              />
+              {renderFindings(check.blockingGroups, true)}
             </div>
           ) : null}
 
@@ -653,20 +654,7 @@ export function CheckPanel({
                 </span>
                 <span className="text-[11px] font-normal text-muted">点击展开核对</span>
               </summary>
-              <div className="mt-2.5">
-                <FindingGroupList
-                  groups={check.advisoryGroups}
-                  defaultOpen={false}
-                  blockingSection={false}
-                  copiedKey={copiedKey}
-                  files={check.files}
-                  onOpenVariables={onOpenVariables}
-                  onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
-                  onViewPrompt={(text, label, opener) =>
-                    showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
-                  }
-                />
-              </div>
+              <div className="mt-2.5">{renderFindings(check.advisoryGroups)}</div>
             </details>
           ) : null}
 
@@ -682,20 +670,7 @@ export function CheckPanel({
                 </span>
                 <span className="text-[11px] font-normal text-dim">点击展开参考</span>
               </summary>
-              <div className="mt-2.5">
-                <FindingGroupList
-                  groups={check.infoGroups}
-                  defaultOpen={false}
-                  blockingSection={false}
-                  copiedKey={copiedKey}
-                  files={check.files}
-                  onOpenVariables={onOpenVariables}
-                  onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
-                  onViewPrompt={(text, label, opener) =>
-                    showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
-                  }
-                />
-              </div>
+              <div className="mt-2.5">{renderFindings(check.infoGroups)}</div>
             </details>
           ) : null}
         </div>

@@ -41,6 +41,22 @@ const TONE_BADGE_CLASSES: Record<NotificationTone, string> = {
   neutral: "border-border-strong bg-white/5 text-muted",
 };
 
+function toggleExpanded(current: ReadonlySet<string>, key: string) {
+  const next = new Set(current);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+function UnreadDot() {
+  return (
+    <>
+      <span className="size-1.75 flex-none rounded-full bg-accent" aria-hidden="true" title="未读" />
+      <span className="sr-only">未读</span>
+    </>
+  );
+}
+
 function NotificationCard({
   item,
   isReviewer,
@@ -88,12 +104,7 @@ function NotificationCard({
           className="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 text-left text-inherit"
           onClick={() => onToggleExpand(item.id)}
         >
-          {unread ? (
-            <>
-              <span className="size-1.75 flex-none rounded-full bg-accent" aria-hidden="true" title="未读" />
-              <span className="sr-only">未读</span>
-            </>
-          ) : null}
+          {unread ? <UnreadDot /> : null}
           <span
             className={clsx(
               "inline-flex flex-none items-center rounded-full border px-2 py-0.5 text-[0.6875rem] leading-none font-medium",
@@ -131,12 +142,7 @@ function NotificationCard({
   const headerAndTitle = (
     <>
       <div className="flex flex-wrap items-center gap-1.5">
-        {unread ? (
-          <>
-            <span className="size-1.75 flex-none rounded-full bg-accent" aria-hidden="true" title="未读" />
-            <span className="sr-only">未读</span>
-          </>
-        ) : null}
+        {unread ? <UnreadDot /> : null}
         <span
           className={clsx(
             "inline-flex items-center rounded-full border px-2 py-0.5 text-[0.6875rem] leading-none font-medium",
@@ -288,12 +294,7 @@ function DiscoveryGroupCard({
         >
           {compactMode && !expanded ? (
             <>
-              {hasUnread ? (
-                <>
-                  <span className="size-1.75 flex-none rounded-full bg-accent" aria-hidden="true" title="未读" />
-                  <span className="sr-only">未读</span>
-                </>
-              ) : null}
+              {hasUnread ? <UnreadDot /> : null}
               <span
                 className={clsx(
                   "inline-flex flex-none items-center gap-1 rounded-full border px-2 py-0.5 text-[0.6875rem] leading-none font-medium",
@@ -310,12 +311,7 @@ function DiscoveryGroupCard({
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-1.5">
-                {hasUnread ? (
-                  <>
-                    <span className="size-1.75 flex-none rounded-full bg-accent" aria-hidden="true" title="未读" />
-                    <span className="sr-only">未读</span>
-                  </>
-                ) : null}
+                {hasUnread ? <UnreadDot /> : null}
                 <span
                   className={clsx(
                     "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.6875rem] leading-none font-medium",
@@ -402,63 +398,6 @@ function DiscoveryGroupCard({
         </div>
       ) : null}
     </li>
-  );
-}
-
-function NotificationEntryList({
-  entries,
-  compactMode,
-  expandedGroupKeys,
-  expandedItemIds,
-  isReviewer,
-  onToggleGroup,
-  onToggleItemExpand,
-  onMarkRead,
-  onMarkManyRead,
-  onNavigate,
-}: {
-  entries: readonly InboxDisplayEntry[];
-  compactMode: boolean;
-  expandedGroupKeys: ReadonlySet<string>;
-  expandedItemIds: ReadonlySet<string>;
-  isReviewer: boolean;
-  onToggleGroup: (key: string) => void;
-  onToggleItemExpand: (id: string) => void;
-  onMarkRead: (id: string) => void;
-  onMarkManyRead: (ids: readonly string[]) => void;
-  onNavigate: (action: NotificationAction) => void;
-}) {
-  return (
-    <ul className="m-0 flex list-none flex-col gap-2 p-0">
-      {entries.map((entry) =>
-        entry.type === "discovery_group" ? (
-          <DiscoveryGroupCard
-            key={entry.key}
-            entry={entry}
-            expanded={expandedGroupKeys.has(entry.key)}
-            compactMode={compactMode}
-            expandedItemIds={expandedItemIds}
-            isReviewer={isReviewer}
-            onToggleGroup={onToggleGroup}
-            onToggleItemExpand={onToggleItemExpand}
-            onMarkRead={onMarkRead}
-            onMarkManyRead={onMarkManyRead}
-            onNavigate={onNavigate}
-          />
-        ) : (
-          <NotificationCard
-            key={entry.key}
-            item={entry.item}
-            isReviewer={isReviewer}
-            compactMode={compactMode}
-            expanded={expandedItemIds.has(entry.item.id)}
-            onToggleExpand={onToggleItemExpand}
-            onMarkRead={onMarkRead}
-            onNavigate={onNavigate}
-          />
-        ),
-      )}
-    </ul>
   );
 }
 
@@ -710,33 +649,56 @@ export function InboxDialogContent({
   const scopeUnreadCount = countUnreadForCategory(unreadByKind, category, unreadCount);
   const scopeUnreadLabel = formatUnreadBadge(scopeUnreadCount);
 
-  const { unreadItems, readItems } = useMemo(() => {
-    const partitioned = partitionNotificationsByReadState(items);
-    return { unreadItems: partitioned.unread, readItems: partitioned.read };
-  }, [items]);
+  const groups = useMemo(() => {
+    const { unread, read } = partitionNotificationsByReadState(items);
+    if (filter === "all" && unread.length && read.length) {
+      return {
+        unread: groupInboxEntries(unread),
+        read: groupInboxEntries(read),
+        unreadCount: unread.length,
+        readCount: read.length,
+      };
+    }
+    return { flat: groupInboxEntries(items) };
+  }, [filter, items]);
 
-  const unreadEntries = useMemo(() => groupInboxEntries(unreadItems), [unreadItems]);
-  const readEntries = useMemo(() => groupInboxEntries(readItems), [readItems]);
-  const flatEntries = useMemo(() => groupInboxEntries(items), [items]);
-  const showReadDivider = filter === "all" && unreadItems.length > 0 && readItems.length > 0;
+  const toggleGroup = (key: string) => setExpandedGroupKeys((keys) => toggleExpanded(keys, key));
+  const toggleItemExpand = (id: string) => setExpandedItemIds((ids) => toggleExpanded(ids, id));
 
-  const toggleGroup = (key: string) => {
-    setExpandedGroupKeys((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const toggleItemExpand = (id: string) => {
-    setExpandedItemIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  function renderEntries(entries: readonly InboxDisplayEntry[]) {
+    return (
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {entries.map((entry) =>
+          entry.type === "discovery_group" ? (
+            <DiscoveryGroupCard
+              key={entry.key}
+              entry={entry}
+              expanded={expandedGroupKeys.has(entry.key)}
+              compactMode={compactMode}
+              expandedItemIds={expandedItemIds}
+              isReviewer={isReviewer}
+              onToggleGroup={toggleGroup}
+              onToggleItemExpand={toggleItemExpand}
+              onMarkRead={onMarkRead}
+              onMarkManyRead={onMarkManyRead}
+              onNavigate={onNavigate}
+            />
+          ) : (
+            <NotificationCard
+              key={entry.key}
+              item={entry.item}
+              isReviewer={isReviewer}
+              compactMode={compactMode}
+              expanded={expandedItemIds.has(entry.item.id)}
+              onToggleExpand={toggleItemExpand}
+              onMarkRead={onMarkRead}
+              onNavigate={onNavigate}
+            />
+          ),
+        )}
+      </ul>
+    );
+  }
 
   const toggleCompactMode = () => {
     setCompactMode((prev) => !prev);
@@ -892,25 +854,14 @@ export function InboxDialogContent({
           />
         ) : items.length === 0 ? (
           <EmptyInboxState filter={filter} category={category} />
-        ) : showReadDivider ? (
+        ) : !groups.flat ? (
           <div className="flex flex-col gap-3.5">
             <section aria-label="未读消息">
               <div className="mb-2 flex items-center gap-2 text-xs font-medium text-accent-strong">
                 <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-                <span>未读消息 · {unreadItems.length} 条</span>
+                <span>未读消息 · {groups.unreadCount} 条</span>
               </div>
-              <NotificationEntryList
-                entries={unreadEntries}
-                compactMode={compactMode}
-                expandedGroupKeys={expandedGroupKeys}
-                expandedItemIds={expandedItemIds}
-                isReviewer={isReviewer}
-                onToggleGroup={toggleGroup}
-                onToggleItemExpand={toggleItemExpand}
-                onMarkRead={onMarkRead}
-                onMarkManyRead={onMarkManyRead}
-                onNavigate={onNavigate}
-              />
+              {renderEntries(groups.unread)}
             </section>
 
             <section aria-label="已读消息">
@@ -926,39 +877,15 @@ export function InboxDialogContent({
                   ) : (
                     <ChevronDown className="size-3.5" aria-hidden="true" />
                   )}
-                  <span>已读消息 · {readItems.length} 条</span>
+                  <span>已读消息 · {groups.readCount} 条</span>
                 </span>
                 <span className="text-dim">{readCollapsed ? "点击展开" : "收起"}</span>
               </button>
-              {!readCollapsed ? (
-                <NotificationEntryList
-                  entries={readEntries}
-                  compactMode={compactMode}
-                  expandedGroupKeys={expandedGroupKeys}
-                  expandedItemIds={expandedItemIds}
-                  isReviewer={isReviewer}
-                  onToggleGroup={toggleGroup}
-                  onToggleItemExpand={toggleItemExpand}
-                  onMarkRead={onMarkRead}
-                  onMarkManyRead={onMarkManyRead}
-                  onNavigate={onNavigate}
-                />
-              ) : null}
+              {!readCollapsed ? renderEntries(groups.read) : null}
             </section>
           </div>
         ) : (
-          <NotificationEntryList
-            entries={flatEntries}
-            compactMode={compactMode}
-            expandedGroupKeys={expandedGroupKeys}
-            expandedItemIds={expandedItemIds}
-            isReviewer={isReviewer}
-            onToggleGroup={toggleGroup}
-            onToggleItemExpand={toggleItemExpand}
-            onMarkRead={onMarkRead}
-            onMarkManyRead={onMarkManyRead}
-            onNavigate={onNavigate}
-          />
+          renderEntries(groups.flat)
         )}
 
         {hasMore ? (
