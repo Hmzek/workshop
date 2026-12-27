@@ -30,8 +30,8 @@ it("includes new targets in the preview and receipt labels without making them s
 
   const literal = pending.displayBook(target);
   const next = buildWorldbookGroups({ available: [source, target] }).labelsFor(target, literal);
-  expect(next.displayBook(literal)).toBe(literal);
-  expect(next.displayBook(target)).not.toBe(literal);
+  expect(next.displayBook(literal)).toBe("远洋〔原文·2个空格〕航线");
+  expect(next.displayBook(target)).toBe(pending.displayBook(target));
 });
 
 it("distinguishes collapsed book names without changing selectable identities or unrelated labels", () => {
@@ -40,9 +40,11 @@ it("distinguishes collapsed book names without changing selectable identities or
   expect(options.map(({ name }) => name)).toEqual(available);
   const labels = options.map(({ label }) => label.trim().replace(/ +/g, " "));
   expect(new Set(labels).size).toBe(available.length);
-  for (const name of ["Other", "A B", "〔空格〕Other", " Solo "]) {
+  for (const name of ["Other", "A B"]) {
     expect(options.find((option) => option.name === name)?.label).toBe(`${name}（未绑定）`);
   }
+  expect(labels).toContain("〔空格〕Solo〔空格〕（未绑定）");
+  expect(labels).toContain("〔原文·空格〕Other（未绑定）");
 });
 
 it("uses the exact selected book for binding and writes, trimming only new names", () => {

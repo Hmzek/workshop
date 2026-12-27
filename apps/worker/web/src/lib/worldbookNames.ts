@@ -18,36 +18,27 @@ export function knownWorldbookNames(books: Bindings) {
 
 const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "\n": "换行", "\r": "回车", "\f": "换页" };
 
-// HTML collapses whitespace in both option labels and normal text. Reserve all
-// literal names before marking collisions. Only use the result for display.
+// A scan, a pending migration and an open manager can see different books.
+// Encode each name independently. Escape literal markers, including already
+// escaped ones, so a later addition or removal cannot reassign a label.
+function display(name?: string | null) {
+  return (name ?? "").replace(
+    /〔(?:原文·)*(?:空格|[0-9]+个空格|制表符|换行|回车|换页)〕|^ +| +$| {2,}|[\t\n\r\f]/g,
+    (run) => (run.startsWith("〔") ? `〔原文·${run.slice(1)}` : `〔${whitespace[run] ?? `${run.length}个空格`}〕`),
+  );
+}
+
+// Only the decision to repeat a name in a badge or receipt needs the list.
 export function whitespaceLabels(names: Iterable<string>) {
-  const groups = new Map<string, string[]>();
-  // The manager sorts books, but the installer keeps host order. Allocate
-  // colliding markers in the same order without reordering either list.
-  for (const name of [...new Set(names)].sort()) {
-    const key = name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
-    const group = groups.get(key);
-    if (group) group.push(name);
-    else groups.set(key, [name]);
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  const collapsed = (name: string) => name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
+  for (const name of new Set(names)) {
+    const key = collapsed(name);
+    if (seen.has(key)) repeated.add(key);
+    seen.add(key);
   }
-  const labels = new Map<string, string>();
-  const reserved = new Set(groups.keys());
-  for (const [key, group] of groups) {
-    if (group.length === 1) continue;
-    for (const name of group) {
-      if (name === key) {
-        labels.set(name, name);
-        continue;
-      }
-      let label = name.replace(/^ +| +$| {2,}|[\t\n\r\f]/g, (run) => `〔${whitespace[run] ?? `${run.length}个空格`}〕`);
-      // A literal name can itself be called “〔空格〕Other”.
-      while (reserved.has(label)) label = `空白已标 · ${label}`;
-      reserved.add(label);
-      labels.set(name, label);
-    }
-  }
-  const display = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
-  return { display, ambiguous: (name: string) => labels.has(name) };
+  return { display, ambiguous: (name: string) => repeated.has(collapsed(name)) };
 }
 
 export type NameLabels = ReturnType<typeof whitespaceLabels>;

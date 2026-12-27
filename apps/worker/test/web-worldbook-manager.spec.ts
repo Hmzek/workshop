@@ -229,21 +229,28 @@ describe("worldbookManagerModel pure logic", () => {
     });
   });
 
-  it("keeps labels tied to the same books across host order changes and stale bindings", () => {
+  it("keeps each label tied to one book across stale scans, binding changes and partial snapshots", () => {
     const stale = "港〔2个空格〕南〔2个空格〕岸";
     for (const available of [
       ["〔空格〕 ", " 〔空格〕"],
       ["港〔2个空格〕南  岸", "港〔2个空格〕南 岸", "港  南〔2个空格〕岸", "港 南〔2个空格〕岸"],
     ]) {
-      const bindings = { available, additional: [...available, stale] };
-      const installed = buildWorldbookGroups(bindings);
+      const bindings = { available, additional: available };
+      const installed = buildWorldbookGroups(bindings, [stale]);
       const manager = whitespaceLabels(knownWorldbookNames(bindings).sort());
       const labels = available.map(installed.displayBook);
       expect(new Set(labels).size).toBe(available.length);
       expect(available.map(manager.display)).toEqual(labels);
+      expect(available.map((name) => whitespaceLabels([name]).display(name))).toEqual(labels);
       expect(installed.available).toEqual(available);
       expect(labels).not.toContain(stale);
     }
+    const names = ["港  岸", "港〔2个空格〕岸", "港〔原文·2个空格〕岸"];
+    expect(names.map(whitespaceLabels(names).display)).toEqual([
+      "港〔2个空格〕岸",
+      "港〔原文·2个空格〕岸",
+      "港〔原文·原文·2个空格〕岸",
+    ]);
   });
 
   it("distinguishes a saved book from its similarly named failed copy and searches by label or exact name", () => {
