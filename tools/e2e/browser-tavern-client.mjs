@@ -205,6 +205,7 @@ export async function runTavernClientCheck(
           assert.equal(await recommendation.inputValue(), "");
           await closeHost.click();
           await page.locator("iframe").waitFor({ state: "detached" });
+          if (!isMobile) await checkSubscriptionCardChange(page, site);
           assert.equal(await page.evaluate(() => window.hostWrites), 0);
           assert.deepEqual(writes, [], "closing or abandoning a draft never writes to Workshop");
         } finally {
@@ -607,6 +608,46 @@ async function waitForBatchVersions(api, expectedById) {
   throw new Error(`Timed out waiting for /api/v1/projects/batch cache to reflect ${ids.join(", ")}`);
 }
 
+async function pauseInitialScan(page, site) {
+  await page.evaluate(() => {
+    const read = window.getWorldbook;
+    window.getWorldbook = async (name) => {
+      window.getWorldbook = read;
+      const snapshot = await read(name);
+      await new Promise((resolve) => {
+        window.resumeScan = resolve;
+      });
+      return snapshot;
+    };
+  });
+  await site.getByRole("button", { name: "开始扫描" }).click();
+  await page.waitForFunction(() => !!window.resumeScan);
+}
+
+async function checkSubscriptionCardChange(page, site) {
+  await page.evaluate(() => window.buttons.命定创意工坊());
+  const banner = site.getByRole("banner");
+  await banner.getByText("已连接", { exact: true }).waitFor();
+  await banner.getByRole("button", { name: "已安装", exact: true }).click();
+  // The host has a different card with the same name. The Web still sees the old card until the scan returns.
+  await page.evaluate(() => {
+    const host = window.SillyTavern.getContext();
+    host.characters.push({ ...host.characters[host.characterId], avatar: "other.png" });
+    host.characterId = host.characters.length - 1;
+  });
+  await pauseInitialScan(page, site);
+  await banner.getByRole("button", { name: "我的订阅", exact: true }).click();
+  const open = site.getByRole("button", { name: "一键批量安装", exact: true });
+  const dialog = site.getByRole("dialog", { name: "一键批量安装订阅项目" });
+  const consent = dialog.getByRole("checkbox", { name: /清理旧内容并覆盖安装/ });
+  await open.click();
+  await consent.check();
+  await page.evaluate(() => window.resumeScan());
+  await dialog.waitFor({ state: "hidden" });
+  await open.click();
+  assert.equal(await consent.isChecked(), false, "another card must not inherit overwrite consent");
+}
+
 async function checkBatchUpdateAfterColdReload({ browser, check, base, observePage, api }, bundle) {
   await check(
     "batch update updates journalFree installs cleanly after cold reload and supports baselineUnknown opt-in",
@@ -692,19 +733,7 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         await loadAuthenticatedClient();
         const installed = site.getByRole("banner").getByRole("button", { name: "已安装", exact: true });
         await installed.click();
-        await page.evaluate(() => {
-          const read = window.getWorldbook;
-          window.getWorldbook = async (name) => {
-            window.getWorldbook = read;
-            const snapshot = await read(name);
-            await new Promise((resolve) => {
-              window.resumeScan = resolve;
-            });
-            return snapshot;
-          };
-        });
-        await site.getByRole("button", { name: "开始扫描" }).click();
-        await page.waitForFunction(() => !!window.resumeScan);
+        await pauseInitialScan(page, site);
         await site.getByRole("banner").getByRole("button", { name: "浏览工坊", exact: true }).click();
         await installFromBrowse(legacy);
 
