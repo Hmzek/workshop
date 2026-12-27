@@ -111,6 +111,26 @@ describe("bulk updates only write clean, previously selected installations", () 
     expect(removal.confirm).toHaveBeenCalledWith("pending");
   });
 
+  it("adds a new opening but never replaces an independent opening through a clean regex copy", async () => {
+    const location = { worldbook: null, character: "player.png" };
+    const instance = { ...installed, location, entryCount: 0, regexCount: 1 };
+    const loadPair = async () => ({ ...(await load()), files: { regex: "[]", start: "{}" } });
+    const change = { kind: "start" as const, key: "opening", before: "player edit", after: "new" };
+    const shared = host({
+      instance,
+      target: location,
+      changes: [change],
+      notices: [{ kind: "shared_scope", message: "另一份安装也会使用新内容。" }],
+    });
+    expect((await updateBatchItem(instance, loadPair, shared, () => false)).status).toBe("skipped");
+    expect(shared.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(shared.confirm).not.toHaveBeenCalled();
+
+    const fresh = host({ instance, target: location, changes: [{ ...change, before: null }] });
+    expect((await updateBatchItem(instance, loadPair, fresh, () => false)).status).toBe("succeeded");
+    expect(fresh.confirm).toHaveBeenCalledWith("pending");
+  });
+
   it("confirms a clean preview unless stopped while the host was checking it", async () => {
     let stopped = false;
     const bridge = host({}, () => {
@@ -121,6 +141,23 @@ describe("bulk updates only write clean, previously selected installations", () 
     expect(bridge.confirm).not.toHaveBeenCalled();
     expect((await updateBatchItem(installed, load, bridge, () => false)).status).toBe("succeeded");
     expect(bridge.confirm).toHaveBeenCalledWith("pending");
+  });
+
+  it("keeps a second rule restored after the user approved a copy with one rule", async () => {
+    const instance: InstallInstance = {
+      ...installed,
+      location: { ...installed.location, character: "player.png" },
+      state: "baselineUnknown",
+      regexCount: 1,
+      startCount: 1,
+    };
+    const bridge = host({
+      instance: { ...instance, regexCount: 2 },
+      changes: [{ kind: "regex", key: "rule", before: "restored", after: null }],
+    });
+    const step = await updateBatchItem(instance, load, bridge, () => false, { allowBaselineUnknown: true });
+    expect(step.status).toBe("skipped");
+    expect(bridge.confirm).not.toHaveBeenCalled();
   });
 
   it("allows baselineUnknown updates only when explicitly opted in while still rejecting localChanged, verified diffs, drift, and warnings", async () => {

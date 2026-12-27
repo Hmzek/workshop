@@ -1,7 +1,7 @@
 import type { InstallAnomalyKind, InstallFileSet, InstallInstance, InstallProject } from "@workshop/contracts";
 import type { InstallBridge } from "../../lib/install-bridge";
 import { type BatchStep, confirmBatchPreview } from "./batchQueue";
-import { installedCopyLabel, localChangeRisk, matchesInstallIntent } from "./installReview";
+import { installedCopyLabel, localChangeRisk, matchesInstallIntent, previewNotices } from "./installReview";
 
 export interface BatchUpdatePlan<T extends { instance: InstallInstance }> {
   clean: T[];
@@ -94,6 +94,23 @@ export async function updateBatchItem(
     return cancelled
       ? { status: "cancelled" }
       : skip(unsafeEdited ? "有本地修改" : unsafeUnknown ? "无法核对原始内容" : "安装状态已变化");
+  }
+  // Overwrite consent only covers components of the selected copy. The host
+  // can also list a separate card opening, untouched unless the release supplies one.
+  const unselected = preview.changes.find(({ kind, before }) => {
+    if (before === null) return false;
+    if (kind === "regex") return !preview.instance?.regexCount || preview.instance.regexCount !== instance.regexCount;
+    if (kind === "start")
+      return preview.instance?.startCount ? preview.instance.startCount !== instance.startCount : Boolean(files.start);
+    return false;
+  });
+  if (unselected) {
+    await bridge.cancel(preview.previewId).catch(() => undefined);
+    const warnings = previewNotices(preview).flatMap((notice) =>
+      notice.kind === "host_write_risk" ? [notice.message] : [],
+    );
+    const component = unselected.kind === "start" ? "开局设定" : "正则";
+    return skip([...warnings, `更新可能覆盖或移除未选中的${component}`].join(" "));
   }
   const allowedAnomalyKinds = new Set<InstallAnomalyKind>();
   if (allowLocalChanged && instance.state === "localChanged") allowedAnomalyKinds.add("local_modified");
