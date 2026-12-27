@@ -11,8 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
-import { whitespaceLabels } from "../../lib/whitespaceLabels";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
 import { WorldbookFilterBar } from "./WorldbookFilterBar";
@@ -36,7 +36,6 @@ import {
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
-  resolveAvailableWorldbooks,
   toggleSaveFeedback,
   type WorldbookOriginFilter,
   type WorldbookStatusFilter,
@@ -80,7 +79,7 @@ export function WorldbookTreeTab({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
   const effectiveBindings = snapshot?.worldbooks ?? worldbooks;
-  const availableBooks = useMemo(() => resolveAvailableWorldbooks(effectiveBindings), [effectiveBindings]);
+  const availableBooks = useMemo(() => knownWorldbookNames(effectiveBindings).sort(), [effectiveBindings]);
   const bookLabels = useMemo(
     () => whitespaceLabels([...availableBooks, ...(snapshot?.books.map((book) => book.name) ?? [])]),
     [availableBooks, snapshot?.books],

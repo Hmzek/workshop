@@ -9,6 +9,7 @@ import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/dom
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
 import { resolveEffectiveWorldbooks } from "../web/src/features/installed/scanScope";
+import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import {
   applyPendingWorldbookToggles,
   applyRegexToggleResultToLocalState,
@@ -31,7 +32,7 @@ import {
   toggleSaveFeedback,
   worldbookEntryKey,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
-import { filterNamedOptions, whitespaceLabels } from "../web/src/lib/whitespaceLabels";
+import { filterNamedOptions, knownWorldbookNames, whitespaceLabels } from "../web/src/lib/worldbookNames";
 
 function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): WorldbookManagerEntrySummary {
   return {
@@ -228,15 +229,20 @@ describe("worldbookManagerModel pure logic", () => {
     });
   });
 
-  it("keeps the same label on each book when the manager sorts the host list", () => {
-    for (const names of [
+  it("keeps labels tied to the same books across host order changes and stale bindings", () => {
+    const stale = "港〔2个空格〕南〔2个空格〕岸";
+    for (const available of [
       ["〔空格〕 ", " 〔空格〕"],
       ["港〔2个空格〕南  岸", "港〔2个空格〕南 岸", "港  南〔2个空格〕岸", "港 南〔2个空格〕岸"],
     ]) {
-      const installed = names.map(whitespaceLabels(names).display);
-      const manager = whitespaceLabels([...names].sort());
-      expect(new Set(installed).size).toBe(names.length);
-      expect(names.map(manager.display)).toEqual(installed);
+      const bindings = { available, additional: [...available, stale] };
+      const installed = buildWorldbookGroups(bindings);
+      const manager = whitespaceLabels(knownWorldbookNames(bindings).sort());
+      const labels = available.map(installed.displayBook);
+      expect(new Set(labels).size).toBe(available.length);
+      expect(available.map(manager.display)).toEqual(labels);
+      expect(installed.available).toEqual(available);
+      expect(labels).not.toContain(stale);
     }
   });
 

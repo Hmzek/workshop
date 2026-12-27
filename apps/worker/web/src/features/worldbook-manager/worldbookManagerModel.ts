@@ -24,7 +24,7 @@ import {
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
 import type { UserFacingError } from "../../api";
-import type { NameLabels } from "../../lib/whitespaceLabels";
+import type { NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
 
 export type WorldbookOriginFilter = "all" | WorldbookEntryOriginKind;
@@ -70,19 +70,6 @@ export const ORIGIN_LABELS: Record<WorldbookEntryOriginKind, string> = {
 
 export function worldbookEntryKey(bookName: string, uid: number): string {
   return `${bookName}\0${uid}`;
-}
-
-export function resolveAvailableWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
-  const set = new Set<string>();
-  const add = (name: string | null | undefined) => {
-    if (typeof name === "string" && name.trim().length > 0) set.add(name);
-  };
-  for (const name of worldbooks?.available ?? []) add(name);
-  add(worldbooks?.primary);
-  for (const name of worldbooks?.additional ?? []) add(name);
-  add(worldbooks?.chat);
-  for (const name of worldbooks?.global ?? []) add(name);
-  return Array.from(set).sort();
 }
 
 export function getWorldbookBindingRoles(

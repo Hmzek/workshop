@@ -15,8 +15,8 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
-import type { NameLabels } from "../../lib/whitespaceLabels";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import type { NameLabels } from "../../lib/worldbookNames";
 import {
   formatPositionLabel,
   formatRelationModeLabel,

@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import type { UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
-import { filterNamedOptions, type NameLabels } from "../../lib/whitespaceLabels";
+import { filterNamedOptions, type NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
 import { BINDING_ROLE_LABELS, getWorldbookBindingRoles } from "./worldbookManagerModel";
 

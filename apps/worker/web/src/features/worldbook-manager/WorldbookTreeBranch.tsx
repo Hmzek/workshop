@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo } from "react";
 import { Badge } from "../../components/ui/badge";
-import type { NameLabels } from "../../lib/whitespaceLabels";
+import type { NameLabels } from "../../lib/worldbookNames";
 import { formatTokenCountShort, worldbookEntryKey } from "./worldbookManagerModel";
 
 const WorldbookEntryRow = memo(function WorldbookEntryRow({

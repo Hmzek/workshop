@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
-import type { NameLabels } from "../../lib/whitespaceLabels";
+import type { NameLabels } from "../../lib/worldbookNames";
 import { formatRelationModeLabel, type LinkedToggleSuggestion, worldbookEntryKey } from "./worldbookManagerModel";
 
 export interface PendingImpactModalState {

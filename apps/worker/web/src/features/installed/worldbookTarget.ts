@@ -1,4 +1,4 @@
-import { whitespaceLabels } from "../../lib/whitespaceLabels";
+import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "./scanScope";
 
 function bookLabels(names: ReadonlySet<string>) {
@@ -15,7 +15,7 @@ export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefin
   const available = [...new Set(worldbooks?.available ?? [])];
   // Use the whole host list, even when the scan or confirmation contains just one copy.
   // Old scan names can help distinguish receipts but must never become selectable targets.
-  const known = new Set([...available, ...scanned]);
+  const known = new Set([...knownWorldbookNames(worldbooks), ...scanned]);
   const current = bookLabels(known);
   // A new target is absent from the host list until after confirmation. Reserve
   // its literal name alongside the source for both preview and recovery.
