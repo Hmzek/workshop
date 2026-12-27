@@ -9,6 +9,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import {
   applyPendingRegexToggles,
@@ -235,11 +236,7 @@ export function RegexManagerTab({
     setStatusFilter("all");
   }, [initialFilter, onClearInitialFilter]);
 
-  useEffect(() => {
-    onDirtyChange(pending.size > 0);
-  }, [pending.size, onDirtyChange]);
-
-  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useReportDirtyState(pending.size > 0, onDirtyChange);
 
   const loadSnapshot = useCallback(async () => {
     if (!bridge) return;

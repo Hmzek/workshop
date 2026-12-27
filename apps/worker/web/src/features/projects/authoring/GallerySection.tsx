@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api, formatUserError, getSessionGeneration } from "../../../api";
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
 import { noteWrite, outcomeUnknown } from "./draftWrite";
 import type { EditorWriteState } from "./editorState";
 import { ImagePicker } from "./ImagePicker";
@@ -125,7 +126,7 @@ export function GallerySection({
   onRefresh: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
-  onPendingChange?: (hasPending: boolean) => void;
+  onPendingChange: (hasPending: boolean) => void;
 }) {
   const [unconfirmed, setUnconfirmed] = useState<GalleryCheck | null>(null);
   const { slots: loaded, conflict, reload } = useGallerySlots(projectId, rowVersion, unconfirmed !== null);
@@ -136,10 +137,7 @@ export function GallerySection({
   const slot1 = useGalleryPicker(slots, 1);
   const hasPending = Boolean(slot0.pending || slot0.checking || slot1.pending || slot1.checking);
 
-  useEffect(() => {
-    onPendingChange?.(hasPending);
-    return () => onPendingChange?.(false);
-  }, [hasPending, onPendingChange]);
+  useReportDirtyState(hasPending, onPendingChange);
 
   const url0 = useSavedImage(slots?.[0] ?? null, api.galleryImage);
   const url1 = useSavedImage(slots?.[1] ?? null, api.galleryImage);

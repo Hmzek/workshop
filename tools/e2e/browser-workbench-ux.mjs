@@ -93,3 +93,43 @@ export async function checkUnfinishedDependencyLocate(editor, openTab) {
     .waitForFunction((el) => el === document.activeElement && el.getAttribute("aria-invalid") === "true", targetHandle);
   await editor.getByRole("button", { name: "移除依赖" }).click();
 }
+
+export async function checkUnloadOnInput(field, edit, dirty) {
+  // A second Playwright action would miss a gap between the edit and its parent's next render.
+  const sample = await field.evaluateHandle((input) => {
+    const blocked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const result = { before: blocked() };
+    window.addEventListener(
+      "input",
+      (event) => {
+        if (event.target === input) result.after = blocked();
+      },
+      { once: true },
+    );
+    return result;
+  });
+  await edit();
+  const { before, after } = await sample.jsonValue();
+  await sample.dispose();
+  assert(before === !dirty && after === dirty, `unload protection on input: ${before} → ${after}, expected ${dirty}`);
+}
+
+export async function checkFailedLogout(page, title) {
+  await checkUnloadOnInput(title, () => title.fill("登出前的修改"), true);
+  await page.route("**/api/v1/sessions/current", (route) => route.fulfill({ status: 503, body: "unavailable" }), {
+    times: 1,
+  });
+  const prompt = page.getByRole("dialog", { name: "放弃未保存的修改？" });
+  await page.getByRole("button", { name: /账号菜单/ }).click();
+  await page.getByRole("button", { name: "退出登录", exact: true }).click();
+  await prompt.getByRole("button", { name: "放弃并离开" }).click();
+  await page
+    .getByText(/退出登录失败/)
+    .first()
+    .waitFor();
+  await page.getByRole("button", { name: "关闭提示", exact: true }).first().click();
+  await title.fill("E2E Taxonomy Draft");
+  await page.getByRole("banner").getByRole("button", { name: "浏览工坊", exact: true }).click();
+  await prompt.getByRole("button", { name: "取消", exact: true }).click();
+  assert((await title.inputValue()) === "E2E Taxonomy Draft", "a failed logout cannot disable draft protection");
+}

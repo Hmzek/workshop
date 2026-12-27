@@ -13,6 +13,7 @@ import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../components/ui/error-state";
 import { WS_MUTED, WS_STATE } from "../../components/ui/workspace-styles";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { CollectionChoice, CollectionConflict } from "./CollectionFields";
 import { collectionMembership } from "./collectionMembership";
@@ -59,10 +60,7 @@ function useProjectMembership({
     if (removed) setSelectionRemoved(true);
     if (remaining.size !== edits.size) setEdits(remaining);
   }, [edits, remaining, removed]);
-  useEffect(() => {
-    onDirtyChange(changed);
-    return () => onDirtyChange(false);
-  }, [changed, onDirtyChange]);
+  useReportDirtyState(changed, onDirtyChange);
 
   function toggle(id: string, checked: boolean): void {
     setSelectionRemoved(false);

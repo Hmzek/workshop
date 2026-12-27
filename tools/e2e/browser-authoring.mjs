@@ -2,31 +2,13 @@ import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import { checkReopenAfterRevisionUpload } from "./browser-upload-recovery.mjs";
 import {
+  checkFailedLogout,
   checkMarkdownToolbarAndUndo,
   checkSubmissionTokenJump,
   checkUnfinishedDependencyLocate,
+  checkUnloadOnInput,
 } from "./browser-workbench-ux.mjs";
 import { assert, closeContext, sleep, tokens } from "./harness.mjs";
-
-async function checkFailedLogout(page, title) {
-  await title.fill("登出前的修改");
-  await page.route("**/api/v1/sessions/current", (route) => route.fulfill({ status: 503, body: "unavailable" }), {
-    times: 1,
-  });
-  const prompt = page.getByRole("dialog", { name: "放弃未保存的修改？" });
-  await page.getByRole("button", { name: /账号菜单/ }).click();
-  await page.getByRole("button", { name: "退出登录", exact: true }).click();
-  await prompt.getByRole("button", { name: "放弃并离开" }).click();
-  await page
-    .getByText(/退出登录失败/)
-    .first()
-    .waitFor();
-  await page.getByRole("button", { name: "关闭提示", exact: true }).first().click();
-  await title.fill("E2E Taxonomy Draft");
-  await page.getByRole("banner").getByRole("button", { name: "浏览工坊", exact: true }).click();
-  await prompt.getByRole("button", { name: "取消", exact: true }).click();
-  assert((await title.inputValue()) === "E2E Taxonomy Draft", "a failed logout cannot disable draft protection");
-}
 
 async function createClassifiedDraft(page) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
@@ -478,6 +460,8 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   const editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await openEditorTab(editor, "合集、记录与管理");
   const membership = editor.getByRole("checkbox", { name: /E2E 系列合集/ });
+  await checkUnloadOnInput(membership, () => membership.check(), true);
+  await checkUnloadOnInput(membership, () => membership.uncheck(), false);
   await membership.check();
   const obsolete = editor.getByRole("checkbox", { name: /E2E 临时合集/ });
   await obsolete.check();

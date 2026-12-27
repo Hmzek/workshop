@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from "react";
 import { lazy, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { handleTabListKeyDown, TabButton } from "../../components/ui/tabs";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import type { RegexInitialFilter, WorldbookInitialProjectFilter } from "../worldbook-manager/WorldbookManager";
 import { ManualContentWorkspace } from "./ManualContent";
 import type { InstalledWorkspaceCommand, InstalledWorkspaceTab, useInstallation } from "./useInstallation";
@@ -110,11 +111,7 @@ export function InstalledWorkspace({
     onClearCommand();
   }, [command, onClearCommand]);
 
-  useEffect(() => {
-    onDirtyChange(worldbookDirty || regexDirty);
-  }, [worldbookDirty, regexDirty, onDirtyChange]);
-
-  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useReportDirtyState(worldbookDirty || regexDirty, onDirtyChange);
 
   const clearPendingProjectFilter = useCallback(() => {
     setPendingProjectFilter(null);
@@ -122,14 +119,6 @@ export function InstalledWorkspace({
 
   const clearPendingRegexFilter = useCallback(() => {
     setPendingRegexFilter(null);
-  }, []);
-
-  const handleWorldbookDirtyChange = useCallback((dirty: boolean) => {
-    setWorldbookDirty(dirty);
-  }, []);
-
-  const handleRegexDirtyChange = useCallback((dirty: boolean) => {
-    setRegexDirty(dirty);
   }, []);
 
   return (
@@ -204,7 +193,7 @@ export function InstalledWorkspace({
               initialProjectFilter={pendingProjectFilter}
               onClearInitialProjectFilter={clearPendingProjectFilter}
               isMobile={isMobile}
-              onDirtyChange={handleWorldbookDirtyChange}
+              onDirtyChange={setWorldbookDirty}
               onHostMutated={onHostMutated}
             />
           </DeferredWrapper>
@@ -231,7 +220,7 @@ export function InstalledWorkspace({
               initialRegexFilter={pendingRegexFilter}
               onClearInitialRegexFilter={clearPendingRegexFilter}
               isMobile={isMobile}
-              onDirtyChange={handleRegexDirtyChange}
+              onDirtyChange={setRegexDirty}
               onHostMutated={onHostMutated}
             />
           </DeferredWrapper>

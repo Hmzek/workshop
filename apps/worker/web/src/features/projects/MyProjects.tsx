@@ -15,6 +15,7 @@ import {
   WS_STATE,
   WS_TITLE,
 } from "../../components/ui/workspace-styles";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { CollectionsManager } from "../collections/CollectionsManager";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
@@ -52,7 +53,7 @@ export function MyProjects({
   initialSelectedId?: string | null;
   initialSelectedTab?: EditorTabId;
   initialSelectedNonce?: number;
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange: (dirty: boolean) => void;
   onPublication: () => void;
   onInitialSelectionConsumed?: () => void;
   onPendingSubmissionResolved?: () => void;
@@ -104,10 +105,7 @@ export function MyProjects({
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const privateCoverUrls = usePrivateCoverUrls(items);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    onDirtyChange?.(dirty || collectionDirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, collectionDirty, onDirtyChange]);
+  useReportDirtyState(dirty || collectionDirty, onDirtyChange);
 
   async function closeEditor(): Promise<void> {
     if (dirty) {

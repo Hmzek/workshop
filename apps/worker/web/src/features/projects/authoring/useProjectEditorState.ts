@@ -8,7 +8,7 @@ import {
   type ReportRequiredError,
   type UserFacingError,
 } from "../../../api";
-import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
+import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
 import { hasPendingDraftFiles } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
@@ -74,7 +74,7 @@ export interface ProjectEditorProps {
   onReloadMemberships: () => Promise<void>;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 /** Transient authoring presentations do not own the editable draft or write receipts. */
@@ -313,7 +313,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     membershipDirty: interactions.membershipDirty,
   });
 
-  useBeforeUnload(dirty || interactions.membershipDirty || pending, onDirtyChange);
+  useReportDirtyState(dirty || interactions.membershipDirty || pending, onDirtyChange);
   const { openedCoverUrl, conflict, rejectCover, applyRecoveredCover } = useEditorProjectSync({
     busy: pending || staleWrite || verifyingCover,
     entry,

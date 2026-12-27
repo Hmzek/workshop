@@ -1,8 +1,9 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 import { ApiError, type AuthorCollection, api, type ReportRequiredError, type UserFacingError } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { closedEditor, collectionEditor, hasCollectionEdits } from "./collectionEditor";
 
 export type CollectionManagerOptions = {
@@ -42,10 +43,7 @@ export function useCollectionManager({
   const dirty = hasCollectionEdits(draft);
   // The write is complete once the dialog closes, even while the list refreshes.
   const protectChanges = dirty || (busy && (editing !== null || deleting !== null));
-  useEffect(() => {
-    onDirtyChange(protectChanges);
-    return () => onDirtyChange(false);
-  }, [protectChanges, onDirtyChange]);
+  useReportDirtyState(protectChanges, onDirtyChange);
 
   function dismissEditor(open: boolean): void {
     if (open || busy) return;

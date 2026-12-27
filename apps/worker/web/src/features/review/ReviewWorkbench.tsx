@@ -7,6 +7,7 @@ import {
   withErrorPrefix,
 } from "../../api";
 import { InlineErrorBanner } from "../../components/ui/error-state";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
@@ -189,10 +190,7 @@ export function ReviewWorkbench({
   const stableOnError = useStableCallback(onError);
   const stableOnNotice = useStableCallback(onNotice);
   const hasUnsavedReason = decision !== null && detail !== null && trimmedReason.length > 0;
-  useEffect(() => {
-    onDirtyChange(hasUnsavedReason);
-    return () => onDirtyChange(false);
-  }, [hasUnsavedReason, onDirtyChange]);
+  useReportDirtyState(hasUnsavedReason, onDirtyChange);
 
   const conflictNotice = decisionConflict ? (
     <p

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
@@ -126,11 +127,7 @@ export function WorldbookTreeTab({
   const pendingCountRef = useRef(0);
   pendingCountRef.current = pending.size;
 
-  useEffect(() => {
-    onDirtyChange(pending.size > 0);
-  }, [pending.size, onDirtyChange]);
-
-  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useReportDirtyState(pending.size > 0, onDirtyChange);
 
   const confirmDiscardPending = useCallback(async (): Promise<boolean> => {
     const count = pendingCountRef.current;

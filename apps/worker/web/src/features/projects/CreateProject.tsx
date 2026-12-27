@@ -2,7 +2,7 @@ import { Bot, KeyRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUserError, getSessionGeneration } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
-import { useBeforeUnload } from "../../hooks/useBeforeUnload";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
   CREATE_TABS,
@@ -84,7 +84,7 @@ export function CreateProject({
   onOpenSubmissionToken?: () => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<CreateTabId>("profile");
@@ -107,7 +107,7 @@ export function CreateProject({
   const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
-  useBeforeUnload(dirty || busy, onDirtyChange);
+  useReportDirtyState(dirty || busy, onDirtyChange);
 
   async function cancel(): Promise<void> {
     if (busy) return;
@@ -121,7 +121,7 @@ export function CreateProject({
       });
       if (!ok || busyRef.current) return;
     }
-    onDirtyChange?.(false);
+    onDirtyChange(false);
     onCancel();
   }
 
@@ -188,13 +188,11 @@ export function CreateProject({
           });
           if (!active()) return;
           cover.clear();
-          onDirtyChange?.(false);
           onNotice("草稿与封面已创建，可直接在此上传世界书、正则与开局设定。");
           onCreated(created.project.id);
           return;
         } catch (coverError) {
           if (!active()) return;
-          onDirtyChange?.(false);
           onError(
             outcomeUnknown(coverError)
               ? "草稿已创建，封面上传结果尚未确认。请先在编辑页核对封面，避免重复上传。"
@@ -204,7 +202,6 @@ export function CreateProject({
           return;
         }
       }
-      onDirtyChange?.(false);
       onNotice("草稿已创建，可直接在此上传世界书、正则与开局设定。");
       onCreated(created.project.id);
     } catch (reason) {
