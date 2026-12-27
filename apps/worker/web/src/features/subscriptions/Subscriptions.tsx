@@ -5,17 +5,14 @@ import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
-  WS_ACTIONS,
+  WorkspaceActions,
+  WorkspaceHeading,
   WS_BTN,
   WS_EMPTY,
-  WS_FIELD_LABEL,
-  WS_HEADING,
   WS_INPUT,
-  WS_KICKER,
   WS_MUTED,
   WS_PRIMARY_BTN,
   WS_STATE,
-  WS_TITLE,
 } from "../../components/ui/workspace-styles";
 import { useBatchTask } from "../installed/BatchResults";
 import type { BatchInstallOptions, BatchOperationSummary } from "../installed/batchQueue";
@@ -32,6 +29,8 @@ import {
   summarizeSubscriptionTypes,
 } from "./subscriptionList";
 import type { useSubscribedProjects } from "./subscriptionUpdates";
+
+const FIELD_LABEL = "grid gap-1.5 text-compact text-muted";
 
 export function Subscriptions({
   onOpen,
@@ -152,16 +151,15 @@ export function Subscriptions({
 
   return (
     <section className="mx-auto min-w-0 max-w-[1080px] text-sm text-ink">
-      <div className={WS_HEADING}>
-        <div>
-          <p className={WS_KICKER}>阅读清单</p>
-          <h2 tabIndex={-1} data-detail-return className={WS_TITLE}>
-            我的订阅
-          </h2>
-          <p className={WS_MUTED}>项目有新版本时，可以从这里回到详情继续阅读。</p>
-        </div>
+      <WorkspaceHeading
+        tabIndex={-1}
+        data-detail-return
+        kicker="阅读清单"
+        title="我的订阅"
+        description="项目有新版本时，可以从这里回到详情继续阅读。"
+      >
         {unreadCount > 0 || (installedAvailable && onBatchInstall && subscribedItems.length > 0) ? (
-          <div className={WS_ACTIONS}>
+          <WorkspaceActions>
             {unreadCount > 0 ? (
               <button
                 type="button"
@@ -182,13 +180,13 @@ export function Subscriptions({
                 一键批量安装
               </button>
             ) : null}
-          </div>
+          </WorkspaceActions>
         ) : null}
-      </div>
+      </WorkspaceHeading>
       {subscribedItems.length > 0 || hasActiveFilter ? (
         <section className="mb-4.5 grid gap-2.5" aria-label="订阅筛选与排序">
           <div className="flex flex-wrap items-end gap-2.5">
-            <label className={`${WS_FIELD_LABEL} min-w-[220px] flex-1 max-w-[480px]`} htmlFor="subscription-search">
+            <label className={`${FIELD_LABEL} min-w-[220px] flex-1 max-w-[480px]`} htmlFor="subscription-search">
               <span>搜索订阅</span>
               <input
                 id="subscription-search"
@@ -199,7 +197,7 @@ export function Subscriptions({
                 onChange={(event) => setSearch(event.target.value)}
               />
             </label>
-            <label className={`${WS_FIELD_LABEL} flex-none max-[560px]:w-full`} htmlFor="subscription-sort">
+            <label className={`${FIELD_LABEL} flex-none max-[560px]:w-full`} htmlFor="subscription-sort">
               <span>排序方式</span>
               <select
                 id="subscription-sort"

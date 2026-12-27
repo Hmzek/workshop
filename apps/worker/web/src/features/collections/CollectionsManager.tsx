@@ -11,15 +11,13 @@ import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../compone
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import {
-  WS_ACTIONS,
+  WorkspaceActions,
+  WorkspaceHeading,
   WS_BTN,
   WS_DANGER_BTN,
-  WS_HEADING,
-  WS_KICKER,
   WS_MUTED,
   WS_PRIMARY_BTN,
   WS_STATE,
-  WS_TITLE,
 } from "../../components/ui/workspace-styles";
 import { CollectionChoice, CollectionConflict } from "./CollectionFields";
 import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
@@ -121,23 +119,21 @@ export function CollectionsManager({
   const staleError = collectionsError ?? projectsError;
   return (
     <section className="min-w-0 text-sm text-ink" aria-labelledby="author-collections-heading">
-      <div className={WS_HEADING}>
-        <div>
-          <p className={WS_KICKER}>系列整理</p>
-          <h2 id="author-collections-heading" className={WS_TITLE}>
-            我的作品合集
-          </h2>
-          <p className={WS_MUTED}>将同世界观或同系列作品归入合集，公开作品详情页会自动展示所属合集。</p>
-        </div>
-        <div className={WS_ACTIONS}>
+      <WorkspaceHeading
+        id="author-collections-heading"
+        kicker="系列整理"
+        title="我的作品合集"
+        description="将同世界观或同系列作品归入合集，公开作品详情页会自动展示所属合集。"
+      >
+        <WorkspaceActions>
           {canAuthor ? (
             <button type="button" className={WS_PRIMARY_BTN} disabled={createBlocked} onClick={openCreate}>
               <FolderPlus aria-hidden="true" />
               新建合集
             </button>
           ) : null}
-        </div>
-      </div>
+        </WorkspaceActions>
+      </WorkspaceHeading>
 
       {stale && !loading ? (
         <Alert role="alert" tone="warning" className="mb-3 flex flex-col gap-2">

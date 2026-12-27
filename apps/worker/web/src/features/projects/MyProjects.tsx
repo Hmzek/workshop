@@ -5,15 +5,13 @@ import type { ProjectSummary, ReportRequiredError } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 import {
-  WS_ACTIONS,
+  WorkspaceActions,
+  WorkspaceHeading,
   WS_BTN,
   WS_EMPTY,
-  WS_HEADING,
   WS_INPUT,
-  WS_KICKER,
   WS_PRIMARY_BTN,
   WS_STATE,
-  WS_TITLE,
 } from "../../components/ui/workspace-styles";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { CollectionsManager } from "../collections/CollectionsManager";
@@ -196,14 +194,8 @@ export function MyProjects({
       ) : (
         <>
           <section className="min-w-0 text-sm text-ink">
-            <div className={WS_HEADING}>
-              <div>
-                <p className={WS_KICKER}>创作者工作台</p>
-                <h2 ref={heading} tabIndex={-1} className={WS_TITLE}>
-                  我的项目
-                </h2>
-              </div>
-              <div className={WS_ACTIONS}>
+            <WorkspaceHeading ref={heading} tabIndex={-1} kicker="创作者工作台" title="我的项目">
+              <WorkspaceActions>
                 {canAuthor ? (
                   <button type="button" onClick={onCreate} className={WS_PRIMARY_BTN}>
                     <Plus aria-hidden="true" />
@@ -220,8 +212,8 @@ export function MyProjects({
                   <RefreshCcw aria-hidden="true" />
                   {loading ? "刷新中…" : "刷新"}
                 </button>
-              </div>
-            </div>
+              </WorkspaceActions>
+            </WorkspaceHeading>
 
             {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
