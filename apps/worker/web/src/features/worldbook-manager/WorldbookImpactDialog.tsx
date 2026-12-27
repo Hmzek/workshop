@@ -45,7 +45,7 @@ export function WorldbookImpactDialog({
               <DialogTitle>保存前安全确认</DialogTitle>
               <DialogDescription>本次开关调整涉及核心保护或关联条目，请核对后再保存。</DialogDescription>
             </DialogHeader>
-            <DialogBody className="flex flex-col gap-3 px-5 py-4 text-compact">
+            <DialogBody className="flex flex-col gap-3 px-5 py-4 text-compact [overflow-wrap:anywhere]">
               {impactModal.impact.protectedCoreDisabled.length > 0 ? (
                 <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger">
                   <strong>即将关闭 {impactModal.impact.protectedCoreDisabled.length} 条本体核心保护条目</strong>

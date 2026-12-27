@@ -145,7 +145,7 @@ export function InstalledRow({
         <h2 className="m-0 break-words text-base font-semibold text-ink">
           {item.project?.title ?? (unavailable ? "线上作品暂不可用" : "未知工坊项目")}
         </h2>
-        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
+        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere]">
           {instance.location.worldbook ? <span>世界书：{displayBook(instance.location.worldbook)}</span> : null}
           {instance.location.character ? <span>所在角色卡：{instance.location.character}</span> : null}
           <span>

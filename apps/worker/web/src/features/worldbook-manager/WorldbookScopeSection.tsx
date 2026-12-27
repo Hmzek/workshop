@@ -122,12 +122,7 @@ export function WorldbookScopeSection({
                       disabled={loading || saving}
                       onChange={() => onToggleBook(name)}
                     />
-                    <span
-                      className={clsx(
-                        "min-w-0 flex-1 text-xs",
-                        bookLabels.ambiguous(name) ? "[overflow-wrap:anywhere]" : "truncate",
-                      )}
-                    >
+                    <span className={clsx("min-w-0 flex-1 text-xs", !bookLabels.ambiguous(name) && "truncate")}>
                       {bookLabels.display(name)}
                     </span>
                     <span className="flex shrink-0 flex-wrap gap-1">
@@ -176,10 +171,7 @@ export function WorldbookStatusBanners({
   return (
     <>
       {error ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-warning p-3 text-compact text-warning [overflow-wrap:anywhere]"
-        >
+        <div role="alert" className="rounded-lg border border-warning p-3 text-compact text-warning">
           <p className="m-0">{error.message}</p>
           <DiagnosticDetails detail={error.detail} tone="warning" />
         </div>

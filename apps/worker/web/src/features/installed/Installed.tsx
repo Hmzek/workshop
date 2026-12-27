@@ -260,7 +260,7 @@ function InstalledScopeSummary({
   const busy = Boolean(installBlock) || scanning || mutating || converting || repairing;
   return (
     <section
-      className="rounded-lg border border-border bg-surface p-4 text-xs text-muted break-words"
+      className="rounded-lg border border-border bg-surface p-4 text-xs text-muted [overflow-wrap:anywhere]"
       aria-label="本次扫描结果范围"
     >
       <h2 className="m-0 text-sm text-ink">本次已扫描范围</h2>
@@ -403,7 +403,7 @@ function UnmanagedWorkshopSection({
                     未托管 · 无识别标记
                   </Badge>
                 </div>
-                <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
+                <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere]">
                   <span>{locationText}</span>
                   <span className="tabular-nums">
                     已启用 {group.enabledCount}/{group.entryCount} 条

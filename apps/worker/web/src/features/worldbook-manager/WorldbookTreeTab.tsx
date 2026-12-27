@@ -399,7 +399,7 @@ export function WorldbookTreeTab({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
       <WorldbookScopeSection
         bookLabels={bookLabels}
         snapshot={snapshot}
@@ -458,7 +458,7 @@ export function WorldbookTreeTab({
               <span className="text-compact font-medium text-accent-strong">
                 待保存 {pending.size} 项开关改动（确认后写入酒馆）
                 {pendingBooks.length > 0 ? (
-                  <span className="block max-h-16 overflow-y-auto [overflow-wrap:anywhere]">
+                  <span className="block max-h-[min(7rem,22dvh)] overflow-y-auto">
                     涉及同名世界书：{pendingBooks.map(bookLabels.display).join("、")}
                   </span>
                 ) : null}

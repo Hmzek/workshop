@@ -89,7 +89,7 @@ function EntryDetailBody({
         <Badge tone="neutral" size="xs">
           {ORIGIN_LABELS[parsed.originKind]}
         </Badge>
-        <Badge tone="muted" size="xs">
+        <Badge tone="muted" size="xs" className="max-w-full !whitespace-normal">
           世界书：{bookLabels.display(item.bookName)}
         </Badge>
         {parsed.isProtectedCore ? (
