@@ -1,0 +1,280 @@
+import type { InstallUnmanagedGroup } from "@workshop/contracts";
+import { useCallback, useMemo, useRef, useState } from "react";
+import type { ProjectSummary } from "../../api";
+import type {
+  RegexInitialFilter,
+  WorldbookInitialProjectFilter,
+  WorldbookManagerTabId,
+} from "../worldbook-manager/WorldbookManager";
+import type { BatchInstallOptions } from "./batchQueue";
+import type { InstalledItem } from "./installedStats";
+import type { HostContext, useHostConnection } from "./useHostConnection";
+import { useInstalledProjects } from "./useInstalledProjects";
+
+export type InstalledWorkspaceTab = "mods" | WorldbookManagerTabId;
+
+export interface InstalledWorkspaceCommand {
+  tab: InstalledWorkspaceTab;
+  projectFilter?: WorldbookInitialProjectFilter;
+  regexFilter?: RegexInitialFilter;
+  nonce: number;
+}
+
+function useInstalledWorkspaceCommands({
+  setView,
+  setInstallTarget,
+  prepareInstallInspection,
+}: {
+  setView: (view: "installed") => Promise<boolean>;
+  setInstallTarget: (target: null) => void;
+  prepareInstallInspection: () => void;
+}) {
+  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
+  const installedCommandNonceRef = useRef(0);
+  const issueInstalledCommand = useCallback(
+    (
+      tab: InstalledWorkspaceTab,
+      filters?: {
+        projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">;
+        regexFilter?: Omit<RegexInitialFilter, "nonce">;
+      },
+    ) => {
+      installedCommandNonceRef.current += 1;
+      const nonce = installedCommandNonceRef.current;
+      setInstalledCommand({
+        tab,
+        ...(filters?.projectFilter ? { projectFilter: { ...filters.projectFilter, nonce } } : {}),
+        ...(filters?.regexFilter ? { regexFilter: { ...filters.regexFilter, nonce } } : {}),
+        nonce,
+      });
+    },
+    [],
+  );
+  const clearInstalledCommand = useCallback(() => {
+    setInstalledCommand(null);
+  }, []);
+  const inspectInstall = () => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      setInstallTarget(null);
+      prepareInstallInspection();
+      issueInstalledCommand("mods");
+    });
+  };
+  const openWorldbookManager = useCallback(() => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      issueInstalledCommand("worldbooks");
+    });
+  }, [issueInstalledCommand, setView]);
+  const openWorldbookEntriesForItem = useCallback(
+    (item: {
+      instance: { projectId: string; location: { worldbook: string | null } };
+      project?: { title?: string } | null;
+    }) => {
+      void setView("installed").then((moved) => {
+        if (!moved) return;
+        issueInstalledCommand("worldbooks", {
+          projectFilter: {
+            projectId: item.instance.projectId,
+            projectTitle: item.project?.title,
+            worldbook: item.instance.location.worldbook,
+          },
+        });
+      });
+    },
+    [issueInstalledCommand, setView],
+  );
+  const openUnmanagedGroup = useCallback(
+    (group: InstallUnmanagedGroup) => {
+      void setView("installed").then((moved) => {
+        if (!moved) return;
+        if (group.kind === "worldbook") {
+          issueInstalledCommand("worldbooks", {
+            projectFilter: {
+              worldbook: group.location.worldbook,
+              origin: "workshop",
+              search: group.groupName ?? "",
+            },
+          });
+        } else {
+          issueInstalledCommand("regexes", {
+            regexFilter: {
+              search: group.groupName ?? "",
+              workshopOnly: true,
+            },
+          });
+        }
+      });
+    },
+    [issueInstalledCommand, setView],
+  );
+  return {
+    installedCommand,
+    clearInstalledCommand,
+    inspectInstall,
+    openWorldbookManager,
+    openWorldbookEntriesForItem,
+    openUnmanagedGroup,
+  };
+}
+
+function formatHostContextError(rawError: string | undefined): { message: string | null; detail: string | null } {
+  if (!rawError) return { message: null, detail: null };
+  if (/[\u4e00-\u9fff]/.test(rawError)) return { message: rawError, detail: null };
+  return {
+    message: "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。",
+    detail: rawError,
+  };
+}
+
+function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
+  return (
+    context?.installationScan?.instances
+      .filter((instance) => instance.projectId === projectId)
+      .map(
+        (instance) =>
+          instance.location.worldbook ??
+          (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
+      )
+      .join("、") || null
+  );
+}
+
+// The shell owns navigation and the connection. Each surface gets only its own
+// commands. In particular, the subscription list cannot choose a host character.
+export function useInstallation({
+  host,
+  embedded,
+  visible,
+  setView,
+}: {
+  host: ReturnType<typeof useHostConnection>;
+  embedded: boolean;
+  visible: boolean;
+  setView: (view: "installed") => Promise<boolean>;
+}) {
+  const { context, installBlock, installTarget, bridge, worldbookManagerSupported } = host;
+  const { installedItems, installedUpdateCount, installedLoading, installedPending, reloadInstalledProjects } =
+    useInstalledProjects(context, visible);
+  const {
+    installedCommand,
+    clearInstalledCommand,
+    inspectInstall,
+    openWorldbookManager,
+    openWorldbookEntriesForItem,
+    openUnmanagedGroup,
+  } = useInstalledWorkspaceCommands({
+    setView,
+    setInstallTarget: host.setInstallTarget,
+    prepareInstallInspection: host.prepareInstallInspection,
+  });
+  const projectTitleMap = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const item of installedItems) {
+      if (item.project?.title) titles.set(item.instance.projectId, item.project.title);
+    }
+    return titles;
+  }, [installedItems]);
+  const hostError = formatHostContextError(context?.error);
+  const scan = context?.installationScan ?? null;
+  const selection = {
+    worldbooks: context?.worldbooks ?? null,
+    characterName: context?.characterName ?? null,
+    installBlock,
+    onInspect: inspectInstall,
+  };
+  const installedAvailable = embedded || Boolean(context?.connected);
+  const installing = host.installing || installTarget !== null;
+  const mutating = installing || host.converting || host.repairing;
+  const onHostMutated = host.markHostMutated;
+  const { runBatchInstall, runBatchUpdate, ensureBatchLogin } = host.batchActions;
+  return {
+    installedAvailable,
+    installedUpdateCount,
+    installedWorldbook: (id: string) => formatInstalledWorldbook(context, id),
+    projectActions: {
+      installationState: host.installationState,
+      installing,
+      onInstall: host.install,
+      onUpdate: host.requestUpdate,
+      onUninstall: host.requestUninstall,
+    },
+    subscriptions: {
+      ...selection,
+      installedAvailable,
+      installing: mutating,
+      onBatchInstall: (projects: ProjectSummary[], options: BatchInstallOptions) =>
+        runBatchInstall(projects, {
+          ...options,
+          targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
+        }),
+    },
+    workspace: {
+      available: installedAvailable,
+      command: installedCommand,
+      onClearCommand: clearInstalledCommand,
+      context,
+      worldbookBridge: host.worldbookBridge,
+      worldbookManagerSupported,
+      onHostMutated,
+      panel: {
+        ...selection,
+        items: installedItems,
+        scan,
+        error: hostError.message,
+        errorDetail: hostError.detail,
+        loading: installedLoading || installedPending || (embedded && context === null),
+        scanning: host.scanning,
+        converting: host.converting,
+        conversionReceipt: host.conversionReceipt,
+        onConvertLegacy: host.convertLegacy,
+        repairing: host.repairing,
+        repairReceipt: host.repairReceipt,
+        onRepairAmbiguous: host.repairAmbiguous,
+        mutating,
+        onScan: host.rescanInstalls,
+        onRetry: () => {
+          reloadInstalledProjects();
+          if (scan) void host.rescanInstalls(scan.scope.worldbooks);
+        },
+        onOpenWorldbookEntries: worldbookManagerSupported ? openWorldbookEntriesForItem : undefined,
+        onOpenUnmanagedGroup: worldbookManagerSupported ? openUnmanagedGroup : undefined,
+        onUpdate: (item: InstalledItem) => {
+          if (item.project) void host.prepareInstall(item.project, "update", item.instance.instanceId);
+        },
+        onUninstall: (item: InstalledItem) => host.instanceOperation(item, "uninstall"),
+        onMigrate: (item: InstalledItem) => host.instanceOperation(item, "migrate"),
+        onBeforeBatchUpdate: ensureBatchLogin,
+        onBatchUpdate: runBatchUpdate,
+      },
+    },
+    dialogs: {
+      install:
+        installTarget && bridge
+          ? {
+              ...selection,
+              projectTitle: installTarget.title,
+              intent: installTarget.intent,
+              scan,
+              bridge,
+              projectRequirements: installTarget.requirements,
+              projectTitleMap,
+              onCompleted: host.completeInstall,
+              onHostMutated,
+              onOpenWorldbookManager: worldbookManagerSupported ? openWorldbookManager : undefined,
+              onClose: () => host.setInstallTarget(null),
+            }
+          : null,
+      choice: {
+        instanceChoice: host.instanceChoice,
+        setInstanceChoice: host.setInstanceChoice,
+        installing: host.installing,
+        installBlock,
+        prepareInstall: host.prepareInstall,
+        instanceOperation: host.instanceOperation,
+        installedItems,
+      },
+    },
+  };
+}

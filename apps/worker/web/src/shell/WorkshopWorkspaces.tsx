@@ -1,14 +1,10 @@
-import type { InstallUnmanagedGroup } from "@workshop/contracts";
 import type { ErrorInfo, ReactNode } from "react";
 import { Component, lazy, Suspense } from "react";
 import type { ProjectSummary, ReportError } from "../api";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
-import { InstalledWorkspace, type InstalledWorkspaceCommand } from "../features/installed/InstalledWorkspace";
-import type { InstalledItem } from "../features/installed/installedStats";
-import { ManualContentWorkspace } from "../features/installed/ManualContent";
-import type { useHostConnection } from "../features/installed/useHostConnection";
-import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
+import { InstalledWorkspace } from "../features/installed/InstalledWorkspace";
+import type { useInstallation } from "../features/installed/useInstallation";
 import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
 import type { useSubscribedProjects } from "../features/subscriptions/subscriptionUpdates";
@@ -31,9 +27,6 @@ const AdminTools = lazy(() =>
 );
 const OfficialToolbox = lazy(() =>
   import("../features/toolbox/OfficialToolbox").then((module) => ({ default: module.OfficialToolbox })),
-);
-const Installed = lazy(() =>
-  import("../features/installed/Installed").then((module) => ({ default: module.Installed })),
 );
 const Subscriptions = lazy(() =>
   import("../features/subscriptions/Subscriptions").then((module) => ({ default: module.Subscriptions })),
@@ -92,15 +85,6 @@ export class DeferredView extends Component<
     );
   }
 }
-function formatHostContextError(rawError: string | undefined): { message: string | null; detail: string | null } {
-  if (!rawError) return { message: null, detail: null };
-  if (/[\u4e00-\u9fff]/.test(rawError)) return { message: rawError, detail: null };
-  return {
-    message: "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。",
-    detail: rawError,
-  };
-}
-
 export function WorkshopWorkspaces({
   view,
   onDirtyChange,
@@ -120,36 +104,10 @@ export function WorkshopWorkspaces({
   onOpenProject,
   onOpenProjectById,
   reviewer,
-  installedAvailable,
-  installedItems,
-  context,
-  worldbookBridge,
-  worldbookManagerSupported,
-  installedCommand,
-  onClearInstalledCommand,
-  onOpenWorldbookEntries,
-  onOpenUnmanagedGroup,
+  installedWorkspace,
+  subscriptionInstall,
   onSearchWorkshop,
-  onHostMutated,
   isMobile,
-  installBlock,
-  installedLoading,
-  installedPending,
-  embedded,
-  scanning,
-  converting,
-  conversionReceipt,
-  convertLegacy,
-  repairing,
-  repairReceipt,
-  repairAmbiguous,
-  installing,
-  inspectInstall,
-  rescanInstalls,
-  reloadInstalledProjects,
-  batchActions: { ensureBatchLogin, runBatchInstall, runBatchUpdate },
-  prepareInstall,
-  instanceOperation,
   onPublication,
   onPendingSubmissionResolved,
   onOpenCollection,
@@ -174,36 +132,10 @@ export function WorkshopWorkspaces({
   onOpenProject: (project: ProjectSummary, opener?: HTMLElement) => void;
   onOpenProjectById: (projectId: string) => void;
   reviewer: boolean;
-  installedAvailable: boolean;
-  installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
-  context: ReturnType<typeof useHostConnection>["context"];
-  worldbookBridge: ReturnType<typeof useHostConnection>["worldbookBridge"];
-  worldbookManagerSupported: boolean;
-  installedCommand: InstalledWorkspaceCommand | null;
-  onClearInstalledCommand: () => void;
-  onOpenWorldbookEntries: (item: InstalledItem) => void;
-  onOpenUnmanagedGroup: (group: InstallUnmanagedGroup) => void;
+  installedWorkspace: ReturnType<typeof useInstallation>["workspace"];
+  subscriptionInstall: ReturnType<typeof useInstallation>["subscriptions"];
   onSearchWorkshop: (query: string) => void;
-  onHostMutated: () => void;
   isMobile: boolean;
-  installBlock: string | null;
-  installedLoading: ReturnType<typeof useInstalledProjects>["installedLoading"];
-  installedPending: ReturnType<typeof useInstalledProjects>["installedPending"];
-  embedded: boolean;
-  scanning: ReturnType<typeof useHostConnection>["scanning"];
-  converting: boolean;
-  conversionReceipt: ReturnType<typeof useHostConnection>["conversionReceipt"];
-  convertLegacy: (worldbooks: string[]) => Promise<void>;
-  repairing: boolean;
-  repairReceipt: ReturnType<typeof useHostConnection>["repairReceipt"];
-  repairAmbiguous: (worldbooks: string[], repairIds: string[]) => Promise<void>;
-  installing: ReturnType<typeof useHostConnection>["installing"];
-  inspectInstall: () => void;
-  rescanInstalls: ReturnType<typeof useHostConnection>["rescanInstalls"];
-  reloadInstalledProjects: ReturnType<typeof useInstalledProjects>["reloadInstalledProjects"];
-  batchActions: ReturnType<typeof useHostConnection>["batchActions"];
-  prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
-  instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   onPublication: () => void;
   onPendingSubmissionResolved?: () => void;
   onOpenCollection: (collection: { id: string; title: string }) => void;
@@ -211,7 +143,6 @@ export function WorkshopWorkspaces({
   children: ReactNode;
 }) {
   const coverWrites = useCoverWrites();
-  const hostContextError = formatHostContextError(context?.error);
   const canManageSubmissionToken = Boolean(me && !me.banned);
   if (view === "toolbox") {
     return (
@@ -282,23 +213,7 @@ export function WorkshopWorkspaces({
     </DeferredView>
   ) : view === "subs" && me ? (
     <DeferredView key="subs" title="我的订阅">
-      <Subscriptions
-        subscriptions={subscriptions}
-        installedAvailable={installedAvailable}
-        installBlock={installBlock}
-        worldbooks={context?.worldbooks ?? null}
-        characterName={context?.characterName ?? null}
-        installing={installing}
-        onInspect={inspectInstall}
-        onBatchInstall={(projects, options) =>
-          runBatchInstall(projects, {
-            ...options,
-            targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
-          })
-        }
-        onOpen={onOpenProject}
-        onError={setError}
-      />
+      <Subscriptions subscriptions={subscriptions} {...subscriptionInstall} onOpen={onOpenProject} onError={setError} />
     </DeferredView>
   ) : view === "admin" && reviewer ? (
     <DeferredView key="admin" title="审核面板">
@@ -326,66 +241,16 @@ export function WorkshopWorkspaces({
         }}
       />
     </DeferredView>
-  ) : view === "installed" && (installedAvailable || import.meta.env.DEV) ? (
+  ) : view === "installed" && (installedWorkspace.available || import.meta.env.DEV) ? (
     <InstalledWorkspace
       key="installed"
-      command={installedCommand}
-      onClearCommand={onClearInstalledCommand}
+      state={installedWorkspace}
       onDirtyChange={onDirtyChange}
       DeferredWrapper={DeferredView}
-      context={context}
-      worldbookBridge={worldbookBridge}
-      worldbookManagerSupported={worldbookManagerSupported}
-      installedItems={installedItems}
+      onOpenProject={onOpenProject}
+      onSearchWorkshop={onSearchWorkshop}
+      onReinstall={() => void setView("browse")}
       isMobile={isMobile}
-      onHostMutated={onHostMutated}
-      installedPanel={
-        <DeferredView title="已安装">
-          <Installed
-            items={installedItems}
-            scan={context?.installationScan ?? null}
-            worldbooks={context?.worldbooks ?? null}
-            characterName={context?.characterName ?? null}
-            installBlock={installBlock}
-            error={hostContextError.message}
-            errorDetail={hostContextError.detail}
-            loading={installedLoading || installedPending || (embedded && context === null)}
-            scanning={scanning}
-            converting={converting}
-            conversionReceipt={conversionReceipt}
-            onConvertLegacy={convertLegacy}
-            repairing={repairing}
-            repairReceipt={repairReceipt}
-            onRepairAmbiguous={repairAmbiguous}
-            mutating={installing}
-            onScan={rescanInstalls}
-            onRetry={() => {
-              reloadInstalledProjects();
-              if (context?.installationScan) {
-                void rescanInstalls(context.installationScan.scope.worldbooks);
-              }
-            }}
-            onOpen={(item) => {
-              if (!item.project) return;
-              onOpenProject(item.project);
-            }}
-            onOpenWorldbookEntries={worldbookManagerSupported ? onOpenWorldbookEntries : undefined}
-            onOpenUnmanagedGroup={worldbookManagerSupported ? onOpenUnmanagedGroup : undefined}
-            onSearchWorkshop={onSearchWorkshop}
-            onUpdate={(item) => {
-              if (!item.project) return;
-              void prepareInstall(item.project, "update", item.instance.instanceId);
-            }}
-            onUninstall={(item) => instanceOperation(item, "uninstall")}
-            onMigrate={(item) => instanceOperation(item, "migrate")}
-            onReinstall={() => void setView("browse")}
-            onInspect={inspectInstall}
-            onBeforeBatchUpdate={ensureBatchLogin}
-            onBatchUpdate={runBatchUpdate}
-          />
-          {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
-        </DeferredView>
-      }
     />
   ) : (
     children

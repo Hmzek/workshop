@@ -10,7 +10,6 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -18,8 +17,7 @@ import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
-import type { useHostConnection } from "../features/installed/useHostConnection";
-import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
+import type { useInstallation } from "../features/installed/useInstallation";
 import type { NotificationAction } from "../features/notifications/notificationModel";
 import type { useInboxNotifications } from "../features/notifications/useInboxNotifications";
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
@@ -276,21 +274,7 @@ export function WorkshopGlobalDialogs({
   changelog,
   communityInviteUrl,
   me,
-  installTarget,
-  setInstallTarget,
-  bridge,
-  context,
-  installBlock,
-  completeInstall,
-  onHostMutated,
-  onOpenWorldbookManager,
-  inspectInstall,
-  instanceChoice,
-  setInstanceChoice,
-  installing,
-  prepareInstall,
-  instanceOperation,
-  installedItems,
+  installation: { install, choice },
 }: {
   policyDialogOpen: boolean;
   setPolicyDialogOpen: (open: boolean) => void;
@@ -313,21 +297,7 @@ export function WorkshopGlobalDialogs({
   changelog: ReturnType<typeof useSiteChangelogUnread>;
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
-  installTarget: ReturnType<typeof useHostConnection>["installTarget"];
-  setInstallTarget: ReturnType<typeof useHostConnection>["setInstallTarget"];
-  bridge: ReturnType<typeof useHostConnection>["bridge"];
-  context: ReturnType<typeof useHostConnection>["context"];
-  installBlock: string | null;
-  completeInstall: ReturnType<typeof useHostConnection>["completeInstall"];
-  onHostMutated: () => void;
-  onOpenWorldbookManager?: () => void;
-  inspectInstall: () => void;
-  instanceChoice: ReturnType<typeof useHostConnection>["instanceChoice"];
-  setInstanceChoice: ReturnType<typeof useHostConnection>["setInstanceChoice"];
-  installing: ReturnType<typeof useHostConnection>["installing"];
-  prepareInstall: ReturnType<typeof useHostConnection>["prepareInstall"];
-  instanceOperation: ReturnType<typeof useHostConnection>["instanceOperation"];
-  installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
+  installation: ReturnType<typeof useInstallation>["dialogs"];
 }) {
   const faqOpen = helpDialog === "faq";
   const migrationGuideOpen = helpDialog === "migration";
@@ -346,15 +316,6 @@ export function WorkshopGlobalDialogs({
   });
 
   const [policyDraft, setPolicyDraft] = useState<PolicyQuizDraft>(EMPTY_POLICY_DRAFT);
-  const projectTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of installedItems) {
-      if (item.project?.title) {
-        map.set(item.instance.projectId, item.project.title);
-      }
-    }
-    return map;
-  }, [installedItems]);
   const pendingPolicyUserId = pendingPolicyUser?.id ?? null;
   const previousPendingUserId = useRef<string | null>(pendingPolicyUserId);
   useEffect(() => {
@@ -554,13 +515,13 @@ export function WorkshopGlobalDialogs({
         </Dialog>
       ) : null}
 
-      {me && installTarget && bridge ? (
+      {me && install ? (
         <Dialog
           open
           onOpenChange={(open) => {
             if (open) return;
             if (installDialogControlRef.current.requestClose) installDialogControlRef.current.requestClose();
-            else setInstallTarget(null);
+            else install.onClose();
           }}
         >
           <DialogContent
@@ -577,24 +538,8 @@ export function WorkshopGlobalDialogs({
               if (installDialogControlRef.current.busy) event.preventDefault();
             }}
           >
-            <DeferredDialogBody title="安装向导" contentRef={installContentRef} onClose={() => setInstallTarget(null)}>
-              <InstallDialogContent
-                projectTitle={installTarget.title}
-                intent={installTarget.intent}
-                scan={context?.installationScan ?? null}
-                bridge={bridge}
-                projectRequirements={installTarget.requirements}
-                projectTitleMap={projectTitleMap}
-                installBlock={installBlock}
-                worldbooks={context?.worldbooks ?? null}
-                characterName={context?.characterName ?? null}
-                onCompleted={completeInstall}
-                onHostMutated={onHostMutated}
-                onOpenWorldbookManager={onOpenWorldbookManager}
-                onInspect={inspectInstall}
-                onClose={() => setInstallTarget(null)}
-                dialogControlRef={installDialogControlRef}
-              />
+            <DeferredDialogBody title="安装向导" contentRef={installContentRef} onClose={install.onClose}>
+              <InstallDialogContent {...install} dialogControlRef={installDialogControlRef} />
             </DeferredDialogBody>
           </DialogContent>
         </Dialog>
@@ -629,15 +574,7 @@ export function WorkshopGlobalDialogs({
           </Suspense>
         </DeferredDialogErrorBoundary>
       ) : null}
-      <InstallInstanceChoice
-        instanceChoice={me ? instanceChoice : null}
-        setInstanceChoice={setInstanceChoice}
-        installing={installing}
-        installBlock={installBlock}
-        prepareInstall={prepareInstall}
-        instanceOperation={instanceOperation}
-        installedItems={installedItems}
-      />
+      <InstallInstanceChoice {...choice} instanceChoice={me ? choice.instanceChoice : null} />
     </>
   );
 }

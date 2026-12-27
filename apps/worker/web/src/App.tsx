@@ -9,10 +9,9 @@ import { RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
-import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWorkspace";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
-import { useInstalledProjects } from "./features/installed/useInstalledProjects";
+import { useInstallation } from "./features/installed/useInstallation";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
@@ -104,19 +103,6 @@ function useDiscoveryPoolById(discovery: HomeResponse["discovery"] | undefined) 
     ]),
   );
   return { discoveryPoolById, discoveryNow: now };
-}
-
-function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
-  return (
-    context?.installationScan?.instances
-      .filter((instance) => instance.projectId === projectId)
-      .map(
-        (instance) =>
-          instance.location.worldbook ??
-          (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
-      )
-      .join("、") || null
-  );
 }
 
 function useExternalUrlOpener(setNotice: (message: string) => void) {
@@ -283,8 +269,8 @@ function WorkshopApp() {
     hasUnsavedChanges: nav.hasUnsavedChanges,
   });
   const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
-  const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
-    useInstalledProjects(host.context, view === "installed");
+  const installation = useInstallation({ host, embedded, visible: view === "installed", setView });
+  const { installedAvailable, installedUpdateCount } = installation;
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
   const detail = useProjectNavigation({
     navigation: nav,
@@ -305,20 +291,6 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
-  const {
-    installedCommand,
-    clearInstalledCommand,
-    inspectInstall,
-    openWorldbookManager,
-    openWorldbookEntriesForItem,
-    openUnmanagedGroup,
-  } = useInstalledWorkspaceCommands({
-    setView,
-    setInstallTarget: host.setInstallTarget,
-    prepareInstallInspection: host.prepareInstallInspection,
-  });
-
-  const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     void setView("browse", () => {
@@ -474,36 +446,10 @@ function WorkshopApp() {
               onOpenProject={openProject}
               onOpenProjectById={detail.openProjectById}
               reviewer={reviewer}
-              installedAvailable={installedAvailable}
-              installedItems={installedItems}
-              context={host.context}
-              worldbookBridge={host.worldbookBridge}
-              worldbookManagerSupported={host.worldbookManagerSupported}
-              installedCommand={installedCommand}
-              onClearInstalledCommand={clearInstalledCommand}
-              onOpenWorldbookEntries={openWorldbookEntriesForItem}
-              onOpenUnmanagedGroup={openUnmanagedGroup}
+              installedWorkspace={installation.workspace}
+              subscriptionInstall={installation.subscriptions}
               onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
-              onHostMutated={host.markHostMutated}
               isMobile={isMobile}
-              installBlock={host.installBlock}
-              installedLoading={installedLoading}
-              installedPending={installedPending}
-              embedded={embedded}
-              scanning={host.scanning}
-              converting={host.converting}
-              conversionReceipt={host.conversionReceipt}
-              convertLegacy={host.convertLegacy}
-              repairing={host.repairing}
-              repairReceipt={host.repairReceipt}
-              repairAmbiguous={host.repairAmbiguous}
-              installing={host.installing || host.installTarget !== null || host.converting || host.repairing}
-              inspectInstall={inspectInstall}
-              rescanInstalls={host.rescanInstalls}
-              reloadInstalledProjects={reloadInstalledProjects}
-              batchActions={host.batchActions}
-              prepareInstall={host.prepareInstall}
-              instanceOperation={host.instanceOperation}
               onPublication={onPublication}
               onPendingSubmissionResolved={() => void inbox.refreshUnread(true)}
               onOpenCollection={(value) => browseWith(() => setCollection(value))}
@@ -516,12 +462,8 @@ function WorkshopApp() {
                 me={me}
                 discoveryPoolById={discoveryPoolById}
                 subscriptions={subscriptions}
-                installationState={host.installationState}
-                installing={host.installing || host.installTarget !== null}
-                onInstall={host.install}
+                {...installation.projectActions}
                 installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
-                onUpdate={host.requestUpdate}
-                onUninstall={host.requestUninstall}
                 onLogin={login}
                 onEditProject={handleEditProject}
                 setError={setError}
@@ -541,23 +483,19 @@ function WorkshopApp() {
                 interactions={interactions}
                 onClose={() => detail.leave()}
                 reportDetailExitState={reportDetailExitState}
-                onInstall={host.install}
-                onUpdate={host.requestUpdate}
-                onUninstall={host.requestUninstall}
+                {...installation.projectActions}
                 onAuthor={(value) => browseWith(() => setAuthor(value))}
                 onCollection={(value) => browseWith(() => setCollection(value))}
                 onDiscordPrompt={setDiscordPrompt}
                 onTag={(value) => browseWith(() => addTags([value]), "refine")}
                 onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
                 onLogin={login}
-                installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
+                installedWorldbook={installation.installedWorldbook(selected.id)}
                 onError={setError}
                 subscriptionMutations={subscriptions}
-                installationState={host.installationState}
                 installationScan={host.context?.installationScan ?? null}
                 loggedIn={Boolean(me)}
                 currentUser={me}
-                installing={host.installing || host.installTarget !== null}
                 installBlock={host.installBlock}
                 opener={detail.opener}
               />
@@ -588,21 +526,7 @@ function WorkshopApp() {
         changelog={changelog}
         communityInviteUrl={communityInviteUrl}
         me={me}
-        installTarget={host.installTarget}
-        setInstallTarget={host.setInstallTarget}
-        bridge={host.bridge}
-        context={host.context}
-        installBlock={host.installBlock}
-        completeInstall={host.completeInstall}
-        onHostMutated={host.markHostMutated}
-        onOpenWorldbookManager={host.worldbookManagerSupported ? openWorldbookManager : undefined}
-        inspectInstall={inspectInstall}
-        instanceChoice={host.instanceChoice}
-        setInstanceChoice={host.setInstanceChoice}
-        installing={host.installing}
-        prepareInstall={host.prepareInstall}
-        instanceOperation={host.instanceOperation}
-        installedItems={installedItems}
+        installation={installation.dialogs}
       />
 
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
