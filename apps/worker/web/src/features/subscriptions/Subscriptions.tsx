@@ -1,10 +1,9 @@
 import { clsx } from "clsx";
 import { Image as ImageIcon } from "lucide-react";
-import { type Dispatch, useLayoutEffect, useMemo, useReducer, useState } from "react";
+import { useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -18,29 +17,14 @@ import {
   WS_STATE,
   WS_TITLE,
 } from "../../components/ui/workspace-styles";
-import { BatchTaskDialog, useBatchTask } from "../installed/BatchResults";
+import { useBatchTask } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
-import {
-  BATCH_ITEM_ROW_CLASS,
-  BATCH_LIST_CLASS,
-  buildWorldbookGroups,
-  INSTALL_BOUND_NOTE_CLASS,
-  INSTALL_LEGEND_CLASS,
-  INSTALL_OPTION_CLASS,
-  INSTALL_SELECT_CLASS,
-  INSTALL_TARGETS_CLASS,
-} from "../installed/InstallDialogSteps";
 import type { HostWorldbooks } from "../installed/scanScope";
+import { buildWorldbookGroups } from "../installed/WorldbookTargetFields";
 import { projectCoverStyle } from "../projects/projectCoverStyle";
 import { projectDate } from "../projects/projectDate";
-import {
-  type BatchAction,
-  emptyBatch,
-  type SubscriptionBatch,
-  selectedSubscriptions,
-  subscriptionBatch,
-  subscriptionTarget,
-} from "./subscriptionBatch";
+import { BatchInstallDialog } from "./BatchInstallDialog";
+import { emptyBatch, selectedSubscriptions, subscriptionBatch, subscriptionTarget } from "./subscriptionBatch";
 import {
   filterAndSortSubscriptions,
   SUBSCRIPTION_SORT_OPTIONS,
@@ -49,157 +33,6 @@ import {
   summarizeSubscriptionTypes,
 } from "./subscriptionList";
 import type { useSubscribedProjects } from "./subscriptionUpdates";
-
-function BatchInstallDialog({
-  subscribedItems,
-  form,
-  dispatch,
-  selectedCount,
-  bookGroups,
-  characterName,
-  target,
-  allowOverwriteAnomalies,
-  onAllowOverwriteAnomaliesChange,
-  installBlock,
-  task,
-  onInspect,
-  onStart,
-}: {
-  subscribedItems: ProjectSummary[];
-  form: SubscriptionBatch;
-  dispatch: Dispatch<BatchAction>;
-  selectedCount: number;
-  bookGroups: ReturnType<typeof buildWorldbookGroups>;
-  characterName: string | null;
-  target: ReturnType<typeof subscriptionTarget>;
-  allowOverwriteAnomalies: boolean;
-  onAllowOverwriteAnomaliesChange: (checked: boolean) => void;
-  installBlock: string | null;
-  task: ReturnType<typeof useBatchTask>;
-  onInspect: () => void;
-  onStart: () => void;
-}) {
-  const { selectedIds, targetWorldbook, createWorldbook } = form;
-  return (
-    <BatchTaskDialog
-      task={task}
-      action="安装"
-      title="一键批量安装订阅项目"
-      runningDescription="正在依次下载并安装已选项目，请勿关闭酒馆或切换角色卡。"
-      prepareDescription="选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"
-      canStart={selectedCount > 0 && !installBlock}
-      total={selectedCount}
-      onStart={onStart}
-      onInspect={onInspect}
-    >
-      <fieldset className={INSTALL_TARGETS_CLASS}>
-        <legend className={INSTALL_LEGEND_CLASS}>目标世界书（用于包含世界书条目的项目）</legend>
-        <label className={INSTALL_OPTION_CLASS}>
-          <input
-            type="checkbox"
-            checked={createWorldbook}
-            onChange={(event) => dispatch({ type: "create", checked: event.target.checked })}
-          />
-          新建世界书（名称不能与现有世界书重复）
-        </label>
-        {createWorldbook ? (
-          <Input
-            aria-label="新世界书名称"
-            value={targetWorldbook}
-            onChange={(event) => dispatch({ type: "target", name: event.target.value })}
-            placeholder="输入新世界书名称"
-          />
-        ) : (
-          <select
-            className={INSTALL_SELECT_CLASS}
-            aria-label="目标世界书"
-            value={targetWorldbook}
-            onChange={(event) => dispatch({ type: "target", name: event.target.value })}
-          >
-            <option value="">请选择世界书</option>
-            {bookGroups.bound.length > 0 ? (
-              <optgroup label="当前角色卡 / 聊天世界书">
-                {bookGroups.bound.map((option) => (
-                  <option key={option.name} value={option.name}>
-                    {option.label}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            {bookGroups.unbound.length > 0 ? (
-              <optgroup label="未绑定世界书">
-                {bookGroups.unbound.map((option) => (
-                  <option key={option.name} value={option.name}>
-                    {option.label}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-          </select>
-        )}
-        {target.alreadyBound ? (
-          <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
-        ) : (
-          <p className={INSTALL_BOUND_NOTE_CLASS}>
-            如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。
-          </p>
-        )}
-      </fieldset>
-
-      <label
-        className={clsx(
-          INSTALL_OPTION_CLASS,
-          "cursor-pointer rounded-lg border px-3 py-2.5 transition-colors",
-          allowOverwriteAnomalies ? "border-warning/45 bg-warning/8" : "border-border bg-surface/60",
-        )}
-      >
-        <input
-          type="checkbox"
-          checked={allowOverwriteAnomalies}
-          onChange={(event) => onAllowOverwriteAnomaliesChange(event.target.checked)}
-        />
-        <span>目标位置已有同作品内容或残留时，清理旧内容并覆盖安装</span>
-      </label>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-compact">
-        <strong>
-          选择项目（已选 {selectedCount} / {subscribedItems.length}）
-        </strong>
-        <div className="flex gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => dispatch({ type: "selectAll", subscribed: subscribedItems })}
-          >
-            全选（{subscribedItems.length}）
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => dispatch({ type: "clear" })}>
-            清空
-          </Button>
-        </div>
-      </div>
-      <ul className={BATCH_LIST_CLASS}>
-        {subscribedItems.map((project) => (
-          <li key={project.id} className={BATCH_ITEM_ROW_CLASS}>
-            <label className="inline-flex min-w-0 cursor-pointer items-center gap-2 [&_input]:accent-[var(--accent)]">
-              <input
-                type="checkbox"
-                checked={selectedIds.has(project.id)}
-                onChange={() => dispatch({ type: "toggle", id: project.id })}
-              />
-              <span className="font-medium text-ink [overflow-wrap:anywhere]">{project.title}</span>
-            </label>
-            <span className="text-xs text-dim">
-              {project.author.name}
-              {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </BatchTaskDialog>
-  );
-}
 
 export function Subscriptions({
   onOpen,
@@ -581,7 +414,7 @@ export function Subscriptions({
           selectedCount={selectedProjects.length}
           bookGroups={bookGroups}
           characterName={characterName}
-          target={target}
+          isTargetAlreadyBound={target.alreadyBound}
           allowOverwriteAnomalies={allowOverwriteAnomalies}
           onAllowOverwriteAnomaliesChange={setAllowOverwriteAnomalies}
           installBlock={installBlock}

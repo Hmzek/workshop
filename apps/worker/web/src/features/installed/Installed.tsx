@@ -9,15 +9,15 @@ import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from 
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
 import { partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
+import { InstalledListControls } from "./InstalledListControls";
+import { InstalledRow } from "./InstalledRow";
+import { InstalledTokenOverview } from "./InstalledTokenOverview";
 import {
   BATCH_ITEM_ROW_CLASS,
   BATCH_LIST_CLASS,
   INSTALL_OPTION_CLASS,
   INSTALL_WARNING_CLASS,
-} from "./InstallDialogSteps";
-import { InstalledListControls } from "./InstalledListControls";
-import { InstalledRow } from "./InstalledRow";
-import { InstalledTokenOverview } from "./InstalledTokenOverview";
+} from "./installDialogStyles";
 import {
   countInstalledFilters,
   formatTokenCount,

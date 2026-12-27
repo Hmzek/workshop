@@ -9,9 +9,9 @@ import type {
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
-import { Input } from "../../components/ui/input";
 import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./conflictSelection";
 import { InstallConflictPreviewSection } from "./InstallConflictSection";
+import { INSTALL_LEGEND_CLASS, INSTALL_TARGETS_CLASS, INSTALLED_META_CLASS } from "./installDialogStyles";
 import {
   changedTargets,
   installedCopyLabel,
@@ -19,42 +19,8 @@ import {
   previewAnomalies,
   previewNotices,
 } from "./installReview";
-import type { HostWorldbooks } from "./scanScope";
 import { isInstalledVersionUnknown, normalizeVersionLabel } from "./version-match";
-
-export type InstallDialogWorldbooks = HostWorldbooks;
-
-export const INSTALL_HEADER_CLASS = "flex-none border-b border-border px-5 pt-4 pb-3";
-
-export const INSTALL_BODY_CLASS = "flex flex-col gap-3 px-5 pt-4 pb-7";
-
-export const INSTALL_ACTIONS_CLASS = "max-sm:flex-col-reverse max-sm:[&>button]:min-h-10.5 max-sm:[&>button]:w-full";
-
-export const INSTALL_TARGETS_CLASS = "m-0 flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3";
-
-export const INSTALL_LEGEND_CLASS = "float-left mb-0.5 w-full p-0 text-sm font-semibold text-ink";
-
-export const INSTALL_SELECT_CLASS =
-  "w-full rounded-md border border-border bg-surface p-2 text-ink pointer-coarse:text-base";
-
-export const INSTALL_OPTION_CLASS =
-  "flex items-start gap-2 text-compact text-ink [&_input]:mt-0.75 [&_input]:shrink-0 [&_input]:accent-[var(--accent)]";
-
-export const INSTALL_BOUND_NOTE_CLASS =
-  "-mt-1 mb-0 rounded-md border border-[#6ab57e]/34 bg-[#6ab57e]/8 px-2.5 py-1.5 text-xs text-[#a8d8b5]";
-
-export const INSTALL_WARNING_CLASS =
-  "m-0 rounded-lg border border-warning p-3 text-compact text-warning [overflow-wrap:anywhere]";
-
-export const INSTALLED_META_CLASS =
-  "m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere] max-sm:gap-x-2.5 max-sm:gap-y-0.5 [&_code]:whitespace-normal [&_code]:[overflow-wrap:anywhere]";
-
-export const BATCH_LIST_CLASS = "m-0 flex list-none flex-col gap-1.5 p-0";
-
-export const BATCH_ITEM_ROW_CLASS =
-  "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface px-2.5 py-2 text-compact";
-
-export const BATCH_PROGRESS_BLOCK_CLASS = "flex flex-col gap-2 rounded-lg border border-border bg-surface p-3";
+import { WorldbookTargetFields, type WorldbookTargetProps } from "./WorldbookTargetFields";
 
 const kindLabels: Record<InstallDiff["kind"], string> = {
   worldbook: "世界书",
@@ -92,28 +58,6 @@ export function formatInstalledVersionStatus(
   const currentLabel = normalizeVersionLabel(project?.versionLabel);
   if (installedLabel && currentLabel && installedLabel === currentLabel) return formatTargetVersionLabel(project);
   return project ? "待更新的旧版本" : "本地已装版本";
-}
-
-export function buildWorldbookGroups(worldbooks: InstallDialogWorldbooks | null | undefined) {
-  const primary = worldbooks?.primary ?? null;
-  const additional = new Set(worldbooks?.additional ?? []);
-  const chat = worldbooks?.chat ?? null;
-  const available = [...new Set(worldbooks?.available ?? [])];
-  const bound: Array<{ name: string; label: string }> = [];
-  const unbound: Array<{ name: string; label: string }> = [];
-
-  for (const name of available) {
-    const tags: string[] = [];
-    if (name === primary) tags.push("主世界书");
-    if (additional.has(name)) tags.push("附加世界书");
-    if (chat && name === chat) tags.push("聊天世界书");
-    if (tags.length > 0) {
-      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
-    } else {
-      unbound.push({ name, label: `${name}（未绑定）` });
-    }
-  }
-  return { primary, additional, bound, unbound, available };
 }
 
 function formatDiffContent(raw: string | null, fallback: string): string {
@@ -190,29 +134,15 @@ export function InstallSuccessView({ label, subtitle }: { label: string; subtitl
 export function InstallTargetStep({
   busy,
   installBlock,
-  create,
-  onCreateChange,
-  target,
-  onTargetChange,
-  bookGroups,
-  activeCharacter,
-  isTargetAlreadyBound,
   intent,
   instance,
-}: {
+  ...fields
+}: WorldbookTargetProps & {
   instance?: InstallInstance;
   busy: boolean;
   installBlock: string | null;
-  create: boolean;
-  onCreateChange: (value: boolean) => void;
-  target: string;
-  onTargetChange: (value: string) => void;
-  bookGroups: ReturnType<typeof buildWorldbookGroups>;
-  activeCharacter: string | null;
-  isTargetAlreadyBound: boolean;
   intent: InstallIntent;
 }) {
-  const trimmedTarget = target.trim();
   return (
     <fieldset className={INSTALL_TARGETS_CLASS} disabled={busy || Boolean(installBlock)}>
       <legend className={INSTALL_LEGEND_CLASS}>目标世界书</legend>
@@ -224,55 +154,7 @@ export function InstallTargetStep({
       {intent.action === "update" ? (
         <p className="m-0 text-sm text-ink">应用整个新版还需要新增世界书条目，请选择要写入的书，或取消。</p>
       ) : null}
-      <label className={INSTALL_OPTION_CLASS}>
-        <input type="checkbox" checked={create} onChange={(event) => onCreateChange(event.target.checked)} />
-        新建世界书（名称不能与现有世界书重复）
-      </label>
-      {create ? (
-        <Input
-          aria-label="新世界书名称"
-          value={target}
-          onChange={(event) => onTargetChange(event.target.value)}
-          placeholder="输入新世界书名称"
-        />
-      ) : (
-        <select
-          className={INSTALL_SELECT_CLASS}
-          aria-label="目标世界书"
-          value={target}
-          onChange={(event) => onTargetChange(event.target.value)}
-        >
-          <option value="">请选择世界书</option>
-          {bookGroups.bound.length > 0 ? (
-            <optgroup label="当前角色卡 / 聊天世界书">
-              {bookGroups.bound.map((option) => (
-                <option key={option.name} value={option.name}>
-                  {option.label}
-                </option>
-              ))}
-            </optgroup>
-          ) : null}
-          {bookGroups.unbound.length > 0 ? (
-            <optgroup label="未绑定世界书">
-              {bookGroups.unbound.map((option) => (
-                <option key={option.name} value={option.name}>
-                  {option.label}
-                </option>
-              ))}
-            </optgroup>
-          ) : null}
-          {trimmedTarget && !bookGroups.available.includes(trimmedTarget) ? (
-            <option value={trimmedTarget}>{trimmedTarget}</option>
-          ) : null}
-        </select>
-      )}
-      {isTargetAlreadyBound ? (
-        <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
-      ) : (
-        <p className={INSTALL_BOUND_NOTE_CLASS}>
-          如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。
-        </p>
-      )}
+      <WorldbookTargetFields {...fields} showMissingTarget />
       <p className="m-0 text-sm leading-[1.55] text-muted">
         {intent.action === "migrate"
           ? "迁移将从原世界书移除本项目条目并写入新世界书；角色卡正则与开局设定保留在当前角色卡，不会跨角色卡迁移。"

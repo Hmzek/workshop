@@ -22,7 +22,7 @@ import {
   INSTALL_BODY_CLASS,
   INSTALL_HEADER_CLASS,
   INSTALL_WARNING_CLASS,
-} from "./InstallDialogSteps";
+} from "./installDialogStyles";
 
 const labels = { succeeded: "成功", skipped: "跳过", failed: "失败", notRun: "未执行", uncertain: "待核对" };
 

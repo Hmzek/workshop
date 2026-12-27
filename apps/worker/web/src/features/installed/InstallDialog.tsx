@@ -15,20 +15,18 @@ import {
   toggleConflictSelection,
 } from "./conflictSelection";
 import { InstallConflictReportSection } from "./InstallConflictSection";
+import { InstallPreviewStep, InstallSuccessView, InstallTargetStep } from "./InstallDialogSteps";
+import { hasOverrideRelationInPreview } from "./installConflictHelper";
 import {
-  buildWorldbookGroups,
   INSTALL_ACTIONS_CLASS,
   INSTALL_BODY_CLASS,
   INSTALL_HEADER_CLASS,
   INSTALL_WARNING_CLASS,
   INSTALLED_META_CLASS,
-  type InstallDialogWorldbooks,
-  InstallPreviewStep,
-  InstallSuccessView,
-  InstallTargetStep,
-} from "./InstallDialogSteps";
-import { hasOverrideRelationInPreview } from "./installConflictHelper";
+} from "./installDialogStyles";
 import { localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
+import type { HostWorldbooks as InstallDialogWorldbooks } from "./scanScope";
+import { buildWorldbookGroups } from "./WorldbookTargetFields";
 
 interface InstallDialogContentProps {
   projectTitle: string;
