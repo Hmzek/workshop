@@ -175,6 +175,21 @@ export interface RegexInitialFilter {
   nonce: number;
 }
 
+// A manual refresh can reach the new card before the next host context does.
+// Show a character name only when it belongs to the loaded rules.
+function resolveRegexCard(
+  snapshot: RegexManagerSnapshot | null,
+  characterAvatar: string | null | undefined,
+  characterName: string | null,
+) {
+  const changedCard = !!snapshot && characterAvatar !== undefined && snapshot.character !== characterAvatar;
+  const name =
+    !snapshot || (snapshot.character && snapshot.character === characterAvatar) ? characterName?.trim() : null;
+  const file = snapshot?.character;
+  const displayName = name || file?.replace(/\.(png|json|charx)$/i, "") || file || "未选择角色卡";
+  return { changedCard, displayName };
+}
+
 export function RegexManagerTab({
   bridge,
   characterName,
@@ -264,11 +279,8 @@ export function RegexManagerTab({
     await loadSnapshot();
   }
 
-  // A manual refresh can reach the new card before the next host context does.
-  // The header and the write must identify the same snapshot.
-  const changedCard = !!snapshot?.character && characterAvatar !== undefined && snapshot.character !== characterAvatar;
-  const displayName =
-    !snapshot || (snapshot.character && snapshot.character === characterAvatar) ? characterName?.trim() : null;
+  const { changedCard, displayName } = resolveRegexCard(snapshot, characterAvatar, characterName);
+  const readOnly = !bridge || changedCard;
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
   const effectiveCharRegexes = useMemo(
     () => applyPendingRegexToggles(baseCharRegexes, pending),
@@ -327,6 +339,13 @@ export function RegexManagerTab({
       try {
         const refreshed = await bridge.snapshotRegexes();
         if (seq !== loadSeqRef.current) return;
+        // A save is bound to one card. The follow-up read can reach a new
+        // card, even one with identical rules. Only an explicit refresh may
+        // replace the old receipt and any unresolved edits with that card.
+        if (refreshed.character !== snapshot.character) {
+          if (result.updated.length === 0) onReconnect();
+          return;
+        }
         setSnapshot(refreshed);
         if (result.failures.length === 0) {
           setPending(new Map());
@@ -346,15 +365,12 @@ export function RegexManagerTab({
 
   if (!bridge && !snapshot) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface px-4 py-3 text-compact">
-        <div className="flex flex-wrap items-center gap-2 text-muted">
-          <span>
-            {!bridge || changedCard ? "已加载角色卡：" : "当前角色卡："}
-            <strong className="text-ink">
-              {displayName ||
-                (snapshot?.character ? snapshot.character.replace(/\.(png|json|charx)$/i, "") : "未选择角色卡")}
-            </strong>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-muted">
+          <span className="min-w-0">
+            {readOnly ? "已加载角色卡：" : "当前角色卡："}
+            <strong className="text-ink">{displayName}</strong>
           </span>
           {snapshot?.characterRegexEnabled === false ? (
             <Badge tone="warning" size="xs">
@@ -428,8 +444,7 @@ export function RegexManagerTab({
           className="sticky top-[calc(var(--header-height)_+_8px)] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent bg-surface-raised px-4 py-2.5 shadow-lg"
         >
           <span className="text-compact font-medium text-accent-strong">
-            待保存 {pending.size} 项角色正则改动（{!bridge || changedCard ? "需连接原角色卡后保存" : "仅修改当前角色卡"}
-            ）
+            待保存 {pending.size} 项角色正则改动（{readOnly ? "需连接原角色卡后保存" : "仅修改当前角色卡"}）
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
@@ -512,17 +527,20 @@ export function RegexManagerTab({
           <section className="flex flex-col gap-2.5" aria-labelledby="wb-char-regex-heading">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 id="wb-char-regex-heading" className="m-0 text-base font-semibold text-ink">
-                当前角色正则（可开关 · {filteredCharRegexes.length}/{effectiveCharRegexes.length}）
+                {readOnly ? "已加载角色正则（只读" : "当前角色正则（可开关"} · {filteredCharRegexes.length}/
+                {effectiveCharRegexes.length}）
               </h2>
-              <span className="text-xs text-muted">勾选并保存即可启用或停用当前角色卡的局部正则</span>
+              {!readOnly ? (
+                <span className="text-xs text-muted">勾选并保存即可启用或停用当前角色卡的局部正则</span>
+              ) : null}
             </div>
             {!snapshot.character ? (
               <p className="m-0 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted">
-                当前酒馆未打开角色卡，暂无角色正则可管理。
+                {readOnly ? "加载列表时未选择角色卡。" : "当前酒馆未打开角色卡，暂无角色正则可管理。"}
               </p>
             ) : filteredCharRegexes.length === 0 ? (
               <p className="m-0 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted">
-                {effectiveCharRegexes.length === 0 ? "当前角色卡暂无局部正则。" : "当前筛选条件下没有匹配的角色正则。"}
+                {effectiveCharRegexes.length === 0 ? "该角色卡暂无局部正则。" : "当前筛选条件下没有匹配的角色正则。"}
               </p>
             ) : (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
