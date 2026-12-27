@@ -4,7 +4,9 @@ const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "
 // literal names before marking collisions. Only use the result for display.
 export function whitespaceLabels(names: Iterable<string>) {
   const groups = new Map<string, string[]>();
-  for (const name of new Set(names)) {
+  // The manager sorts books, but the installer keeps host order. Allocate
+  // colliding markers in the same order without reordering either list.
+  for (const name of [...new Set(names)].sort()) {
     const key = name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
     const group = groups.get(key);
     if (group) group.push(name);

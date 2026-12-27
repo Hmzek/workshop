@@ -228,6 +228,18 @@ describe("worldbookManagerModel pure logic", () => {
     });
   });
 
+  it("keeps the same label on each book when the manager sorts the host list", () => {
+    for (const names of [
+      ["〔空格〕 ", " 〔空格〕"],
+      ["港〔2个空格〕南  岸", "港〔2个空格〕南 岸", "港  南〔2个空格〕岸", "港 南〔2个空格〕岸"],
+    ]) {
+      const installed = names.map(whitespaceLabels(names).display);
+      const manager = whitespaceLabels([...names].sort());
+      expect(new Set(installed).size).toBe(names.length);
+      expect(names.map(manager.display)).toEqual(installed);
+    }
+  });
+
   it("distinguishes a saved book from its similarly named failed copy and searches by label or exact name", () => {
     const names = ["远洋 航线", "远洋  航线"];
     const labels = whitespaceLabels(names);
