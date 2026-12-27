@@ -61,6 +61,18 @@ export function ProjectVisualsSection({
       ? "当前账号暂未加入社区服务器，无法上传或移除展示图。"
       : null;
 
+  function coverHint() {
+    if (frozen) return "当前封面只读。";
+    if (onReadSavedCover && writeState.disabled && !coverBlocked) {
+      return "请先点击下方「读取最新封面」。确认读取后会清除当前选图和未保存的构图，其他资料会保留。";
+    }
+    const frame =
+      "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图";
+    return cover.pending
+      ? `${frame}。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。`
+      : `${frame}，完成后点击顶栏「保存草稿」生效。`;
+  }
+
   return (
     <div id="editor-sec-visuals" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
       <EditorSectionHeader title="封面与详情展示图" description={IMAGE_HINT} />
@@ -86,13 +98,7 @@ export function ProjectVisualsSection({
             id="cover-file"
             label="选择封面"
             uploadLabel={coverUrl ? "更新封面" : "上传封面"}
-            hint={
-              frozen
-                ? "当前封面只读。"
-                : cover.pending
-                  ? "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
-                  : "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
-            }
+            hint={coverHint()}
             disabled={coverBlocked || frozen}
             uploadDisabled={writeState.disabled}
             currentUrl={coverUrl}
