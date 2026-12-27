@@ -48,6 +48,8 @@ export function useInstallationScans({
       : null;
 
   const [scanning, setScanning] = useState(false);
+  // Retrying project details can also request a scan. Leave the follow-up read to the pending write.
+  const scanBusy = converting || repairing || scanning;
   // A different character or a superseding scan retires the request. A manager
   // save changes the contents, but the same books still need to be read.
   const scanGeneration = useRef(0);
@@ -90,7 +92,7 @@ export function useInstallationScans({
   }
 
   async function rescanInstalls(worldbooks?: string[]): Promise<void> {
-    if (!bridge || scanning) return;
+    if (!bridge || scanBusy) return;
     const scan = prepareScan(worldbooks);
     setError(null);
     if (await scan((error) => setError(`扫描失败：${error.message}`, error.detail))) {
@@ -126,7 +128,7 @@ export function useInstallationScans({
     write: (host: InstallBridge) => Promise<T>,
     recordOnly = false,
   ): Promise<void> {
-    if (!bridge || converting || repairing || scanning || scanWriteBlock) return;
+    if (!bridge || scanBusy || scanWriteBlock) return;
     const blocked = getInstallBlock();
     if (blocked) {
       setError(blocked);
