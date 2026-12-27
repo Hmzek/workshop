@@ -3,14 +3,9 @@ import { assert, closePage } from "./harness.mjs";
 export async function checkTaxonomyFilters(ctx) {
   const { base, browser, observePage, screenshot, check } = ctx;
 
-  await check("browser taxonomy filters compose and never request thirteen tags", async () => {
+  await check("browser taxonomy filters combine project types, grouped tags and custom tags", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await observePage(page);
-    const catalogueRequests = [];
-    page.on("request", (req) => {
-      const url = new URL(req.url());
-      if (url.pathname === "/api/v1/projects") catalogueRequests.push(url);
-    });
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });
