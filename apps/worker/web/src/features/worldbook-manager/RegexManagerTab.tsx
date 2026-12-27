@@ -215,6 +215,7 @@ export function RegexManagerTab({
   const [snapshot, setSnapshot] = useState<RegexManagerSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [cardCheck, setCardCheck] = useState<"probe" | "refresh" | null>(null);
   const busy = loading || saving || !bridge;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -245,11 +246,12 @@ export function RegexManagerTab({
     const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
-    setSaveNotice(null);
     try {
       const next = await bridge.snapshotRegexes();
       if (seq !== loadSeqRef.current) return;
       setSnapshot(next);
+      setSaveNotice(null);
+      setCardCheck(null);
       setPending(new Map());
       if (characterAvatar !== undefined && next.character !== characterAvatar) onReconnect();
     } catch (reason) {
@@ -279,8 +281,22 @@ export function RegexManagerTab({
     await loadSnapshot();
   }
 
-  const { changedCard, displayName } = resolveRegexCard(snapshot, characterAvatar, characterName);
-  const readOnly = !bridge || changedCard;
+  const { changedCard, displayName } = resolveRegexCard(snapshot, characterAvatar, cardCheck ? null : characterName);
+  const readOnly = !bridge || changedCard || cardCheck !== null;
+  const editingDisabled = busy || readOnly;
+
+  // A post-save context may predate the readback. Keep the receipt locked
+  // until refresh or until the normal disconnected / switched-card guard takes over.
+  useEffect(() => {
+    if (!cardCheck) return;
+    if (!bridge || changedCard) {
+      setCardCheck(null);
+    } else if (cardCheck === "probe") {
+      setCardCheck("refresh");
+      onReconnect();
+    }
+  }, [bridge, cardCheck, changedCard, onReconnect]);
+
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
   const effectiveCharRegexes = useMemo(
     () => applyPendingRegexToggles(baseCharRegexes, pending),
@@ -316,7 +332,7 @@ export function RegexManagerTab({
   );
 
   async function handleSave(): Promise<void> {
-    if (!snapshot?.character || busy || changedCard) return;
+    if (!snapshot?.character || editingDisabled) return;
     const changes = buildRegexTogglePayload(baseCharRegexes, pending);
     if (changes.length === 0) return;
     const seq = ++loadSeqRef.current;
@@ -343,7 +359,8 @@ export function RegexManagerTab({
         // card, even one with identical rules. Only an explicit refresh may
         // replace the old receipt and any unresolved edits with that card.
         if (refreshed.character !== snapshot.character) {
-          if (result.updated.length === 0) onReconnect();
+          // Successful writes already triggered a context request via onHostMutated.
+          setCardCheck(result.updated.length ? "refresh" : "probe");
           return;
         }
         setSnapshot(refreshed);
@@ -393,6 +410,10 @@ export function RegexManagerTab({
           <Button type="button" size="sm" variant="secondary" onClick={() => onReconnect()}>
             重新连接
           </Button>
+        </Alert>
+      ) : bridge && cardCheck ? (
+        <Alert role="status" tone="warning">
+          保存后无法确认当前角色。已保留原卡结果，请点击「刷新正则列表」核对。
         </Alert>
       ) : null}
       {error ? (
@@ -455,7 +476,7 @@ export function RegexManagerTab({
               type="button"
               size="sm"
               variant="default"
-              disabled={busy || changedCard || !snapshot?.character}
+              disabled={editingDisabled || !snapshot?.character}
               onClick={() => void handleSave()}
             >
               <Save className="size-3.5" aria-hidden="true" />
@@ -550,7 +571,7 @@ export function RegexManagerTab({
                     item={item}
                     editable
                     isPending={pending.has(item.id)}
-                    saving={busy || changedCard}
+                    saving={editingDisabled}
                     projectTitle={item.workshopProjectId ? (projectTitleMap.get(item.workshopProjectId) ?? null) : null}
                     onToggle={(enabled) => {
                       setSaveNotice(null);
