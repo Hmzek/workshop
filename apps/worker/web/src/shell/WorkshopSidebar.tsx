@@ -157,6 +157,24 @@ export function WorkshopSidebar({
             : "完成"
       : "完成";
 
+  function renderTag(value: string) {
+    const selected = tags.includes(value);
+    return (
+      <button
+        type="button"
+        key={value}
+        className={TAG_PILL_BTN}
+        aria-pressed={selected}
+        disabled={atTagLimit && !selected}
+        onClick={() => {
+          void setView("browse", () => toggleTag(value));
+        }}
+      >
+        {value}
+      </button>
+    );
+  }
+
   function renderPresetGroup(group: PresetTagGroup) {
     const selectedCount = group.tags.filter((value) => tags.includes(value)).length;
     const toneIndex = Math.max(
@@ -191,20 +209,7 @@ export function WorkshopSidebar({
           className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 pt-0.5 pb-2.5 px-0"
           aria-label={`${group.name}标签`}
         >
-          {group.tags.map((value) => (
-            <button
-              type="button"
-              key={value}
-              className={TAG_PILL_BTN}
-              aria-pressed={tags.includes(value)}
-              disabled={atTagLimit && !tags.includes(value)}
-              onClick={() => {
-                void setView("browse", () => toggleTag(value));
-              }}
-            >
-              {value}
-            </button>
-          ))}
+          {group.tags.map(renderTag)}
         </fieldset>
       </details>
     );
@@ -437,20 +442,7 @@ export function WorkshopSidebar({
                       className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 pt-0.5 pb-2.5 px-0"
                       aria-label="本页常见标签"
                     >
-                      {pageTags.map((value) => (
-                        <button
-                          type="button"
-                          key={value}
-                          className={TAG_PILL_BTN}
-                          aria-pressed={tags.includes(value)}
-                          disabled={atTagLimit && !tags.includes(value)}
-                          onClick={() => {
-                            void setView("browse", () => toggleTag(value));
-                          }}
-                        >
-                          {value}
-                        </button>
-                      ))}
+                      {pageTags.map(renderTag)}
                     </fieldset>
                   </details>
                 </div>
