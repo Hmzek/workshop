@@ -208,7 +208,7 @@ function WorkshopApp() {
   const {
     view,
     onDirtyChange,
-    confirmLeave,
+    requestLogout,
     setView,
     resetAuthView,
     setSidebarOpen,
@@ -232,7 +232,7 @@ function WorkshopApp() {
     authInviteHint,
     loginError,
     dismissLoginError,
-    logout,
+    logout: endSession,
     login,
     loginFallback,
     cancelLogin,
@@ -241,10 +241,10 @@ function WorkshopApp() {
   } = useWorkshopSession({
     embedded,
     setNotice,
-    setView,
     resetAuthView,
     openExternalUrl,
   });
+  const logout = () => void requestLogout(endSession);
   const isBanned = Boolean(me?.banned);
   const agentTools = useAgentToolControls(me, view, setView);
   const enabled = view === "browse" && !isBanned && !direct;
@@ -348,11 +348,7 @@ function WorkshopApp() {
             hasUnreadChangelog={changelog.hasUnread}
             avatarFailed={avatarFailed}
             setAvatarFailed={setAvatarFailed}
-            logout={() => {
-              void confirmLeave().then((ok) => {
-                if (ok) logout();
-              });
-            }}
+            logout={logout}
             login={login}
             reviewer={reviewer}
             installedAvailable={installedAvailable}

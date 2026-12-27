@@ -49,9 +49,9 @@ export function useWorkshopNavigation(
         tone: "danger",
         dedupeKey: "workshop-leave",
       });
-      if (!confirmed || session !== getSessionGeneration()) return false;
-      dirty.current = false;
-      return true;
+      // Consent applies to this attempt. A failed logout or aborted traversal
+      // must leave the mounted editor's protection in place.
+      return confirmed && session === getSessionGeneration();
     } finally {
       leavingRef.current = false;
     }
@@ -82,9 +82,9 @@ export function useWorkshopNavigation(
   }, [confirm, readDetailExitState, setNotice]);
 
   const canNavigate = useCallback(
-    (from: WorkshopPage, target: WorkshopView) => {
+    (from: WorkshopPage, target: WorkshopView, approved?: WorkshopPage) => {
       const allowed = from.detail ? canCloseDetail() : true;
-      if (!allowed || from.view === target || !dirty.current) return allowed;
+      if (!allowed || from.view === target || !dirty.current || from === approved) return allowed;
       return Promise.resolve(allowed).then((ok) => ok && confirmLeave());
     },
     [canCloseDetail, confirmLeave],
@@ -106,11 +106,11 @@ export function useWorkshopNavigation(
   const currentPage = useRef(page);
   currentPage.current = page;
 
-  const setView = useCallback<Navigate>(
-    async (target, apply) => {
+  const navigate = useCallback(
+    async (target: WorkshopView, apply?: () => void, approved?: WorkshopPage) => {
       const current = currentPage.current;
       if (target !== current.view || current.detail) {
-        if (!(await canNavigate(current, target)) || currentPage.current !== current) return false;
+        if (!(await canNavigate(current, target, approved)) || currentPage.current !== current) return false;
         setPage((previous) => ({ ...previous, view: target, detail: null }));
       }
       // A destination and its filters belong to the same history entry.
@@ -119,6 +119,14 @@ export function useWorkshopNavigation(
     },
     [canNavigate, setPage],
   );
+  const setView: Navigate = navigate;
+  async function requestLogout(endSession: () => Promise<boolean>) {
+    const from = currentPage.current;
+    const approved = dirty.current ? from : undefined;
+    if (approved && !(await confirmLeave())) return;
+    if (currentPage.current !== from || !(await endSession())) return;
+    await navigate("browse", undefined, approved);
+  }
   const resetAuthView = useCallback(() => {
     if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
     dirty.current = false;
@@ -169,7 +177,7 @@ export function useWorkshopNavigation(
     detail,
     select,
     leaveDetail,
-    confirmLeave,
+    requestLogout,
     hasUnsavedChanges: () => dirty.current || readDetailExitState() !== "clean",
     onDirtyChange,
   };

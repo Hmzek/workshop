@@ -20,12 +20,10 @@ import {
   forgetDeviceLogin,
   resumeDeviceLogin,
 } from "./deviceLogin";
-import type { WorkshopView } from "./workshopPage";
 
 type Feedback = { setNotice: (message: string | null) => void };
 type WorkshopSessionOptions = Feedback & {
   embedded: boolean;
-  setView: (view: WorkshopView) => Promise<boolean>;
   resetAuthView: () => void;
   openExternalUrl?: (url: string) => Promise<ExternalUrlOpenResult>;
 };
@@ -125,13 +123,7 @@ async function executeOAuthFlow({
   }
 }
 
-export function useWorkshopSession({
-  embedded,
-  setNotice,
-  setView,
-  resetAuthView,
-  openExternalUrl,
-}: WorkshopSessionOptions) {
+export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExternalUrl }: WorkshopSessionOptions) {
   const [account, setAccount] = useState<MeResponse | null>(null);
   const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
   const [authInviteHint, setAuthInviteHint] = useState(false);
@@ -325,25 +317,24 @@ export function useWorkshopSession({
     setNotice("已完成工坊使用政策确认，现在可以正常使用全部功能。");
   }
 
-  function logout(): void {
+  async function logout(): Promise<boolean> {
     cancelLogin();
     setAuthInviteHint(false);
     setPolicyDialogOpen(false);
     const generation = getSessionGeneration();
     setLoginError(null);
-    void api
-      .logout()
-      .then(() => {
-        if (generation !== getSessionGeneration() && api.hasSession()) return;
-        setAccount(null);
-        setSessionError(null);
-        void setView("browse");
-      })
-      .catch((reason) => {
-        if (generation === getSessionGeneration()) {
-          setLoginError(withErrorPrefix("退出登录失败：", reason));
-        }
-      });
+    try {
+      await api.logout();
+      if (generation !== getSessionGeneration() && api.hasSession()) return false;
+      setAccount(null);
+      setSessionError(null);
+      return true;
+    } catch (reason) {
+      if (generation === getSessionGeneration()) {
+        setLoginError(withErrorPrefix("退出登录失败：", reason));
+      }
+      return false;
+    }
   }
 
   return {

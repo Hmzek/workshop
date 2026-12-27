@@ -281,7 +281,7 @@ export function WorkshopGlobalDialogs({
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   policyState: ReturnType<typeof useWorkshopSession>["policyState"];
   completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
-  logout: ReturnType<typeof useWorkshopSession>["logout"];
+  logout: () => void;
   discordPrompt: DiscordPromptTarget | null;
   setDiscordPrompt: Dispatch<SetStateAction<DiscordPromptTarget | null>>;
   helpDialog: "faq" | "migration" | null;

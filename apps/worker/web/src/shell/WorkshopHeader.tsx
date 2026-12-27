@@ -379,7 +379,7 @@ export function WorkshopHeader({
   hasUnreadChangelog: boolean;
   avatarFailed: boolean;
   setAvatarFailed: (failed: boolean) => void;
-  logout: ReturnType<typeof useWorkshopSession>["logout"];
+  logout: () => void;
   login: ReturnType<typeof useWorkshopSession>["login"];
   drawerToggle: ReturnType<typeof useWorkshopNavigation>["drawerToggle"];
   setSidebarOpen: ReturnType<typeof useWorkshopNavigation>["setSidebarOpen"];
