@@ -703,10 +703,29 @@ async function checkDetailInteractions(ctx, state) {
     await cancel.click();
     assert((await note.inputValue()) === "New session", "switching accounts cancels the old confirmation only");
 
-    // The author signs back in from the other tab while My Projects is open.
     await note.fill("");
     const close = detail.getByRole("button", { name: "关闭", exact: true });
     await close.click();
+
+    // Switching out of a review role must leave a usable catalogue after a public preview.
+    const query = page.getByRole("searchbox", { name: "搜索", exact: true });
+    await query.fill("E2E Project");
+    await query.press("Enter");
+    await page.waitForURL((url) => url.searchParams.get("q") === "E2E Project");
+    await card.waitFor();
+    await nav.getByRole("button", { name: "审核台", exact: true }).click();
+    await card.waitFor({ state: "hidden" });
+    const depth = await page.evaluate(() => history.length);
+    await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+    await page.getByRole("button", { name: /^账号菜单：E2E Member/ }).waitFor();
+    await opener.click();
+    await close.click();
+    await detail.waitFor({ state: "hidden" });
+    await card.waitFor();
+    await nav.locator('[aria-current="page"]').filter({ hasText: "浏览工坊" }).waitFor();
+    assert((await page.evaluate(() => history.length)) === depth + 1, "access loss adds no extra history entry");
+
+    // The author signs back in from the other tab while My Projects is open.
     await nav.getByRole("button", { name: "我的项目", exact: true }).click();
     await page.getByRole("searchbox", { name: "搜索项目" }).waitFor();
     await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.author);
