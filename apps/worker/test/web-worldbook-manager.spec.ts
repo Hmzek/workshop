@@ -399,8 +399,29 @@ describe("worldbookManagerModel pure logic", () => {
       { ...newEntry, enabled: true },
       { ...oldEntry, enabled: true },
     ];
-    const afterRefresh = reconcilePendingAfterSnapshotRefresh(refreshedEntries, reconciled.nextPending);
-    expect(Array.from(afterRefresh.entries())).toEqual([[worldbookEntryKey("书B", 2), false]]);
+    const afterRefresh = reconcilePendingAfterSnapshotRefresh(entries, refreshedEntries, reconciled.nextPending);
+    expect(afterRefresh.unverified).toBe(0);
+    expect(Array.from(afterRefresh.pending.entries())).toEqual([[worldbookEntryKey("书B", 2), false]]);
+  });
+
+  it("never retargets a retry to a reused entry number after a partial save", () => {
+    const entry = makeEntry({ workshopProjectId: "port", workshopVersionId: "1" });
+    const key = worldbookEntryKey(entry.bookName, entry.uid);
+    const remaining = new Map([[key, false]]);
+    const retry = (...entries: WorldbookManagerEntrySummary[]) =>
+      reconcilePendingAfterSnapshotRefresh([entry], entries, remaining);
+    for (const replacement of [
+      { ...entry, name: "晨报" },
+      { ...entry, workshopProjectId: "weather" },
+      { ...entry, workshopProjectId: null },
+      { ...entry, workshopVersionId: "2" },
+    ]) {
+      expect(retry(replacement)).toEqual({ pending: new Map(), unverified: 1 });
+    }
+    expect(retry().unverified).toBe(1);
+    expect(retry(entry, entry).unverified).toBe(1);
+    expect(retry({ ...entry, enabled: false })).toEqual({ pending: new Map(), unverified: 0 });
+    expect(retry({ ...entry, order: 11 }).pending.get(key)).toBe(false);
   });
 
   it("precomputes parsed metadata, hidden counts, relation counts, and multi-core checks without rebuilding trees", () => {

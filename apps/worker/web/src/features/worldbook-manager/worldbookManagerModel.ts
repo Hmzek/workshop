@@ -533,20 +533,42 @@ export function mergeWorldbookLinkedSuggestions(
   return reconcilePendingToggle(baseEntries, pending, extraUpdates);
 }
 
+// A book may be replaced between a partial save and its automatic reread.
+// The entry number alone cannot authorize retrying an edit on a new item.
 export function reconcilePendingAfterSnapshotRefresh(
+  originalEntries: readonly WorldbookManagerEntrySummary[],
   refreshedEntries: readonly WorldbookManagerEntrySummary[],
   remainingPending: ReadonlyMap<string, boolean>,
-): Map<string, boolean> {
-  if (remainingPending.size === 0) return new Map();
-  const updates: Array<{ bookName: string; uid: number; enabled: boolean }> = [];
-  for (const [key, enabled] of remainingPending.entries()) {
-    const sep = key.indexOf("\0");
-    if (sep <= 0) continue;
-    const uid = Number(key.slice(sep + 1));
-    if (!Number.isFinite(uid)) continue;
-    updates.push({ bookName: key.slice(0, sep), uid, enabled });
+) {
+  function targets(entries: readonly WorldbookManagerEntrySummary[]) {
+    const result = new Map<string, WorldbookManagerEntrySummary | null>();
+    for (const entry of entries) {
+      const key = worldbookEntryKey(entry.bookName, entry.uid);
+      if (remainingPending.has(key)) result.set(key, result.has(key) ? null : entry);
+    }
+    return result;
   }
-  return reconcilePendingToggle(refreshedEntries, new Map(), updates);
+
+  const original = targets(originalEntries);
+  const refreshed = targets(refreshedEntries);
+  const pending = new Map<string, boolean>();
+  let unverified = 0;
+  for (const [key, enabled] of remainingPending) {
+    const before = original.get(key);
+    const after = refreshed.get(key);
+    if (
+      !before ||
+      !after ||
+      before.name !== after.name ||
+      (before.workshopProjectId ?? null) !== (after.workshopProjectId ?? null) ||
+      (before.workshopVersionId ?? null) !== (after.workshopVersionId ?? null)
+    ) {
+      unverified++;
+      continue;
+    }
+    if (after.enabled !== enabled) pending.set(key, enabled);
+  }
+  return { pending, unverified };
 }
 
 export function toggleSaveFeedback(

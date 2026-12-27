@@ -381,11 +381,16 @@ export function WorldbookTreeTab({
           const refreshed = await bridge.snapshotWorldbooks(loadedBooks);
           if (seq !== loadSeqRef.current) return;
           setLoaded({ snapshot: refreshed, contextAtRead: worldbooks });
-          setPending(
-            result.failures.length === 0
-              ? new Map()
-              : reconcilePendingAfterSnapshotRefresh(refreshed.entries, reconciled.nextPending),
-          );
+          if (!result.failures.length) {
+            setPending(new Map());
+            return;
+          }
+          const retry = reconcilePendingAfterSnapshotRefresh(baseEntries, refreshed.entries, reconciled.nextPending);
+          setPending(retry.pending);
+          if (retry.unverified) {
+            const warning = `有 ${retry.unverified} 项无法确认仍是原条目，已从待保存列表移除。如需修改，请重新核对并勾选。`;
+            setError((previous) => ({ detail: null, ...previous, message: (previous?.message ?? "") + warning }));
+          }
         } catch (refreshReason) {
           if (seq !== loadSeqRef.current) return;
           setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason), bookLabels).error);
