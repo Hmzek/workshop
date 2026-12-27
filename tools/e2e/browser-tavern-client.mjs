@@ -353,7 +353,7 @@ async function checkPendingWorldbookReconnect(page, site) {
   await site.getByRole("checkbox", { name: /^关闭条目/ }).uncheck();
   await save.waitFor();
   await site.getByRole("tab", { name: "工坊模组" }).click();
-  const originalCard = await page.evaluate(switchHostCard);
+  await page.evaluate(switchHostCard);
   await pauseScan(page, site, "重新扫描");
   await page.evaluate(() => {
     // The scan has the book list. Only the subsequent context refresh fails.
@@ -370,13 +370,26 @@ async function checkPendingWorldbookReconnect(page, site) {
   await page.getByRole("button", { name: "留在工坊" }).click();
   assert.ok(await save.isDisabled(), "disconnected changes cannot be written");
 
-  await page.evaluate((id) => {
-    window.SillyTavern.getContext().characterId = id;
-  }, originalCard);
+  await page.evaluate(() => {
+    window.getWorldbookNames = () => ["Book", "Archive", "Other"];
+    window.getCharWorldbookNames = () => ({ primary: "Other", additional: [] });
+  });
   await site.getByRole("button", { name: "重新连接" }).click();
   await site.getByRole("banner").getByText("已连接", { exact: true }).waitFor();
   await site.getByRole("checkbox", { name: /^开启条目/, checked: false }).waitFor();
   assert.ok(await save.isEnabled(), "the original edit is ready for manual confirmation");
+
+  const scope = site.getByRole("region", { name: "世界书选择范围" });
+  const current = scope.getByRole("button", { name: /当前生效世界书/ });
+  if (!(await current.isVisible())) await scope.locator("summary").click();
+  await current.click();
+  assert.ok(await scope.getByRole("checkbox", { name: /^Other/, checked: true }).isVisible(), "use the new binding");
+  const pending = site.getByRole("region", { name: "待保存的世界书改动" });
+  assert.match(await pending.innerText(), /\bBook\b/, "the unsubmitted edit still targets the loaded book");
+  await scope.getByRole("button", { name: "刷新所选世界书" }).click();
+  await site.getByRole("button", { name: "放弃改动并加载" }).click();
+  await pending.waitFor({ state: "hidden" });
+  assert.deepEqual(await page.evaluate(() => window.bookRequests.at(-1)), ["Other"]);
 }
 
 async function checkMenuRecovery({ browser, check, observePage }, bundle) {
@@ -713,7 +726,6 @@ function switchHostCard() {
   const original = host.characterId;
   host.characters.push({ ...host.characters[original], avatar: "other.png" });
   host.characterId = host.characters.length - 1;
-  return original;
 }
 
 async function pauseScan(page, site, name = "开始扫描") {

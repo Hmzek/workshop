@@ -71,14 +71,21 @@ export function WorldbookTreeTab({
   onHostMutated: () => void;
 }) {
   const confirm = useConfirm();
-  const [snapshot, setSnapshot] = useState<WorldbookManagerSnapshot | null>(null);
+  const [loaded, setLoaded] = useState<{
+    snapshot: WorldbookManagerSnapshot;
+    contextAtRead: typeof worldbooks;
+  } | null>(null);
+  const snapshot = loaded?.snapshot ?? null;
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const busy = loading || saving || !bridge;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  const effectiveBindings = snapshot?.worldbooks ?? worldbooks;
+  // A snapshot can discover new books, but it cannot supersede a host
+  // context received after its request (including a switch to another card).
+  const effectiveBindings =
+    worldbooks && loaded?.contextAtRead !== worldbooks ? worldbooks : (snapshot?.worldbooks ?? worldbooks);
   const availableBooks = useMemo(() => knownWorldbookNames(effectiveBindings).sort(), [effectiveBindings]);
   // An open tree can outlive a migration. Label its entries against both
   // catalogues without moving any pending edit to the new book.
@@ -89,14 +96,19 @@ export function WorldbookTreeTab({
   }, [availableBooks, snapshot, worldbooks]);
   const effectiveBooks = useMemo(() => resolveEffectiveWorldbooks(effectiveBindings), [effectiveBindings]);
 
-  const [selectedBooks, setSelectedBooks] = useState<string[]>(() => resolveEffectiveWorldbooks(worldbooks));
-  const hasCustomizedBooks = useRef(false);
-
-  useEffect(() => {
-    if (!hasCustomizedBooks.current && effectiveBooks.length > 0) {
-      setSelectedBooks(effectiveBooks);
-    }
-  }, [effectiveBooks]);
+  // The picker describes the next read. Changing it never moves a pending
+  // edit to another book. An empty current binding must stay empty.
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const selectedBooks = useMemo(() => {
+    if (selection === null) return effectiveBooks;
+    const available = new Set(availableBooks);
+    return selection.filter((name) => available.has(name));
+  }, [selection, availableBooks, effectiveBooks]);
+  const differentScope = useMemo(() => {
+    if (!snapshot?.books.length) return false;
+    const selected = new Set(selectedBooks);
+    return snapshot.books.length !== selected.size || snapshot.books.some(({ name }) => !selected.has(name));
+  }, [selectedBooks, snapshot]);
 
   const [treeMode, setTreeMode] = useState<WorldbookTreeMode>("merged");
   const [search, setSearch] = useState("");
@@ -148,7 +160,7 @@ export function WorldbookTreeTab({
       setError(null);
       setSaveNotice(null);
       const replaceTree = (next: WorldbookManagerSnapshot | null) => {
-        setSnapshot(next);
+        setLoaded(next ? { snapshot: next, contextAtRead: worldbooks } : null);
         setPending(new Map());
         setSelectedEntryRef(null);
         setImpactModal(null);
@@ -161,7 +173,7 @@ export function WorldbookTreeTab({
         if (seq !== loadSeqRef.current) return;
         replaceTree(next);
         if (!next.books.length && !next.failures.length) {
-          setSelectedBooks([]);
+          setSelection([]);
           setError({ message: "所选世界书已不可用，请重新选择或回到工坊模组重新扫描。", detail: null });
         }
         const built = buildWorldbookTree(next.entries, {
@@ -177,7 +189,7 @@ export function WorldbookTreeTab({
         if (seq === loadSeqRef.current) setLoading(false);
       }
     },
-    [bridge, showInternalAndControl, treeMode],
+    [bridge, showInternalAndControl, treeMode, worldbooks],
   );
 
   const handleRequestLoad = useCallback(
@@ -212,8 +224,7 @@ export function WorldbookTreeTab({
       setStatusFilter("all");
       setSearch(filterToApply.search ?? "");
       if (targetBooks.length > 0) {
-        hasCustomizedBooks.current = true;
-        setSelectedBooks(targetBooks);
+        setSelection(targetBooks);
         await loadSnapshot(targetBooks, "jump");
       }
     })();
@@ -241,7 +252,7 @@ export function WorldbookTreeTab({
     [baseEntries, pending],
   );
   // The picker can already point at a different book. Name the actual pending targets.
-  const pendingBooks = [...new Set(pendingChanges.map((change) => change.bookName).filter(bookLabels.ambiguous))];
+  const pendingBooks = [...new Set(pendingChanges.map((change) => change.bookName))];
   const effectiveEntries = useMemo(() => applyPendingWorldbookToggles(baseEntries, pending), [baseEntries, pending]);
   const filteredEntries = useMemo(
     () =>
@@ -285,13 +296,17 @@ export function WorldbookTreeTab({
   const hasActiveSearchOrProject = Boolean(search.trim() || projectFilter);
   const showBookBadge =
     treeMode === "merged" &&
-    Boolean(snapshot && (snapshot.books.length > 1 || snapshot.books.some((book) => bookLabels.ambiguous(book.name))));
+    Boolean(
+      snapshot &&
+        (differentScope || snapshot.books.length > 1 || snapshot.books.some((book) => bookLabels.ambiguous(book.name))),
+    );
   const selectedEntryKey = selectedEntryRef ? worldbookEntryKey(selectedEntryRef.bookName, selectedEntryRef.uid) : null;
 
-  const toggleBookChoice = useCallback((name: string) => {
-    hasCustomizedBooks.current = true;
-    setSelectedBooks((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name].sort()));
-  }, []);
+  function toggleBookChoice(name: string) {
+    setSelection(
+      selectedBooks.includes(name) ? selectedBooks.filter((item) => item !== name) : [...selectedBooks, name].sort(),
+    );
+  }
 
   const handleToggleEntry = useCallback((entry: WorldbookManagerEntrySummary, enabled: boolean) => {
     setSaveNotice(null);
@@ -352,7 +367,8 @@ export function WorldbookTreeTab({
         const feedback = toggleSaveFeedback(result, undefined, bookLabels);
         setSaveNotice(feedback.notice);
         setError(feedback.error);
-        setSnapshot(reconciled.nextSnapshot);
+        const next = reconciled.nextSnapshot;
+        if (loaded && next) setLoaded({ ...loaded, snapshot: next });
         setPending(reconciled.nextPending);
       }
       if (result.updated.length > 0) {
@@ -364,7 +380,7 @@ export function WorldbookTreeTab({
         try {
           const refreshed = await bridge.snapshotWorldbooks(loadedBooks);
           if (seq !== loadSeqRef.current) return;
-          setSnapshot(refreshed);
+          setLoaded({ snapshot: refreshed, contextAtRead: worldbooks });
           setPending(
             result.failures.length === 0
               ? new Map()
@@ -428,17 +444,18 @@ export function WorldbookTreeTab({
         selectedBooks={selectedBooks}
         loading={loading}
         saving={saving || !bridge}
-        onSelectEffective={() => {
-          hasCustomizedBooks.current = false;
-          setSelectedBooks(effectiveBooks);
-        }}
-        onSelectAll={() => {
-          hasCustomizedBooks.current = true;
-          setSelectedBooks([...availableBooks]);
-        }}
+        onSelectEffective={() => setSelection(null)}
+        onSelectAll={() => setSelection(availableBooks)}
         onToggleBook={toggleBookChoice}
         onLoad={() => void handleRequestLoad(selectedBooks)}
       />
+
+      {differentScope && snapshot ? (
+        <p role="status" className="m-0 max-h-[min(7rem,22dvh)] overflow-y-auto text-compact text-warning">
+          当前编辑的世界书：{snapshot.books.map(({ name }) => bookLabels.display(name)).join("、")}
+          。勾选的范围将在加载后生效。
+        </p>
+      ) : null}
 
       <WorldbookStatusBanners
         bookLabels={bookLabels}
@@ -478,7 +495,8 @@ export function WorldbookTreeTab({
                 待保存 {pending.size} 项开关改动（确认后写入酒馆）
                 {pendingBooks.length > 0 ? (
                   <span className="block max-h-[min(7rem,22dvh)] overflow-y-auto">
-                    涉及同名世界书：{pendingBooks.map(bookLabels.display).join("、")}
+                    {pendingBooks.some(bookLabels.ambiguous) ? "涉及同名世界书" : "将写入世界书"}：
+                    {pendingBooks.map(bookLabels.display).join("、")}
                   </span>
                 ) : null}
               </span>

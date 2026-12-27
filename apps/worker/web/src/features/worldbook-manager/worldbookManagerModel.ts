@@ -560,7 +560,7 @@ export function toggleSaveFeedback(
   const clean = (reason: string) => reason.trim().replace(/[。.!?！？]+$/u, "");
   const summary: string[] = [];
   if (confirmed) summary.push(`已确认 ${confirmed} 项${regex ? "角色正则" : "世界书条目"}的启用状态`);
-  if (!regex && bookLabels && result.booksSaved.some(bookLabels.ambiguous)) {
+  if (!regex && bookLabels && result.booksSaved.length > 0) {
     summary.push("已保存世界书「" + result.booksSaved.map(bookLabels.display).join("」、「") + "」");
   }
   if (!regex && bookLabels && result.skipped.length) {
