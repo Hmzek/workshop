@@ -60,7 +60,7 @@ function BatchResults({
           ]
             .filter(Boolean)
             .join(" · ")}
-          {summary.cancelled ? "（已手动停止）" : null}
+          {summary.cancelled ? "（已停止）" : null}
         </div>
       ) : null}
       {error ? (
