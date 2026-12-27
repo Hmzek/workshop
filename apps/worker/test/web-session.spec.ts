@@ -318,13 +318,23 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     }
   });
 
-  it("ignores unsolicited replies without locking a later verified probe", () => {
+  it("ignores unsolicited and superseded replies but still detects a second reply to an older probe", () => {
     const tracker = createHostContextTracker();
+    const delayed = tracker.issueProbe();
     const live = tracker.issueProbe();
     expect(tracker.receiveContext({ ...reply, requestId: "unissued" })).toBeNull();
     expect(tracker.receiveContext({ ...reply, requestId: "unissued", duplicateHost: true })).toBeNull();
+    const retry = tracker.issueProbe();
     const verified = tracker.receiveContext({ ...reply, requestId: live });
     expect(installBlockReason(verified, true)).toBeNull();
+    const limited = tracker.receiveContext({
+      ...reply,
+      requestId: retry,
+      installCompatibility: { state: "client_unverified" },
+    });
+    expect(limited?.installCompatibility?.state).toBe("client_unverified");
+    expect(tracker.receiveContext({ ...reply, requestId: delayed })).toBeNull();
+    expect(tracker.receiveContext({ ...reply, requestId: delayed })).toMatchObject({ duplicateHost: true });
   });
 });
 

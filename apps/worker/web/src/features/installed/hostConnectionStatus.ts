@@ -176,7 +176,9 @@ export interface HostContextTracker {
 }
 
 export function createHostContextTracker(): HostContextTracker {
-  const probes = new Map<string, number>();
+  const probes = new Map<string, { sequence: number; replied: boolean }>();
+  let issued = 0;
+  let latestApplied = 0;
   let lockedError: string | null = null;
 
   function lock(message: string): HostContext {
@@ -190,7 +192,8 @@ export function createHostContextTracker(): HostContextTracker {
         const oldest = probes.keys().next().value;
         if (oldest !== undefined) probes.delete(oldest);
       }
-      probes.set(requestId, 0);
+      issued += 1;
+      probes.set(requestId, { sequence: issued, replied: false });
       return requestId;
     },
     receiveContext(data: Record<string, unknown>): HostContext | null {
@@ -199,18 +202,20 @@ export function createHostContextTracker(): HostContextTracker {
       }
       const requestId = typeof data.requestId === "string" ? data.requestId.trim() : "";
       // Late replies for an evicted probe must neither authorize nor lock a live connection.
-      if (!requestId || !probes.has(requestId)) return null;
+      const probe = probes.get(requestId);
+      if (!requestId || !probe) return null;
       if (data.duplicateHost === true) {
         const message =
           typeof data.error === "string" && data.error.trim() ? data.error.trim() : DUPLICATE_HOST_SCRIPT_ERROR;
         return lock(message);
       }
-      const previousReplies = probes.get(requestId) ?? 0;
-      probes.set(requestId, previousReplies + 1);
-      if (previousReplies >= 1) {
-        return lock(DUPLICATE_HOST_SCRIPT_ERROR);
-      }
-      return parseHostContext(data);
+      // Even a superseded reply counts toward duplicate-script detection.
+      if (probe.replied) return lock(DUPLICATE_HOST_SCRIPT_ERROR);
+      probe.replied = true;
+      if (probe.sequence < latestApplied) return null;
+      const context = parseHostContext(data);
+      if (context) latestApplied = probe.sequence;
+      return context;
     },
   };
 }
