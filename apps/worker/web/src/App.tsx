@@ -265,10 +265,11 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  // Wait for the new account before retiring a workspace it can no longer open.
+  // Keep the workspace during verification. A rejected role or failed identity lookup falls back to public browsing.
   useEffect(() => {
-    if (pendingPolicyUser || (me && !reviewer && REVIEWER_VIEWS.has(view))) resetAuthView("revoked");
-  }, [me, pendingPolicyUser, resetAuthView, reviewer, view]);
+    if (pendingPolicyUser || (!me && sessionError) || (me && !reviewer && REVIEWER_VIEWS.has(view)))
+      resetAuthView("revoked");
+  }, [me, pendingPolicyUser, resetAuthView, reviewer, sessionError, view]);
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     void setView("browse", () => {
       detail.cancelLookup();
@@ -453,7 +454,7 @@ function WorkshopApp() {
                 onEditProject={handleEditProject}
                 setError={setError}
                 pushToast={pushToast}
-                onOpenProject={openProject}
+                onOpenProject={(project, trigger) => openProject(project, trigger, "catalogue")}
                 onDiscordPrompt={setDiscordPrompt}
               />
             </WorkshopWorkspaces>

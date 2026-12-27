@@ -125,10 +125,9 @@ export function usePageHistory(
     position.current = index;
     const overlay = Boolean(page.detail && !page.detail.direct && (push || current?.overlay));
     const visit = newVisit(page, overlay);
-    if (push && overlay && !previous.detail && current?.session !== visit.session) {
-      // Another tab can switch accounts without unmounting this workspace.
-      // The new preview belongs to the visible editor, never to the old visit.
-      const source = newVisit(previous, false);
+    if (push && overlay && !previous.detail && (current?.session !== visit.session || previous.view !== page.view)) {
+      // The new preview belongs to the visible catalogue or editor, not the previous account’s workspace.
+      const source = newVisit(page, false);
       if (source.view !== "browse") {
         source.query = defaultCatalogueQuery;
         visit.query = defaultCatalogueQuery;

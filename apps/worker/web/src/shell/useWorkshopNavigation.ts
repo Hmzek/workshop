@@ -1,7 +1,7 @@
 import { type SetStateAction, useCallback, useEffect, useRef } from "react";
 import { getSessionGeneration } from "../api";
 import { useConfirm } from "../components/ui/confirm-dialog";
-import type { CatalogueQuery } from "../features/catalogue/catalogueQuery";
+import { type CatalogueQuery, defaultCatalogueQuery } from "../features/catalogue/catalogueQuery";
 import type { DetailExitState } from "../features/projects/useDetailExitState";
 import { usePageHistory } from "./usePageHistory";
 import { useWorkshopLayout } from "./useWorkshopLayout";
@@ -167,8 +167,14 @@ export function useWorkshopNavigation(
     [setPage],
   );
   const select = useCallback(
-    (next: WorkshopPage["detail"]) => {
-      setPage((previous) => (previous.detail === next ? previous : { ...previous, detail: next }));
+    (next: WorkshopPage["detail"], origin?: "catalogue") => {
+      setPage((previous) => {
+        // A public card can already be visible while another tab's identity is still loading.
+        if (origin === "catalogue" && previous.view !== "browse") {
+          return { view: "browse", query: defaultCatalogueQuery, detail: next };
+        }
+        return previous.detail === next ? previous : { ...previous, detail: next };
+      });
     },
     [setPage],
   );

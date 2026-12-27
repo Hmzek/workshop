@@ -26,10 +26,10 @@ export function useProjectNavigation({
   }, [lookup, scope, selected]);
 
   const openProject = useCallback(
-    (project: ProjectSummary, trigger?: HTMLElement | null) => {
+    (project: ProjectSummary, trigger?: HTMLElement | null, origin?: "catalogue") => {
       lookup.invalidate();
       opener.current = trigger ?? null;
-      select({ id: project.id, summary: project });
+      select({ id: project.id, summary: project }, origin);
     },
     [lookup, select],
   );
