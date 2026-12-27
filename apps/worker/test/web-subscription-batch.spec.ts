@@ -19,6 +19,21 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
+it("includes new targets in the preview and receipt labels without making them selectable", () => {
+  const source = "远洋 航线";
+  const target = "远洋  航线";
+  const books = buildWorldbookGroups({ available: [source] });
+  const pending = books.labelsFor(source, target);
+  expect(pending.displayBook(target)).toBe("远洋〔2个空格〕航线");
+  expect(pending.displayBook(target)).not.toBe(pending.displayBook(source));
+  expect(books.available).toEqual([source]);
+
+  const literal = pending.displayBook(target);
+  const next = buildWorldbookGroups({ available: [source, target] }).labelsFor(target, literal);
+  expect(next.displayBook(literal)).toBe(literal);
+  expect(next.displayBook(target)).not.toBe(literal);
+});
+
 it("distinguishes collapsed book names without changing selectable identities or unrelated labels", () => {
   const available = [" Other", "Other", "  Other", "Other ", "Other  ", "A B", "A  B", "〔空格〕Other", " Solo "];
   const options = buildWorldbookGroups({ available }).optionGroups.flatMap((group) => group.options);

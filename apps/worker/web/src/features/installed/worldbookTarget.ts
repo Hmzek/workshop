@@ -3,7 +3,7 @@ import type { HostWorldbooks } from "./scanScope";
 const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "\n": "换行", "\r": "回车", "\f": "换页" };
 
 // Native options collapse HTML whitespace. Mark only the variants that would look alike.
-function distinctBookLabels(names: string[]) {
+function bookLabels(names: ReadonlySet<string>) {
   const groups = new Map<string, string[]>();
   for (const name of names) {
     const key = name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
@@ -27,7 +27,10 @@ function distinctBookLabels(names: string[]) {
       labels.set(name, label);
     }
   }
-  return labels;
+  const displayBook = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
+  const receiptTitle = (title: string, name: string | null) =>
+    name && labels.has(name) ? `${title} · 世界书「${displayBook(name)}」` : title;
+  return { displayBook, receiptTitle };
 }
 
 export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefined, scanned: readonly string[] = []) {
@@ -37,13 +40,19 @@ export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefin
   const available = [...new Set(worldbooks?.available ?? [])];
   // Use the whole host list, even when the scan or confirmation contains just one copy.
   // Old scan names can help distinguish receipts but must never become selectable targets.
-  const labels = distinctBookLabels([...new Set([...available, ...scanned])]);
-  const displayBook = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
+  const known = new Set([...available, ...scanned]);
+  const current = bookLabels(known);
+  // A new target is absent from the host list until after confirmation. Reserve
+  // its literal name alongside the source for both preview and recovery.
+  function labelsFor(...targets: (string | null | undefined)[]) {
+    const extra = targets.filter((name): name is string => Boolean(name && !known.has(name)));
+    return extra.length ? bookLabels(new Set([...known, ...extra])) : current;
+  }
   const bound: Array<{ name: string; label: string }> = [];
   const unbound: Array<{ name: string; label: string }> = [];
 
   for (const name of available) {
-    const title = displayBook(name);
+    const title = current.displayBook(name);
     const tags: string[] = [];
     if (name === primary) tags.push("主世界书");
     if (additional.has(name)) tags.push("附加世界书");
@@ -58,14 +67,12 @@ export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefin
     { label: "当前角色卡 / 聊天世界书", options: bound },
     { label: "未绑定世界书", options: unbound },
   ].filter((group) => group.options.length > 0);
-  const receiptTitle = (title: string, name: string | null) =>
-    name && labels.has(name) ? `${title} · 世界书「${displayBook(name)}」` : title;
-  return { primary, additional, available, optionGroups, displayBook, receiptTitle };
+  return { primary, additional, available, optionGroups, ...current, labelsFor };
 }
 
 export type WorldbookGroups = ReturnType<typeof buildWorldbookGroups>;
 export type DisplayBook = WorldbookGroups["displayBook"];
-export type BookLabels = Pick<WorldbookGroups, "displayBook" | "receiptTitle">;
+export type BookLabels = ReturnType<typeof bookLabels>;
 
 // A host book name is an exact identifier. Only new names are typed text.
 // Single installs may preview a missing target. The batch picker only offers

@@ -347,6 +347,10 @@ function InstallSession({
 
   const choice = resolveWorldbookTarget(target, create, bookGroups, activeCharacter, "single");
 
+  const { displayBook } = useMemo(
+    () => bookGroups.labelsFor(preview?.instance?.location.worldbook, preview?.target.worldbook),
+    [bookGroups, preview],
+  );
   const finishCompleted = useCallback(
     (result: InstallCompletion) => {
       if (completedDispatched.current) return;
@@ -552,7 +556,7 @@ function InstallSession({
   if (uncertain && preview) {
     return (
       <InstallUncertainView
-        displayBook={bookGroups.displayBook}
+        displayBook={displayBook}
         label={label}
         projectTitle={projectTitle}
         preview={preview}
@@ -586,7 +590,7 @@ function InstallSession({
       risk={risk}
       intent={intent}
       worldbookTarget={worldbookTarget}
-      displayBook={bookGroups.displayBook}
+      displayBook={displayBook}
       create={create}
       isTargetAlreadyBound={choice.alreadyBound}
       conflictSelection={activeConflictSelection}

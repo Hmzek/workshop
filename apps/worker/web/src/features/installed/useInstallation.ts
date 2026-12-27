@@ -223,7 +223,7 @@ export function useInstallation({
         runBatchInstall(projects, {
           ...options,
           targetCharacter: batchCharacter,
-          bookLabels: bookGroups,
+          bookLabels: bookGroups.labelsFor(options.targetWorldbook),
         }),
     },
     workspace: {
