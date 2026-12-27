@@ -178,7 +178,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
           <span
             className={clsx(
               "min-w-0",
-              (!node.bookName || !bookLabels.ambiguous(node.bookName)) && "truncate",
+              node.bookName ? "[overflow-wrap:anywhere]" : "truncate",
               node.depth === 0 ? "text-sm font-semibold text-ink" : "text-compact font-medium text-ink",
             )}
           >

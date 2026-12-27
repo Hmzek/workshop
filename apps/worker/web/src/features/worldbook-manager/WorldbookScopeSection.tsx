@@ -114,9 +114,7 @@ export function WorldbookScopeSection({
                       disabled={loading || saving}
                       onChange={() => onToggleBook(name)}
                     />
-                    <span className={clsx("min-w-0 flex-1 text-xs", !bookLabels.ambiguous(name) && "truncate")}>
-                      {bookLabels.display(name)}
-                    </span>
+                    <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]">{bookLabels.display(name)}</span>
                     <span className="flex shrink-0 flex-wrap gap-1">
                       {roles.map((role) => (
                         <span

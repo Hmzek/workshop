@@ -162,7 +162,6 @@ function ScanScopePicker({
             <div className="grid max-h-55 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-2.5 gap-y-1.5 overflow-y-auto p-0.5">
               {filteredBooks.map((name) => {
                 const checked = selectedWorldbooks.includes(name);
-                const title = displayWorldbookName(name);
                 const isPrimary = worldbooks.primary === name;
                 const isAdditional = additionalSet.has(name);
                 const isChat = Boolean(worldbooks.chat && worldbooks.chat === name);
@@ -175,9 +174,7 @@ function ScanScopePicker({
                     )}
                   >
                     <input type="checkbox" checked={checked} onChange={() => onToggle(name)} disabled={disabled} />
-                    <span className={clsx("min-w-0 flex-1", title === name ? "truncate" : "[overflow-wrap:anywhere]")}>
-                      {title}
-                    </span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{displayWorldbookName(name)}</span>
                     {isPrimary ? (
                       <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
                         主世界书
