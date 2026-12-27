@@ -185,9 +185,13 @@ async function checkVersionRefresh(page, base, png) {
   const [fork] = await Promise.all([page.waitForResponse("**/versions"), save.click()]);
   assert(fork.status() === 201, "saving from the frozen source creates a new draft");
   const read = editor.getByRole("button", { name: "读取最新封面" });
+  await read.waitFor();
+  await editor.locator("#cover-file").setInputFiles({ ...candidate, name: "reselected.png" });
+  await editor.getByText(/reselected\.png/).waitFor();
+  assert(await read.isEnabled(), "replacing a local pick must keep the lost receipt recoverable");
   await read.click();
   await page.getByRole("button", { name: "继续读取" }).click();
-  await editor.getByText(/candidate.png/).waitFor({ state: "hidden" });
+  await editor.getByText(/reselected\.png/).waitFor({ state: "hidden" });
   await openTab(editor, "作品资料");
   assert((await title.inputValue()) === "保留封面以外的改动", "cover recovery only clears the selected cover");
   const [patch] = await Promise.all([page.waitForResponse("**/" + project), save.click()]);
@@ -382,6 +386,13 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   assert(
     await cover.getByRole("button", { name: "更新封面" }).isDisabled(),
     "verify the pending cover before retrying",
+  );
+  await pick("another.png");
+  assert(
+    (await cover.getByRole("button", { name: "更新封面" }).isDisabled()) &&
+      (await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled()) &&
+      (await editor.getByRole("button", { name: "核对送审", exact: true }).isDisabled()),
+    "changing the pick cannot retry an uncertain upload through direct upload, save or submission",
   );
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   const confirmBack = page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true });

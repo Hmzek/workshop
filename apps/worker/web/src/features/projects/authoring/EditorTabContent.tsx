@@ -165,6 +165,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           readOnlyReason={readOnlyReason}
           coverUrl={coverUrl}
           cover={cover}
+          coverBlocked={state.coverBlocked}
           coverError={feedback.coverError}
           posX={crop.coverPositionX}
           posY={crop.coverPositionY}

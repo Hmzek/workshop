@@ -28,7 +28,7 @@ import {
 } from "./editorState";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
 import { evaluateSubmissionReadiness } from "./submissionReadiness";
-import type { useCoverWrites } from "./useCoverWrites";
+import { type useCoverWrites, useEditorCoverWrite } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { useDraftChecks } from "./useDraftChecks";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
@@ -36,7 +36,6 @@ import { useDraftMetadataActions } from "./useDraftMetadataActions";
 import { type RecordWithdrawal, useDraftSubmissionActions } from "./useDraftSubmissionActions";
 import { beforeLocateEditorField, useEditorNavigation } from "./useEditorNavigation";
 import {
-  applyRecoveredCover,
   applyUploadedCover,
   applyWorldbookEstimate,
   readSavedMetadata,
@@ -112,6 +111,7 @@ function buildEditorPresentation(input: {
   writeState: EditorWriteState;
   checkingFiles: boolean;
   recovering: boolean;
+  verifyingCover: boolean;
   outdated: boolean;
   metadataDirty: boolean;
   metadataInvalid: boolean;
@@ -173,6 +173,7 @@ function buildEditorPresentation(input: {
     status: resolveEditorStatus({
       anyBusy: input.writeState.inFlight,
       recovering: input.recovering,
+      verifyingCover: input.verifyingCover,
       outdated: input.outdated,
       readOnly: input.readOnly,
       lock: input.lock,
@@ -244,7 +245,7 @@ function useEditorWrites(entry: AuthorProject) {
 }
 
 export function useProjectEditorState(props: ProjectEditorProps) {
-  const { canAuthor = true, entry, onRefresh, uploadCoverFile, onError, onNotice, onDirtyChange } = props;
+  const { canAuthor = true, entry, onRefresh, onError, onNotice, onDirtyChange } = props;
   const navigation = useEditorNavigation(props.initialTab, props.initialTabNonce);
   const { activeTab, setActiveTab, issueFocus } = navigation;
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
@@ -255,7 +256,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     useEditorWrites(entry);
   const interactions = useEditorInteractions(rowVersion, props);
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
-  const cover = usePendingCover(props.checkCover);
+  const cover = usePendingCover();
+  const { verifyingCover, confirmCover, uploadCoverFile } = useEditorCoverWrite(props);
   const clearCover = cover.clear;
   const archived = Boolean(entry.project.archivedAt);
   const access = useLazyVersionFork({
@@ -312,14 +314,14 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
 
   useBeforeUnload(dirty || interactions.membershipDirty || pending, onDirtyChange);
-  const { openedCoverUrl, conflict, rejectCover } = useEditorProjectSync({
-    busy: pending || staleWrite,
+  const { openedCoverUrl, conflict, rejectCover, applyRecoveredCover } = useEditorProjectSync({
+    busy: pending || staleWrite || verifyingCover,
     entry,
     workingVersionId,
     rowVersion,
     savedForm,
     draftDirty: metadataDirty || hasPendingFiles || cover.checking || parsingAssets > 0,
-    verifyingCover: cover.requiresRead,
+    verifyingCover,
     confirmedReplacement: access.confirmedReplacement,
     setRowVersion,
     resetAssets,
@@ -331,7 +333,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setWorkingVersionId,
   });
   const outdated = staleWrite || conflict;
-  const writeDisabled = pending || outdated || !!refreshReason;
+  const blocked = pending || outdated || !!refreshReason;
+  const writeDisabled = blocked || verifyingCover;
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
@@ -361,18 +364,13 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setRecovery,
     cover,
     assets,
-    // Both direct upload and Save Draft include this same selection.
-    uploadCoverFile: (...args: Parameters<typeof uploadCoverFile>) => {
-      if (cover.requiresRead) throw new Error("上次上传未收到确认，请先读取最新封面。");
-      cover.markAttempt();
-      return uploadCoverFile(...args);
-    },
+    uploadCoverFile,
     onCoverUploaded,
     onRefresh,
     onNotice,
     onError,
   };
-  const confirmDraft = useDraftConfirmation(draftWrite);
+  const confirmDraft = useDraftConfirmation({ ...draftWrite, busy: blocked });
   const sharedDraftWrite = {
     ...draftWrite,
     confirmDraft,
@@ -397,6 +395,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setConfirm: interactions.setConfirm,
     onWithdrawn: props.onWithdrawn,
   });
+  const coverBlocked = blocked || actions.bannerBusy;
   const readSavedCover = useDraftCoverRecovery({
     confirmDraft,
     projectId: entry.project.id,
@@ -404,7 +403,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     rowVersion,
     form,
     savedForm,
-    busy: writeDisabled,
+    busy: coverBlocked || cover.checking,
     setBusy,
     pending: Boolean(cover.pending),
     openedCoverUrl: openedCoverUrl.current,
@@ -415,15 +414,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
       // A cover read can also observe a review or a first publication. Refresh
       // the project (including the danger zone) in the same update as the lock.
       void onRefresh({ confirmed: fresh });
-      if (fresh.rowVersion > rowVersion) assets.discardSavedPreviews();
-      applyRecoveredCover(fresh, fields, {
-        openedCoverUrl,
-        clearCover,
-        setCoverSource,
-        setForm,
-        setSavedForm,
-        setRowVersion,
-      });
+      confirmCover();
+      applyRecoveredCover(fresh, fields);
     },
     onNotice,
     onError,
@@ -441,6 +433,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     writeState,
     checkingFiles,
     recovering: Boolean(recovery),
+    verifyingCover,
     outdated: outdated && !writeState.inFlight,
     metadataDirty,
     metadataInvalid,
@@ -468,6 +461,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     recovery,
     ...interactions,
     cover,
+    coverBlocked,
     coverUrl,
     crop: resolveEditorCrop(cover, form),
     archived,

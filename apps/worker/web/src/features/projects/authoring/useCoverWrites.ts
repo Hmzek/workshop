@@ -79,6 +79,28 @@ export function useCoverWrites() {
   return { writes, upload, reconcile };
 }
 
+// Local picks can change or disappear without settling the previous upload.
+// A new editor has already passed the list's fresh-read check before opening.
+export function useEditorCoverWrite({
+  checkCover,
+  uploadCoverFile,
+}: {
+  checkCover: boolean;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+}) {
+  const [attempted, setAttempted] = useState(false);
+  const verifyingCover = attempted && checkCover;
+  return {
+    verifyingCover,
+    confirmCover: () => setAttempted(false),
+    uploadCoverFile: (...args: Parameters<typeof uploadCoverFile>) => {
+      if (verifyingCover) throw new Error("上次上传未收到确认，请先读取最新封面。");
+      setAttempted(true);
+      return uploadCoverFile(...args);
+    },
+  };
+}
+
 export function coverListItem(listed: AuthorProject, write: CoverWrite | undefined): AuthorProject {
   const item = write?.snapshot ? reconcileProjectRead(write.snapshot, listed) : listed;
   if (item.rowVersion > listed.rowVersion) return { ...item, collectionIds: listed.collectionIds };

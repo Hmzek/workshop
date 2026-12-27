@@ -232,6 +232,7 @@ export function resolveEditorSubtitle(input: {
 export function resolveEditorStatus(input: {
   anyBusy: boolean;
   recovering?: boolean;
+  verifyingCover: boolean;
   outdated?: boolean;
   readOnly: boolean;
   lock: EditorLockContext;
@@ -243,6 +244,7 @@ export function resolveEditorStatus(input: {
   if (input.recovering) return { tone: "bg-warning", text: "等待核对结果" };
   if (input.outdated) return { tone: "bg-warning", text: "草稿已更新，请保留修改并重开项目" };
   if (input.anyBusy) return { tone: "bg-warning", text: "正在处理…" };
+  if (input.verifyingCover) return { tone: "bg-warning", text: "请先在「封面与展示图」核对封面" };
   if (input.readOnly) {
     if (input.lock.archived) return { tone: "bg-dim", text: "项目已归档" };
     if (!input.lock.canAuthor) return { tone: "bg-dim", text: "无创作权限（只读）" };

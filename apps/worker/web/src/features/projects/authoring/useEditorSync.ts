@@ -170,7 +170,17 @@ export function useEditorProjectSync(input: {
     setWorkingVersionId,
     setRowVersion,
   ]);
-  return { openedCoverUrl, conflict, rejectCover: () => setCoverConflict(true) };
+  function applyRecoveredCover(fresh: AuthorProject, fields: Partial<ProjectForm>) {
+    if (fresh.rowVersion > rowVersion) discardSavedPreviews();
+    openedCoverUrl.current = fresh.project.coverUrl;
+    setCoverSource({ url: fresh.project.coverUrl });
+    clearCover();
+    setForm((current) => ({ ...current, ...fields }));
+    setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+    setRowVersion((current) => Math.max(current, fresh.rowVersion));
+  }
+
+  return { openedCoverUrl, conflict, rejectCover: () => setCoverConflict(true), applyRecoveredCover };
 }
 
 export function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
@@ -180,26 +190,6 @@ export function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
     },
     [assetGeneration],
   );
-}
-
-export function applyRecoveredCover(
-  fresh: AuthorProject,
-  fields: Partial<ProjectForm>,
-  state: {
-    openedCoverUrl: { current: string | null };
-    clearCover: () => void;
-    setCoverSource: Dispatch<SetStateAction<{ url: string | null; file?: File }>>;
-    setForm: Dispatch<SetStateAction<ProjectForm>>;
-    setSavedForm: Dispatch<SetStateAction<string>>;
-    setRowVersion: Dispatch<SetStateAction<number>>;
-  },
-): void {
-  state.openedCoverUrl.current = fresh.project.coverUrl;
-  state.setCoverSource({ url: fresh.project.coverUrl });
-  state.clearCover();
-  state.setForm((current) => ({ ...current, ...fields }));
-  state.setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
-  state.setRowVersion((current) => Math.max(current, fresh.rowVersion));
 }
 
 export function applyUploadedCover({

@@ -74,15 +74,12 @@ export function usePendingImage(): {
 const CENTER: CoverCrop = { coverPositionX: 50, coverPositionY: 50, coverZoom: 1 };
 
 /** Each local selection owns its framing. Never stage its crop in the current image's metadata. */
-export function usePendingCover(checkCover: boolean) {
-  const [attempted, setAttempted] = useState<string>();
+export function usePendingCover() {
   const image = usePendingImage();
   const [edit, setEdit] = useState<{ url: string; crop: CoverCrop } | null>(null);
   const url = image.pending?.url;
   return {
     ...image,
-    requiresRead: checkCover && !!url && attempted === url,
-    markAttempt: () => setAttempted(url),
     crop: edit && edit.url === url ? edit.crop : CENTER,
     setCrop(crop: CoverCrop) {
       if (url) setEdit({ url, crop });

@@ -16,6 +16,7 @@ export function ProjectVisualsSection({
   readOnlyReason,
   coverUrl,
   cover,
+  coverBlocked,
   coverError,
   posX,
   posY,
@@ -39,6 +40,7 @@ export function ProjectVisualsSection({
   readOnlyReason?: string | null;
   coverUrl: string | null;
   cover: ReturnType<typeof usePendingCover>;
+  coverBlocked: boolean;
   coverError?: ReactNode;
   posX: number;
   posY: number;
@@ -91,8 +93,8 @@ export function ProjectVisualsSection({
                   ? "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
                   : "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
             }
-            disabled={writeState.disabled || frozen}
-            uploadDisabled={cover.requiresRead}
+            disabled={coverBlocked || frozen}
+            uploadDisabled={writeState.disabled}
             currentUrl={coverUrl}
             currentAlt="当前封面"
             pending={cover.pending}
@@ -115,7 +117,7 @@ export function ProjectVisualsSection({
               <div>
                 <button
                   type="button"
-                  disabled={writeState.disabled}
+                  disabled={coverBlocked || cover.checking}
                   onClick={() => void onReadSavedCover()}
                   className="inline-flex h-8 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink"
                 >
