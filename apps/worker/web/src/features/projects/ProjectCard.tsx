@@ -12,19 +12,16 @@ import {
   CardCoverMedia,
   CardInstallHint,
   CardStatGroup,
-  type DiscoveryPool,
-  POOL_LABELS,
   POOL_LIST_BADGE_CLASSES,
   type ProjectCardProps,
   TITLE_BUTTON_CLASS,
 } from "./CardMetaParts";
+import { DISCOVERY_POOL_LABELS, type DiscoveryPool } from "./discoveryPool";
 import { ProjectCardCompact } from "./ProjectCardCompact";
 import { projectDate } from "./projectDate";
 import { UploadDateIcon } from "./projectDateIcons";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 import { useProjectCardPresentation } from "./useProjectCardPresentation";
-
-export type { DiscoveryPool };
 
 const SPOTLIGHT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
@@ -230,7 +227,7 @@ function ProjectCardStandard(props: ProjectCardProps) {
                   )}
                   data-pool={effectivePool}
                 >
-                  {POOL_LABELS[effectivePool]}
+                  {DISCOVERY_POOL_LABELS[effectivePool]}
                 </span>
               ) : null}
               {project.archivedAt ? (

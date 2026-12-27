@@ -1,13 +1,12 @@
 import { clsx } from "clsx";
 import { Bookmark, BookOpen, Check, Code2, Compass, Download, ThumbsUp } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import type { ProjectSummary } from "../../api";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import { DISCOVERY_POOL_LABELS, type DiscoveryPool } from "./discoveryPool";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
-
-export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
 
 export interface ProjectCardProps {
   project: ProjectSummary;
@@ -43,14 +42,6 @@ export const CARD_LIST_STYLE =
 
 export const TITLE_BUTTON_CLASS =
   "card-title block w-full max-w-full overflow-hidden border-0 bg-transparent p-0 text-left [font:inherit] text-ink [overflow-wrap:anywhere] hover:text-accent-strong focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent";
-
-export const POOL_LABELS: Record<DiscoveryPool, string> = {
-  recommended: "编辑推荐",
-  verified: "口碑佳作",
-  hot: "近期热门",
-  new: "新鲜上架",
-  underexposed: "小众发掘",
-};
 
 export const POOL_CARD_BADGE_CLASSES: Record<DiscoveryPool, string> = {
   recommended: "border-accent/55 bg-[#16120c]/88 font-semibold text-accent-strong",
@@ -426,7 +417,7 @@ export function CardCoverMedia({
           )}
           data-pool={effectivePool}
         >
-          {POOL_LABELS[effectivePool]}
+          {DISCOVERY_POOL_LABELS[effectivePool]}
         </span>
       ) : null}
 

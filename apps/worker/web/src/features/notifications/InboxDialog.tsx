@@ -16,9 +16,9 @@ import type { NotificationItem, UnreadNotificationsByKind, UserFacingError } fro
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle, useSheetScrollBodyRef } from "../../components/ui/dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
+import { DISCOVERY_POOL_LABELS } from "../projects/discoveryPool";
 import {
   countUnreadForCategory,
-  DISCOVERY_POOL_LABELS,
   formatNotificationTime,
   formatUnreadBadge,
   groupInboxEntries,

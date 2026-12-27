@@ -1,5 +1,6 @@
 import type { NotificationItem, NotificationKind, UnreadNotificationsByKind } from "../../api";
 import type { EditorTabId } from "../projects/authoring/editorState";
+import { DISCOVERY_POOL_LABELS } from "../projects/discoveryPool";
 
 export type NotificationFilter = "all" | "unread";
 export type NotificationTone = "success" | "warning" | "accent" | "neutral";
@@ -90,14 +91,6 @@ export type InboxDisplayEntry =
       title: string;
       summary: string;
     };
-
-export const DISCOVERY_POOL_LABELS = {
-  recommended: "编辑推荐",
-  verified: "口碑佳作",
-  hot: "近期热门",
-  new: "新鲜上架",
-  underexposed: "小众发掘",
-} as const;
 
 const RECOMMENDATION_TIER_LABELS = {
   editorial: "编辑推荐",

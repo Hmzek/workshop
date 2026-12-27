@@ -16,6 +16,7 @@ import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { nextTabIndex } from "../../components/ui/tabNavigation";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
+import { DISCOVERY_POOL_LABELS } from "../projects/discoveryPool";
 import { projectCoverStyle } from "../projects/projectCoverStyle";
 import { projectDate } from "../projects/projectDate";
 import {
@@ -28,14 +29,6 @@ import {
 import type { DiscoverySnapshot, HomeLoadState } from "./useWorkshopHome";
 
 type DiscoveryProject = DiscoveryResponse["items"][number];
-
-const POOL_LABELS: Record<DiscoveryProject["pool"], string> = {
-  recommended: "编辑推荐",
-  verified: "口碑佳作",
-  hot: "近期热门",
-  new: "新鲜上架",
-  underexposed: "小众发掘",
-};
 
 const POOL_CLASSES: Record<DiscoveryProject["pool"], string> = {
   recommended: "border-accent/45 bg-accent/20 text-accent-strong",
@@ -788,7 +781,7 @@ function DiscoveryBrowser({
                           )}
                           data-pool={pool}
                         >
-                          {POOL_LABELS[pool]}
+                          {DISCOVERY_POOL_LABELS[pool]}
                         </span>
                       ) : null}
                       <span
