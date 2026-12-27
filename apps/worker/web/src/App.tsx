@@ -501,6 +501,7 @@ function WorkshopApp() {
               inspectInstall={inspectInstall}
               rescanInstalls={host.rescanInstalls}
               reloadInstalledProjects={reloadInstalledProjects}
+              batchActions={host.batchActions}
               prepareInstall={host.prepareInstall}
               instanceOperation={host.instanceOperation}
               onPublication={onPublication}

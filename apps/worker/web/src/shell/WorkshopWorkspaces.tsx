@@ -8,7 +8,6 @@ import type { InstalledItem } from "../features/installed/Installed";
 import { InstalledWorkspace, type InstalledWorkspaceCommand } from "../features/installed/InstalledWorkspace";
 import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
-import { ensureBatchLogin, runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
@@ -148,6 +147,7 @@ export function WorkshopWorkspaces({
   inspectInstall,
   rescanInstalls,
   reloadInstalledProjects,
+  batchActions: { ensureBatchLogin, runBatchInstall, runBatchUpdate },
   prepareInstall,
   instanceOperation,
   onPublication,
@@ -201,6 +201,7 @@ export function WorkshopWorkspaces({
   inspectInstall: () => void;
   rescanInstalls: ReturnType<typeof useHostConnection>["rescanInstalls"];
   reloadInstalledProjects: ReturnType<typeof useInstalledProjects>["reloadInstalledProjects"];
+  batchActions: ReturnType<typeof useHostConnection>["batchActions"];
   prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   onPublication: () => void;

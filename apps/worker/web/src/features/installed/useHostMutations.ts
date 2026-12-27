@@ -1,6 +1,6 @@
 import type { InstallInstance, InstallIntent } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserErrorDetail, type MeResponse, type ProjectDetail, type ProjectSummary } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
@@ -31,20 +31,6 @@ type HostMutationOptions = {
   onCompleted: (result: InstallCompletion) => void;
 };
 
-type ActiveHostRunner = {
-  getInstallBlock: () => string | null;
-  getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
-  getBridge: () => InstallBridge | null;
-  getUser: () => MeResponse["user"] | null;
-  login: () => void;
-  setError: (message: string | null, detail?: string | null) => void;
-  pushToast: (input: ToastInput) => void;
-  requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
-  onCompleted: (result: InstallCompletion) => void;
-  isBusy: () => boolean;
-  setBusy: (busy: boolean) => void;
-};
-
 const COMPLETION_TOAST_KEY = "host-install-completion";
 
 const completionNotices: Record<InstallIntent["action"], string> = {
@@ -53,8 +39,6 @@ const completionNotices: Record<InstallIntent["action"], string> = {
   uninstall: "卸载完成。",
   migrate: "迁移完成。",
 };
-
-let activeHostRunner: ActiveHostRunner | null = null;
 
 async function fetchProjectFiles(
   project: ProjectSummary,
@@ -83,31 +67,12 @@ async function fetchProjectFiles(
   };
 }
 
-function acquireBatchRunner(actionLabel: string): {
-  runner: ActiveHostRunner;
-  bridge: InstallBridge;
-  user: MeResponse["user"];
-} {
-  const runner = activeHostRunner;
-  if (!runner) throw new Error(`未连接到 SillyTavern 酒馆，无法执行${actionLabel}。`);
-  if (runner.isBusy()) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
-  const blocked = runner.getInstallBlock();
-  const bridge = runner.getBridge();
-  if (blocked || !bridge) throw new Error(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
-  const user = runner.getUser();
-  if (!user) {
-    runner.login();
-    throw new Error(`请先登录后再执行${actionLabel}。`);
-  }
-  return { runner, bridge, user };
-}
-
-function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summary: BatchOperationSummary): void {
+function finishBatchNotice(host: HostMutationOptions, actionLabel: string, summary: BatchOperationSummary): void {
   if (summary.succeeded.length === 0) return;
-  runner.requestHostContext("cw:request-context");
+  host.requestHostContext("cw:request-context");
   const skippedPart = summary.skipped.length ? `，跳过 ${summary.skipped.length} 项` : "";
   const failedPart = summary.failed.length ? `，失败 ${summary.failed.length} 项` : "";
-  runner.pushToast({
+  host.pushToast({
     tone: summary.failed.length > 0 ? "warning" : "success",
     message: `${actionLabel}结束：成功 ${summary.succeeded.length} 项${skippedPart}${failedPart}。`,
   });
@@ -116,151 +81,40 @@ function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summar
 type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
 type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean; allowLocalChanged?: boolean };
 
-export function ensureBatchLogin(): boolean {
-  const runner = activeHostRunner;
-  if (!runner) return true;
-  if (!runner.getUser()) {
-    runner.login();
-    return false;
-  }
-  return true;
-}
-
-function loadBatchProject(runner: ActiveHostRunner, project: ProjectSummary) {
-  const clientAuth = runner.getClientAuth();
-  if (!clientAuth) throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-  return fetchProjectFiles(project, clientAuth);
-}
-
-async function withBatchRunner(
-  actionLabel: string,
-  options: BatchOptions,
-  jobs: (
-    runner: ActiveHostRunner,
-    bridge: InstallBridge,
-    isCancelled: () => boolean,
-  ) => Parameters<typeof runBatchQueue>[0],
-): Promise<BatchOperationSummary> {
-  const { runner, bridge, user } = acquireBatchRunner(actionLabel);
-  const isCancelled = () =>
-    Boolean(options.signal?.aborted) || runner.getUser()?.id !== user.id || runner.getBridge() !== bridge;
-  runner.setBusy(true);
-  runner.setError(null);
-  try {
-    const summary = await runBatchQueue(jobs(runner, bridge, isCancelled), {
-      isCancelled,
-      getInstallBlock: runner.getInstallBlock,
-      onCompleted: runner.onCompleted,
-      onProgress: options.onProgress,
-    });
-    // A partial result has its own receipt, not a success toast.
-    if (!summary.uncertain) finishBatchNotice(runner, actionLabel, summary);
-    return summary;
-  } finally {
-    runner.setBusy(false);
-  }
-}
-
-export function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptions = {}) {
-  const allowBaselineUnknown = options.allowBaselineUnknown === true;
-  const allowLocalChanged = options.allowLocalChanged === true;
-  return withBatchRunner("批量更新", options, (runner, bridge, isCancelled) =>
-    items.map(({ instance, project }) => ({
-      id: instance.instanceId,
-      title: project?.title ?? "未知工坊项目",
-      run: async () =>
-        project
-          ? updateBatchItem(instance, () => loadBatchProject(runner, project), bridge, isCancelled, {
-              allowBaselineUnknown,
-              allowLocalChanged,
-            })
-          : { status: "skipped" as const, detail: "缺少项目信息，已跳过。" },
-    })),
-  );
-}
-
-export function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTarget & BatchOptions) {
-  return withBatchRunner("批量安装", options, (runner, bridge, isCancelled) =>
-    installJobs(
-      projects.map((project) => ({
-        id: project.id,
-        title: project.title,
-        load: () => loadBatchProject(runner, project),
-      })),
-      options,
-      bridge,
-      isCancelled,
-    ),
-  );
-}
-
-export function useHostMutations({
-  instances,
-  getInstallBlock,
-  getClientAuth,
-  bridge,
-  me,
-  login,
-  setError,
-  pushToast,
-  dismissToastByKey,
-  requestHostContext,
-  onCompleted,
-}: HostMutationOptions) {
+export function useHostMutations(host: HostMutationOptions) {
+  const {
+    instances,
+    getInstallBlock,
+    getClientAuth,
+    bridge,
+    me,
+    login,
+    setError,
+    pushToast,
+    dismissToastByKey,
+    requestHostContext,
+    onCompleted,
+  } = host;
   const [installing, setInstalling] = useState(false);
   const hostMutationPending = useRef(false);
-  const currentUser = useRef(me);
-  currentUser.current = me;
-  const currentBridge = useRef(bridge);
-  currentBridge.current = bridge;
   const [installTarget, setInstallTarget] = useState<{
     title: string;
     intent: InstallIntent;
     requirements?: ConflictProjectRequirements | null;
   } | null>(null);
-  const currentInstallTarget = useRef(installTarget);
-  currentInstallTarget.current = installTarget;
   const [instanceChoice, setInstanceChoice] = useState<{
     project: ProjectSummary;
     action: "update" | "uninstall";
   } | null>(null);
 
-  const runnerRef = useRef<ActiveHostRunner | null>(null);
-  runnerRef.current = {
-    getInstallBlock,
-    getClientAuth,
-    getBridge: () => currentBridge.current,
-    getUser: () => currentUser.current,
-    login,
-    setError,
-    pushToast,
-    requestHostContext,
-    onCompleted,
-    isBusy: () => hostMutationPending.current || currentInstallTarget.current !== null,
-    setBusy: (busy: boolean) => {
-      hostMutationPending.current = busy;
-      setInstalling(busy);
-    },
-  };
-  useEffect(() => {
-    const proxy: ActiveHostRunner = {
-      getInstallBlock: () => runnerRef.current?.getInstallBlock() ?? null,
-      getClientAuth: () => runnerRef.current?.getClientAuth() ?? null,
-      getBridge: () => runnerRef.current?.getBridge() ?? null,
-      getUser: () => runnerRef.current?.getUser() ?? null,
-      login: () => runnerRef.current?.login(),
-      setError: (message, detail) => runnerRef.current?.setError(message, detail),
-      pushToast: (input) => runnerRef.current?.pushToast(input),
-      requestHostContext: (type) => runnerRef.current?.requestHostContext(type),
-      onCompleted: (result) => runnerRef.current?.onCompleted(result),
-      isBusy: () => runnerRef.current?.isBusy() ?? false,
-      setBusy: (busy) => runnerRef.current?.setBusy(busy),
-    };
-    activeHostRunner = proxy;
+  // Queued work belongs to this connection. Read its latest committed session after each await.
+  const latest = useRef<(HostMutationOptions & { targetOpen: boolean }) | null>(null);
+  useLayoutEffect(() => {
+    latest.current = { ...host, targetOpen: installTarget !== null };
     return () => {
-      if (activeHostRunner === proxy) activeHostRunner = null;
+      latest.current = null;
     };
-  }, []);
+  }, [host, installTarget]);
 
   useEffect(() => {
     if (!me) {
@@ -268,6 +122,97 @@ export function useHostMutations({
       setInstanceChoice(null);
     }
   }, [me]);
+
+  function isCurrent(userId: string, activeBridge: InstallBridge | null): boolean {
+    return latest.current?.me?.id === userId && latest.current.bridge === activeBridge;
+  }
+
+  function setBusy(busy: boolean) {
+    hostMutationPending.current = busy;
+    setInstalling(busy);
+  }
+
+  function ensureBatchLogin(): boolean {
+    const current = latest.current;
+    if (current?.me) return true;
+    current?.login();
+    return false;
+  }
+
+  function loadBatchProject(project: ProjectSummary) {
+    const current = latest.current;
+    const clientAuth = current?.getClientAuth();
+    if (!clientAuth)
+      throw new Error(current?.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
+    return fetchProjectFiles(project, clientAuth);
+  }
+
+  async function runBatch(
+    actionLabel: string,
+    options: BatchOptions,
+    jobs: (bridge: InstallBridge, isCancelled: () => boolean) => Parameters<typeof runBatchQueue>[0],
+  ): Promise<BatchOperationSummary> {
+    const current = latest.current;
+    if (!current) throw new Error(`未连接到 SillyTavern 酒馆，无法执行${actionLabel}。`);
+    if (hostMutationPending.current || current.targetOpen) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
+    const blocked = current.getInstallBlock();
+    const { bridge, me } = current;
+    if (blocked || !bridge) throw new Error(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
+    if (!me) {
+      current.login();
+      throw new Error(`请先登录后再执行${actionLabel}。`);
+    }
+    const isCancelled = () => Boolean(options.signal?.aborted) || !isCurrent(me.id, bridge);
+    setBusy(true);
+    try {
+      current.setError(null);
+      const summary = await runBatchQueue(jobs(bridge, isCancelled), {
+        isCancelled,
+        getInstallBlock: () => latest.current?.getInstallBlock() ?? null,
+        onCompleted: (result) => latest.current?.onCompleted(result),
+        onProgress: options.onProgress,
+      });
+      // A partial result has its own receipt, not a success toast.
+      if (!summary.uncertain && latest.current) finishBatchNotice(latest.current, actionLabel, summary);
+      return summary;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptions = {}) {
+    const allowBaselineUnknown = options.allowBaselineUnknown === true;
+    const allowLocalChanged = options.allowLocalChanged === true;
+    return runBatch("批量更新", options, (bridge, isCancelled) =>
+      items.map(({ instance, project }) => ({
+        id: instance.instanceId,
+        title: project?.title ?? "未知工坊项目",
+        run: async () =>
+          project
+            ? updateBatchItem(instance, () => loadBatchProject(project), bridge, isCancelled, {
+                allowBaselineUnknown,
+                allowLocalChanged,
+              })
+            : { status: "skipped" as const, detail: "缺少项目信息，已跳过。" },
+      })),
+    );
+  }
+
+  function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTarget & BatchOptions) {
+    return runBatch("批量安装", options, (bridge, isCancelled) =>
+      installJobs(
+        projects.map((project) => ({
+          id: project.id,
+          title: project.title,
+          load: () => loadBatchProject(project),
+        })),
+        options,
+        bridge,
+        isCancelled,
+      ),
+    );
+  }
+
   function operationUser(): MeResponse["user"] | null {
     if (hostMutationPending.current || installTarget) return null;
     const blocked = getInstallBlock();
@@ -292,17 +237,16 @@ export function useHostMutations({
     const user = operationUser();
     if (!user) return;
     const activeBridge = bridge;
-    hostMutationPending.current = true;
-    setInstalling(true);
-    setError(null);
+    setBusy(true);
     try {
+      setError(null);
       const clientAuth = getClientAuth();
       if (!clientAuth) {
         setError(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
         return;
       }
       const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth);
-      if (currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
+      if (!isCurrent(user.id, activeBridge)) return;
       const blocked = getInstallBlock();
       if (blocked) {
         setError(blocked);
@@ -321,13 +265,12 @@ export function useHostMutations({
         ...(maybeDetail.requirements !== undefined ? { requirements: maybeDetail.requirements } : {}),
       });
     } catch (reason) {
-      if (currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
+      if (isCurrent(user.id, activeBridge)) {
         const formatted = formatUserErrorDetail(reason);
         setError(formatted.message, formatted.detail);
       }
     } finally {
-      hostMutationPending.current = false;
-      setInstalling(false);
+      setBusy(false);
     }
   }
   function install(project: ProjectSummary): void {
@@ -365,6 +308,7 @@ export function useHostMutations({
   }
   return {
     installing,
+    batchActions: { ensureBatchLogin, runBatchInstall, runBatchUpdate },
     installTarget,
     setInstallTarget,
     instanceChoice,
