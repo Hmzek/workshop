@@ -12,7 +12,6 @@ import {
 import type { InstalledItem } from "./installedStats";
 import { installedCopyChoices } from "./installReview";
 import { isInstalledVersionUnknown } from "./version-match";
-import type { DisplayBook } from "./worldbookTarget";
 
 export function InstallInstanceChoice({
   instanceChoice,
@@ -22,7 +21,6 @@ export function InstallInstanceChoice({
   prepareInstall,
   instanceOperation,
   installedItems,
-  displayBook,
 }: {
   instanceChoice: { project: ProjectSummary; action: "update" | "uninstall" } | null;
   setInstanceChoice: (value: { project: ProjectSummary; action: "update" | "uninstall" } | null) => void;
@@ -31,13 +29,11 @@ export function InstallInstanceChoice({
   prepareInstall: (project: ProjectSummary, source: InstalledItem["instance"]) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   installedItems: InstalledItem[];
-  displayBook: DisplayBook;
 }) {
   const choices = instanceChoice
     ? installedCopyChoices(
         installedItems.filter((item) => item.instance.projectId === instanceChoice.project.id),
         instanceChoice.project,
-        displayBook,
       )
     : [];
   return (

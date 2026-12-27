@@ -1,6 +1,7 @@
 import type { InstallUnmanagedGroup } from "@workshop/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import type {
   RegexInitialFilter,
   WorldbookInitialProjectFilter,
@@ -10,7 +11,7 @@ import type { BatchInstallOptions, BatchUpdateOptions } from "./batchQueue";
 import type { InstalledItem } from "./installedStats";
 import type { HostContext, useHostConnection } from "./useHostConnection";
 import { useInstalledProjects } from "./useInstalledProjects";
-import { buildWorldbookGroups, type DisplayBook } from "./worldbookTarget";
+import { buildWorldbookGroups } from "./worldbookTarget";
 
 export type InstalledWorkspaceTab = "mods" | WorldbookManagerTabId;
 
@@ -129,17 +130,13 @@ function formatHostContextError(rawError: string | undefined): { message: string
   };
 }
 
-function formatInstalledWorldbook(
-  context: HostContext | null,
-  projectId: string,
-  displayBook: DisplayBook,
-): string | null {
+function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
   return (
     context?.installationScan?.instances
       .filter((instance) => instance.projectId === projectId)
       .map(
         (instance) =>
-          displayBook(instance.location.worldbook) ||
+          displayWorldbookName(instance.location.worldbook) ||
           (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
       )
       .join("、") || null
@@ -189,7 +186,6 @@ export function useInstallation({
     [worldbooks, scan?.scope.worldbooks],
   );
   const selection = {
-    bookGroups,
     characterName: context?.characterName ?? null,
     installBlock,
     onInspect: inspectInstall,
@@ -206,7 +202,7 @@ export function useInstallation({
   return {
     installedAvailable,
     installedUpdateCount,
-    installedWorldbook: (id: string) => formatInstalledWorldbook(context, id, bookGroups.displayBook),
+    installedWorldbook: (id: string) => formatInstalledWorldbook(context, id),
     projectActions: {
       installationState: host.installationState,
       installing,
@@ -215,6 +211,7 @@ export function useInstallation({
       onUninstall: host.requestUninstall,
     },
     subscriptions: {
+      bookGroups,
       ...selection,
       batchCharacter,
       installBlock: installBlock ?? (changingCharacter ? "角色卡已变化，请等待酒馆同步或重新打开工坊。" : null),
@@ -224,7 +221,6 @@ export function useInstallation({
         runBatchInstall(projects, {
           ...options,
           targetCharacter: batchCharacter,
-          bookLabels: bookGroups.labelsFor(options.targetWorldbook),
         }),
     },
     workspace: {
@@ -266,13 +262,14 @@ export function useInstallation({
         onMigrate: (item: InstalledItem) => host.instanceOperation(item, "migrate"),
         onBeforeBatchUpdate: ensureBatchLogin,
         onBatchUpdate: (items: InstalledItem[], options: BatchUpdateOptions) =>
-          runBatchUpdate(items, { ...options, bookLabels: bookGroups }),
+          runBatchUpdate(items, options, bookGroups.receiptTitle),
       },
     },
     dialogs: {
       install:
         installTarget && bridge
           ? {
+              bookGroups,
               ...selection,
               projectTitle: installTarget.title,
               intent: installTarget.intent,
@@ -290,7 +287,6 @@ export function useInstallation({
             }
           : null,
       choice: {
-        displayBook: bookGroups.displayBook,
         instanceChoice: host.instanceChoice,
         setInstanceChoice: host.setInstanceChoice,
         installing: host.installing,

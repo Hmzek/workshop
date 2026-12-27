@@ -9,6 +9,7 @@ import type {
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./conflictSelection";
 import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import { INSTALL_LEGEND_CLASS, INSTALL_TARGETS_CLASS, INSTALLED_META_CLASS } from "./installDialogStyles";
@@ -149,8 +150,7 @@ export function InstallTargetStep({
       <legend className={INSTALL_LEGEND_CLASS}>目标世界书</legend>
       {instance ? (
         <p className={INSTALLED_META_CLASS}>
-          已装内容：{installedCopyLabel(instance, fields.bookGroups.displayBook)} ·{" "}
-          {formatInstalledVersionStatus(instance.version, intent.project)}
+          已装内容：{installedCopyLabel(instance)} · {formatInstalledVersionStatus(instance.version, intent.project)}
         </p>
       ) : null}
       {intent.action === "update" ? (
@@ -264,7 +264,6 @@ export function InstallPreviewStep({
   risk,
   intent,
   worldbookTarget,
-  displayBook,
   create,
   isTargetAlreadyBound,
   conflictSelection,
@@ -282,7 +281,6 @@ export function InstallPreviewStep({
   risk: ReturnType<typeof localChangeRisk>;
   intent: InstallIntent;
   worldbookTarget: boolean;
-  displayBook: WorldbookTargetProps["bookGroups"]["displayBook"];
   create: boolean;
   isTargetAlreadyBound: boolean;
   conflictSelection: ConflictSelectionMap;
@@ -302,7 +300,7 @@ export function InstallPreviewStep({
     const identity = `${anomaly.kind}:${anomaly.scope}:${anomaly.location ?? ""}:${anomaly.summary}`;
     const occurrence = anomalyOccurrences.get(identity) ?? 0;
     anomalyOccurrences.set(identity, occurrence + 1);
-    return { anomaly: displayPreviewAnomaly(preview, anomaly, displayBook), key: `${identity}:${occurrence}` };
+    return { anomaly: displayPreviewAnomaly(preview, anomaly), key: `${identity}:${occurrence}` };
   });
   const notices = previewNotices(preview);
   const hostRiskNotices = notices.filter((notice) => notice.kind === "host_write_risk");
@@ -312,7 +310,7 @@ export function InstallPreviewStep({
   const addCount = visibleChanges.filter((change) => change.before === null).length;
   const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
   const isUninstall = intent.action === "uninstall";
-  const targets = changedTargets(preview, visibleChanges, displayBook);
+  const targets = changedTargets(preview, visibleChanges);
   const hasWorldbookDuplicateOverwrite = anomalies.some(
     (anomaly) => anomaly.kind === "duplicate_name_overwrite" && anomaly.scope === "worldbook",
   );
@@ -383,7 +381,10 @@ export function InstallPreviewStep({
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#ffddd6]/80">
                         <span>
-                          位置：{collision.kind === "worldbook" ? displayBook(collision.location) : collision.location}
+                          位置：
+                          {collision.kind === "worldbook"
+                            ? displayWorldbookName(collision.location)
+                            : collision.location}
                         </span>
                         <span>归属：{ownerLabel}</span>
                       </div>
@@ -473,7 +474,8 @@ export function InstallPreviewStep({
         <p className={INSTALLED_META_CLASS}>移除位置：{targets}</p>
       ) : intent.action === "migrate" ? (
         <p className={INSTALLED_META_CLASS}>
-          世界书：{displayBook(preview.instance?.location.worldbook)} → {displayBook(preview.target.worldbook)}
+          世界书：{displayWorldbookName(preview.instance?.location.worldbook)} →{" "}
+          {displayWorldbookName(preview.target.worldbook)}
         </p>
       ) : intent.action === "update" ? (
         <p className={INSTALLED_META_CLASS}>

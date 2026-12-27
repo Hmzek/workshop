@@ -9,6 +9,7 @@ import type {
   ProjectSummary,
 } from "@workshop/contracts";
 import { legacyInstallWarnings } from "@workshop/domain/conflict-detection";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 
 import {
   hasPublishedUpdate,
@@ -105,13 +106,9 @@ const bookDisclosures: Partial<Record<InstallPreviewAnomaly["kind"], (name: stri
     `目标世界书「${name}」存在 ${count} 条无识别标记的同名条目，因同书不支持重名，确认后将直接覆盖并纳入工坊托管（其余非同名条目保持不动）。`,
 };
 
-export function displayPreviewAnomaly(
-  preview: InstallPreview,
-  anomaly: InstallPreviewAnomaly,
-  displayBook?: (name: string) => string,
-): InstallPreviewAnomaly {
+export function displayPreviewAnomaly(preview: InstallPreview, anomaly: InstallPreviewAnomaly): InstallPreviewAnomaly {
   const { kind, count, location, scope } = anomaly;
-  if (scope !== "worldbook" || !displayBook || !count || !location) return anomaly;
+  if (scope !== "worldbook" || !count || !location) return anomaly;
   const describe = bookDisclosures[kind];
   if (!describe || describe(location, count) !== anomaly.summary) return anomaly;
 
@@ -133,7 +130,7 @@ export function displayPreviewAnomaly(
   });
   const book = matches[0];
   if (!book || matches.length !== 1) return anomaly;
-  const label = displayBook(book);
+  const label = displayWorldbookName(book);
   return label === location ? anomaly : { ...anomaly, location: label, summary: describe(label, count) };
 }
 
@@ -165,38 +162,29 @@ export function previewNotices(preview: InstallPreview): InstallPreviewNotice[] 
 
 type Kind = InstallDiff["kind"];
 
-const plainBook = (name: string) => name;
-
-function targetLabel(kind: Kind, location: InstallLocation, displayBook = plainBook) {
+function targetLabel(kind: Kind, location: InstallLocation) {
   if (kind === "worldbook")
-    return location.worldbook ? `世界书「${displayBook(location.worldbook)}」` : "世界书（书名未知）";
+    return location.worldbook ? `世界书「${displayWorldbookName(location.worldbook)}」` : "世界书（书名未知）";
   const card = location.character ? `当前角色「${location.character}」` : "当前角色";
   return kind === "regex" ? `${card}的正则` : `${card}的开局设定`;
 }
 
-export function installedCopyLabel(
-  { location, entryCount, regexCount, startCount }: InstallInstance,
-  displayBook = plainBook,
-): string {
+export function installedCopyLabel({ location, entryCount, regexCount, startCount }: InstallInstance): string {
   const parts: string[] = [];
-  if (entryCount) parts.push(targetLabel("worldbook", location, displayBook));
-  else if (location.worldbook) parts.push(`原世界书「${displayBook(location.worldbook)}」（现无条目）`);
+  if (entryCount) parts.push(targetLabel("worldbook", location));
+  else if (location.worldbook) parts.push(`原世界书「${displayWorldbookName(location.worldbook)}」（现无条目）`);
   if (regexCount) parts.push(targetLabel("regex", location));
   if (startCount) parts.push(targetLabel("start", location));
   return parts.join(" · ") || "未识别到具体内容";
 }
 
 // Removal uses the installed copy's location even when the new release omits this kind.
-export function changedTargets(preview: InstallPreview, changes: InstallDiff[], displayBook = plainBook): string {
+export function changedTargets(preview: InstallPreview, changes: InstallDiff[]): string {
   return (
     [
       ...new Set(
         changes.map((change) =>
-          targetLabel(
-            change.kind,
-            (change.after === null && preview.instance?.location) || preview.target,
-            displayBook,
-          ),
+          targetLabel(change.kind, (change.after === null && preview.instance?.location) || preview.target),
         ),
       ),
     ].join(" · ") || "没有内容变更"
@@ -218,7 +206,6 @@ function repeatedValues(values: string[]) {
 export function installedCopyChoices<T extends { instance: InstallInstance }>(
   items: T[],
   project: Pick<ProjectSummary, "publishedVersionId" | "versionLabel">,
-  displayBook = plainBook,
 ) {
   const current = project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
   const choices = items.map((item) => {
@@ -233,7 +220,7 @@ export function installedCopyChoices<T extends { instance: InstallInstance }>(
           : hasPublishedUpdate(instance, project)
             ? `待更新（线上最新 ${current}）`
             : "本地已装版本";
-    return { item, label: `${installedCopyLabel(instance, displayBook)} · ${version}` };
+    return { item, label: `${installedCopyLabel(instance)} · ${version}` };
   });
   let duplicates = repeatedValues(choices.map(({ label }) => label));
   if (!duplicates.size) return choices;

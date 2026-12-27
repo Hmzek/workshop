@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import type { InstallBridge, InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import {
   type ConflictSelectionMap,
   initialConflictSelection,
@@ -175,7 +176,6 @@ function useUninstallOverrideHint({
 }
 
 function InstallUncertainView({
-  displayBook,
   label,
   projectTitle,
   preview,
@@ -187,7 +187,6 @@ function InstallUncertainView({
   projectTitle: string;
   preview: InstallPreview;
   uncertain: UncertainInstallError;
-  displayBook: WorldbookGroups["displayBook"];
   onClose: () => void;
   onInspect: () => void;
 }) {
@@ -205,7 +204,7 @@ function InstallUncertainView({
         </div>
         <p className={INSTALLED_META_CLASS}>
           {books.length
-            ? `在「已安装」勾选世界书「${books.map(displayBook).join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
+            ? `在「已安装」勾选世界书「${books.map(displayWorldbookName).join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
             : "请在原角色卡中打开「已安装」并重新扫描。"}
         </p>
       </DialogBody>
@@ -349,10 +348,6 @@ function InstallSession({
 
   const choice = resolveWorldbookTarget(target, create, bookGroups, activeCharacter, "single");
 
-  const { displayBook } = useMemo(
-    () => bookGroups.labelsFor(preview?.instance?.location.worldbook, preview?.target.worldbook),
-    [bookGroups, preview],
-  );
   const finishCompleted = useCallback(
     (result: InstallCompletion) => {
       if (completedDispatched.current) return;
@@ -553,7 +548,6 @@ function InstallSession({
   if (uncertain && preview) {
     return (
       <InstallUncertainView
-        displayBook={displayBook}
         label={label}
         projectTitle={projectTitle}
         preview={preview}
@@ -587,7 +581,6 @@ function InstallSession({
       risk={risk}
       intent={intent}
       worldbookTarget={worldbookTarget}
-      displayBook={displayBook}
       create={create}
       isTargetAlreadyBound={choice.alreadyBound}
       conflictSelection={activeConflictSelection}

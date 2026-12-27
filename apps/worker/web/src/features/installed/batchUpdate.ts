@@ -39,10 +39,7 @@ export function selectBatchUpdateItems<T extends { instance: InstallInstance }>(
   ];
 }
 
-export type BatchUpdateItemOptions = Pick<
-  BatchUpdateOptions,
-  "allowBaselineUnknown" | "allowLocalChanged" | "bookLabels"
->;
+export type BatchUpdateItemOptions = Pick<BatchUpdateOptions, "allowBaselineUnknown" | "allowLocalChanged">;
 
 export async function updateBatchItem(
   instance: InstallInstance,
@@ -55,7 +52,7 @@ export async function updateBatchItem(
   const allowLocalChanged = options.allowLocalChanged === true;
   const skip = (reason: string) => ({
     status: "skipped" as const,
-    detail: `${installedCopyLabel(instance, options.bookLabels?.displayBook)}：${reason}，请单独更新。`,
+    detail: `${installedCopyLabel(instance)}：${reason}，请单独更新。`,
   });
   if (instance.state === "localChanged" && !allowLocalChanged) return skip("有本地修改");
   if (instance.state === "baselineUnknown" && !allowBaselineUnknown) return skip("无法核对原始内容");
@@ -115,5 +112,5 @@ export async function updateBatchItem(
   const allowedAnomalyKinds = new Set<InstallAnomalyKind>();
   if (allowLocalChanged && instance.state === "localChanged") allowedAnomalyKinds.add("local_modified");
   if (allowBaselineUnknown && instance.state === "baselineUnknown") allowedAnomalyKinds.add("baseline_unknown");
-  return confirmBatchPreview(bridge, preview, { allowedAnomalyKinds, bookLabels: options.bookLabels });
+  return confirmBatchPreview(bridge, preview, { allowedAnomalyKinds });
 }

@@ -363,7 +363,7 @@ describe("batch write boundary", () => {
     expect(bookLabels.receiptTitle("灯塔", "孤岛")).toBe("灯塔");
     const bridge = host({ instance: copy, target: copy.location });
     const c = controls();
-    const run = (item: InstallInstance) => updateBatchItem(item, load, bridge, c.isCancelled, { bookLabels });
+    const run = (item: InstallInstance) => updateBatchItem(item, load, bridge, c.isCancelled);
     expect(await run({ ...copy, state: "localChanged" })).toMatchObject({
       status: "skipped",
       detail: expect.stringContaining("〔空格〕港湾"),

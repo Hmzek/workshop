@@ -285,7 +285,6 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
 });
 
 describe("InstallPreviewStep anomalies, notices, and worldbook switch reset notice", () => {
-  const books = buildWorldbookGroups({ available: ["主世界书", " 主世界书"] });
   function renderPreview(
     action: "install" | "update" | "uninstall" | "migrate",
     changes: InstallDiff[],
@@ -294,7 +293,6 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     return renderToStaticMarkup(
       createElement(InstallPreviewStep, {
         label: action === "update" ? "更新" : action === "install" ? "安装" : action === "migrate" ? "迁移" : "卸载",
-        displayBook: books.displayBook,
         stale: false,
         preview: {
           previewId: "preview-1",
@@ -502,18 +500,13 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
 });
 
 describe("selecting among historical copies", () => {
-  it("labels a single scanned copy against every available book without changing its identity", () => {
+  it("labels a scanned copy without needing a full directory or changing its identity", () => {
     const instance = makeInstance({ location: { worldbook: "远洋  航线", character: null } });
-    const books = buildWorldbookGroups({ available: ["远洋 航线", "远洋  航线"] });
-    const [choice] = installedCopyChoices(
-      [{ instance }],
-      { publishedVersionId: "next", versionLabel: "3" },
-      books.displayBook,
-    );
+    const [choice] = installedCopyChoices([{ instance }], { publishedVersionId: "next", versionLabel: "3" });
     expect(choice?.label).toContain("远洋〔2个空格〕航线");
     expect(choice?.item.instance).toBe(instance);
     const refreshed = buildWorldbookGroups({ available: ["远洋 航线"] }, ["远洋  航线"]);
-    expect(refreshed.displayBook(instance.location.worldbook)).toBe("远洋〔2个空格〕航线");
+    expect(refreshed.receiptTitle("灯塔", instance.location.worldbook)).toContain("远洋〔2个空格〕航线");
     expect(refreshed.available).toEqual(["远洋 航线"]);
   });
 
@@ -668,7 +661,6 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
 });
 
 describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/batch guard", () => {
-  const books = buildWorldbookGroups({ available: ["主世界书", " 主世界书"] });
   const duplicatePreview: InstallPreview = {
     previewId: "pv-dup-ui",
     instanceId: "inst-new",
@@ -718,7 +710,6 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       renderToStaticMarkup(
         createElement(InstallPreviewStep, {
           label: "安装",
-          displayBook: books.displayBook,
           stale: false,
           busy: false,
           preview: duplicatePreview,

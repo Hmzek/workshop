@@ -19,19 +19,19 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
-it("includes new targets in the preview and receipt labels without making them selectable", () => {
+it("keeps a new book out of the picker until the host lists its exact name", () => {
   const source = "远洋 航线";
   const target = "远洋  航线";
+  const literal = "远洋〔2个空格〕航线";
   const books = buildWorldbookGroups({ available: [source] });
-  const pending = books.labelsFor(source, target);
-  expect(pending.displayBook(target)).toBe("远洋〔2个空格〕航线");
-  expect(pending.displayBook(target)).not.toBe(pending.displayBook(source));
   expect(books.available).toEqual([source]);
-
-  const literal = pending.displayBook(target);
-  const next = buildWorldbookGroups({ available: [source, target] }).labelsFor(target, literal);
-  expect(next.displayBook(literal)).toBe("远洋〔原文·2个空格〕航线");
-  expect(next.displayBook(target)).toBe(pending.displayBook(target));
+  expect(resolveWorldbookTarget(target, true, books, null, "batch").options.targetWorldbook).toBe(target);
+  const next = buildWorldbookGroups({ available: [source, target, literal] });
+  expect(next.optionGroups.flatMap((group) => group.options)).toEqual([
+    { name: source, label: "远洋 航线（未绑定）" },
+    { name: target, label: "远洋〔2个空格〕航线（未绑定）" },
+    { name: literal, label: "远洋〔原文·2个空格〕航线（未绑定）" },
+  ]);
 });
 
 it("distinguishes collapsed book names without changing selectable identities or unrelated labels", () => {

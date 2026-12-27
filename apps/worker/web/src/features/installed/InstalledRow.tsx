@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/button";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import { TokenEstimateSourceBadge } from "./InstalledTokenOverview";
 import {
   computeInstanceShare,
@@ -14,8 +15,6 @@ import {
   resolveEffectiveTokenEstimate,
 } from "./installedStats";
 import { hasPublishedUpdate, isInstalledVersionCurrent, isInstalledVersionUnknown } from "./version-match";
-
-import type { DisplayBook } from "./worldbookTarget";
 
 const BADGE_BASE = "rounded-full border border-border px-2 py-0.5 text-xs";
 
@@ -95,7 +94,6 @@ function InstalledTokenEstimateBlock({
 
 export type InstalledRowProps = {
   item: InstalledItem;
-  displayBook: DisplayBook;
   overviewStats: Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> | null;
   mutating: boolean;
   onRetry: () => void;
@@ -108,7 +106,6 @@ export type InstalledRowProps = {
 
 export function InstalledRow({
   item,
-  displayBook,
   overviewStats,
   mutating,
   onRetry,
@@ -146,7 +143,9 @@ export function InstalledRow({
           {item.project?.title ?? (unavailable ? "线上作品暂不可用" : "未知工坊项目")}
         </h2>
         <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere]">
-          {instance.location.worldbook ? <span>世界书：{displayBook(instance.location.worldbook)}</span> : null}
+          {instance.location.worldbook ? (
+            <span>世界书：{displayWorldbookName(instance.location.worldbook)}</span>
+          ) : null}
           {instance.location.character ? <span>所在角色卡：{instance.location.character}</span> : null}
           <span>
             规模：{instance.entryCount} 条世界书 / {regexLabel}

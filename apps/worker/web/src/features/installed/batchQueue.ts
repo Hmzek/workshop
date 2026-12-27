@@ -7,9 +7,8 @@ import {
   InstallNotStartedError,
   UncertainInstallError,
 } from "../../lib/install-bridge";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import { displayPreviewAnomaly, matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
-
-import type { BookLabels } from "./worldbookTarget";
 
 type Item = { id: string; title: string };
 type Outcome = Item & {
@@ -36,7 +35,6 @@ export type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => 
 export type BatchUpdateOptions = BatchOptions & {
   allowBaselineUnknown?: boolean;
   allowLocalChanged?: boolean;
-  bookLabels?: BookLabels;
 };
 export type BatchInstallOptions = BatchOptions & BatchInstallTargetOptions;
 
@@ -47,14 +45,12 @@ export type BatchInstallTargetOptions = {
 };
 export type BatchInstallTarget = BatchInstallTargetOptions & {
   targetCharacter: string | null;
-  bookLabels?: BookLabels;
 };
 export type BatchStep =
   | { status: "succeeded"; result: InstallCompletion; detail?: string }
   | { status: "cancelled" }
   | { status: "skipped"; detail: string };
 export type BatchConfirmOptions = {
-  bookLabels?: BookLabels;
   allowedAnomalyKinds?: ReadonlySet<InstallAnomalyKind> | "all";
 };
 type Job = Item & { run: () => Promise<BatchStep> };
@@ -91,9 +87,7 @@ export async function confirmBatchPreview(
     allowedAnomalyKinds === "all" ? [] : anomalies.filter((anomaly) => !allowedAnomalyKinds?.has(anomaly.kind));
   if (unconfirmedAnomalies.length > 0) {
     await bridge.cancel(preview.previewId).catch(() => undefined);
-    const summaries = unconfirmedAnomalies
-      .map((anomaly) => displayPreviewAnomaly(preview, anomaly, options.bookLabels?.displayBook).summary)
-      .join("；");
+    const summaries = unconfirmedAnomalies.map((anomaly) => displayPreviewAnomaly(preview, anomaly).summary).join("；");
     return { status: "skipped", detail: `检测到需要确认的异常或旧内容（${summaries}），请单独预览后确认。` };
   }
   if (requiresManualConflictReview(preview)) {
@@ -118,7 +112,7 @@ export async function confirmBatchPreview(
       uncertain.diagnostic ??
       fallback?.detail ??
       (fallback?.message && fallback.message !== "操作未完成，请稍后重试。" ? fallback.message : null);
-    const book = options.bookLabels?.displayBook(preview.target.worldbook) ?? preview.target.worldbook;
+    const book = displayWorldbookName(preview.target.worldbook);
     const warning = book ? `${uncertain.message} 扫描时请勾选「${book}」。` : uncertain.message;
     throw new BatchPauseError(warning, diagnostic, { cause: reason });
   }
@@ -248,7 +242,6 @@ export function installJobs(
           : { status: "skipped", detail: "安装目标或内容已变化，请核对角色卡和世界书后单独安装。" };
       }
       const step = await confirmBatchPreview(bridge, preview, {
-        bookLabels: options.bookLabels,
         allowedAnomalyKinds: allowOverwriteAnomalies ? "all" : undefined,
       });
       if (step.status === "succeeded" && createWorldbook) worldbookCreated = true;

@@ -238,9 +238,11 @@ describe("worldbookManagerModel pure logic", () => {
       const bindings = { available, additional: available };
       const installed = buildWorldbookGroups(bindings, [stale]);
       const manager = whitespaceLabels(knownWorldbookNames(bindings).sort());
-      const labels = available.map(installed.displayBook);
+      const labels = available.map(manager.display);
       expect(new Set(labels).size).toBe(available.length);
-      expect(available.map(manager.display)).toEqual(labels);
+      expect(installed.optionGroups.flatMap((group) => group.options)).toEqual(
+        available.map((name, index) => ({ name, label: `${labels[index]}（附加世界书）` })),
+      );
       expect(available.map((name) => whitespaceLabels([name]).display(name))).toEqual(labels);
       expect(installed.available).toEqual(available);
       expect(labels).not.toContain(stale);
