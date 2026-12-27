@@ -354,8 +354,8 @@ export function useHostConnection({
         return merged;
       });
       if (!next.connected) {
-        // A disconnected host invalidates previews, not confirmed results.
-        mutations.setInstallTarget((target) => (target?.completed ? target : null));
+        // A lost context revokes previews. A dispatched write still needs its receipt.
+        mutations.setInstallTarget((target) => (target?.confirmation ? target : null));
         mutations.setInstanceChoice(null);
         if (next.duplicateHost && next.error) setError(next.error);
       }

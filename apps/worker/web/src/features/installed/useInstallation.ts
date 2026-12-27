@@ -198,6 +198,7 @@ export function useInstallation({
   const changingCharacter =
     scan && context?.characterAvatar !== undefined && context.characterAvatar !== scan.scope.character;
   const installedAvailable = embedded || Boolean(context?.connected);
+  const confirmation = installTarget?.confirmation;
   const installing = host.installing || installTarget !== null;
   const mutating = installing || host.converting || host.repairing;
   const onHostMutated = host.markHostMutated;
@@ -275,7 +276,8 @@ export function useInstallation({
               ...selection,
               projectTitle: installTarget.title,
               intent: installTarget.intent,
-              completed: installTarget.completed,
+              completed: confirmation?.state === "confirmed" ? confirmation.result : undefined,
+              uncertain: confirmation?.state === "uncertain" ? confirmation.error : undefined,
               source: installTarget.source,
               scan,
               bridge,

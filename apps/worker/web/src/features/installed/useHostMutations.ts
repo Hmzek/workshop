@@ -11,7 +11,12 @@ import {
   subscribeSessionChange,
 } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
-import { type InstallBridge, type InstallCompletion, InstallNotStartedError } from "../../lib/install-bridge";
+import {
+  type InstallBridge,
+  type InstallCompletion,
+  InstallNotStartedError,
+  UncertainInstallError,
+} from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
   type BatchInstallTarget,
@@ -25,6 +30,13 @@ import { updateBatchItem } from "./batchUpdate";
 import { formatConflictCompletionToast } from "./conflictSelection";
 import type { InstalledItem } from "./installedStats";
 import { downloadRelease } from "./releaseFiles";
+
+// After confirmation the host may have written even if a context probe
+// fails. Only the original session can see the pending or delivered result.
+type Confirmation =
+  | { state: "pending" }
+  | { state: "confirmed"; result: InstallCompletion }
+  | { state: "uncertain"; error: UncertainInstallError };
 
 type HostMutationOptions = {
   instances: InstallInstance[] | undefined;
@@ -95,7 +107,7 @@ export function useHostMutations(host: HostMutationOptions) {
     intent: InstallIntent;
     source: InstallInstance | null;
     session: number;
-    completed?: InstallCompletion;
+    confirmation?: Confirmation;
     requirements?: ConflictProjectRequirements | null;
   } | null>(null);
   const [instanceChoice, setInstanceChoice] = useState<{
@@ -104,9 +116,9 @@ export function useHostMutations(host: HostMutationOptions) {
   } | null>(null);
 
   // Queued work belongs to this connection. Read its latest committed session after each await.
-  const latest = useRef<(HostMutationOptions & { targetOpen: boolean }) | null>(null);
+  const latest = useRef<(HostMutationOptions & { target: typeof installTarget }) | null>(null);
   useLayoutEffect(() => {
-    latest.current = { ...host, targetOpen: installTarget !== null };
+    latest.current = { ...host, target: installTarget };
     return () => {
       latest.current = null;
     };
@@ -154,7 +166,7 @@ export function useHostMutations(host: HostMutationOptions) {
   ): Promise<BatchOperationSummary> {
     const current = latest.current;
     if (!current) throw new Error(`未连接到 SillyTavern 酒馆，无法执行${actionLabel}。`);
-    if (hostMutationPending.current || current.targetOpen) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
+    if (hostMutationPending.current || current.target) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
     const blocked = current.getInstallBlock();
     const { bridge, me } = current;
     if (blocked || !bridge) throw new Error(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
@@ -307,31 +319,51 @@ export function useHostMutations(host: HostMutationOptions) {
   }
   // A confirmed host write belongs to the connection even if the initiating
   // dialog closes during a session change. Only that dialog owns its toast.
-  const confirmInstall: InstallBridge["confirm"] = async (previewId, options) => {
-    if (!bridge || !me || installTarget?.session !== getSessionGeneration() || latest.current?.bridge !== bridge) {
+  async function confirmInstall(...args: Parameters<InstallBridge["confirm"]>): Promise<void> {
+    if (
+      !bridge ||
+      !me ||
+      installTarget?.session !== getSessionGeneration() ||
+      latest.current?.bridge !== bridge ||
+      latest.current.target !== installTarget ||
+      installTarget.confirmation
+    ) {
       throw new InstallNotStartedError("登录或连接状态已变化，请重新预览。");
     }
     if (hostMutationPending.current) throw new InstallNotStartedError("当前已有安装或更新任务在进行中，请稍候。");
+    const pending = { ...installTarget, confirmation: { state: "pending" as const } };
+    const settle = (confirmation?: Confirmation) => {
+      if (pending.session !== getSessionGeneration() || latest.current?.bridge !== bridge) return;
+      setInstallTarget((current) => (current === pending ? { ...current, confirmation } : current));
+    };
+    setInstallTarget(pending);
     setBusy(true);
     try {
-      const result = await bridge.confirm(previewId, options);
+      const result = await bridge.confirm(...args);
+      settle({ state: "confirmed", result });
       if (latest.current?.bridge === bridge) {
         latest.current.onCompleted(result);
-        // A refresh can disconnect the host. Keep the receipt on its original
-        // dialog, without reopening one closed by a session change.
-        if (installTarget.session === getSessionGeneration()) {
-          setInstallTarget((current) => (current === installTarget ? { ...current, completed: result } : current));
-        }
         latest.current.requestHostContext("cw:request-context");
       }
-      return result;
+    } catch (error) {
+      if (error instanceof UncertainInstallError) {
+        settle({ state: "uncertain", error });
+        return;
+      }
+      settle();
+      throw error;
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   function finishInstall(result: InstallCompletion): void {
-    if (installTarget?.completed !== result || installTarget.session !== getSessionGeneration()) return;
+    if (
+      installTarget?.confirmation?.state !== "confirmed" ||
+      installTarget.confirmation.result !== result ||
+      installTarget.session !== getSessionGeneration()
+    )
+      return;
     setInstallTarget(null);
     const toast = formatConflictCompletionToast(completionNotices[result.action], result.conflictReport);
     pushToast({

@@ -11,7 +11,7 @@ import { api, formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
+import type { InstallBridge, InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
 import {
   type ConflictSelectionMap,
   initialConflictSelection,
@@ -45,7 +45,8 @@ interface InstallDialogContentProps {
   bookGroups: WorldbookGroups;
   characterName?: string | null;
   completed?: InstallCompletion;
-  onConfirm: InstallBridge["confirm"];
+  uncertain?: UncertainInstallError;
+  onConfirm: (...args: Parameters<InstallBridge["confirm"]>) => Promise<void>;
   onFinish: (result: InstallCompletion) => void;
   onOpenWorldbookManager?: () => void;
   onClose: () => void;
@@ -279,6 +280,7 @@ function InstallSession({
   bookGroups,
   characterName,
   completed,
+  uncertain,
   onConfirm,
   onFinish,
   onOpenWorldbookManager,
@@ -311,7 +313,6 @@ function InstallSession({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UserFacingError | null>(null);
   const [stale, setStale] = useState(false);
-  const [uncertain, setUncertain] = useState<UncertainInstallError | null>(null);
   const showUninstallOverrideHint = useUninstallOverrideHint({ preview, intent, projectRequirements });
   const active = useRef(true);
   const lock = useRef(false);
@@ -453,10 +454,6 @@ function InstallSession({
       await onConfirm(id, confirmOptions);
     } catch (reason) {
       if (active.current) {
-        if (reason instanceof UncertainInstallError) {
-          setUncertain(reason);
-          return;
-        }
         setStale(true);
         const formatted = formatUserErrorDetail(reason);
         const sep = /[。！？]$/.test(formatted.message) ? "" : "。";
