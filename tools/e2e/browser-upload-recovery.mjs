@@ -531,6 +531,8 @@ async function checkWithdrawalAfterMissedEdit({ base, browser, observePage, api 
     const [withdraw] = await Promise.all([page.waitForResponse("**/withdraw"), listRead(), button("确认撤回").click()]);
     assert(withdraw.ok(), "withdrawal saved");
     await editor.locator(".submission-item").first().getByText("已撤回", { exact: true }).waitFor();
+    // History can update while the editor is still refreshing the project and collection lists.
+    await editor.getByRole("button", { name: "保存草稿", exact: true, disabled: false }).waitFor();
     await button("返回我的项目").click();
     await page.locator(".workspace-project-row").filter({ hasText: title }).click();
     assert((await field.inputValue()) === saved, "reopening must read the saved title before permitting another edit");
