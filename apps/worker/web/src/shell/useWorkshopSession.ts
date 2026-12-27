@@ -330,7 +330,7 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
     logoutController.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 8_000);
     try {
-      await api.logout(controller.signal);
+      if (!(await api.logout(controller.signal))) return false;
       if (controller.signal.aborted || (generation !== getSessionGeneration() && api.hasSession())) return false;
       setAccount(null);
       setSessionError(null);

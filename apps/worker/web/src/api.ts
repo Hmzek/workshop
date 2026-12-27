@@ -80,7 +80,13 @@ import {
 } from "./lib/api-client";
 import { newId } from "./lib/newId";
 import { projectPeriodParam } from "./lib/projectPeriod";
-import { getSessionGeneration, hasSessionToken, setSessionToken, subscribeSessionChange } from "./lib/session";
+import {
+  authHeaders,
+  getSessionGeneration,
+  hasSessionToken,
+  setSessionToken,
+  subscribeSessionChange,
+} from "./lib/session";
 import { acquireTurnstileToken } from "./lib/turnstile";
 
 export type {
@@ -609,7 +615,21 @@ export const api = {
   revokeSubmissionToken: () => requestJson<void>("/api/v1/me/submission-token", { method: "DELETE" }),
   logout: async (signal?: AbortSignal) => {
     const generation = getSessionGeneration();
-    await requestJson<void>("/api/v1/sessions/current", { method: "DELETE", signal });
-    if (!signal?.aborted && generation === getSessionGeneration()) setSessionToken(null);
+    const headers = authHeaders();
+    if (!headers.authorization) throw new Error("无法读取登录状态，请检查浏览器的网站存储权限后重试。");
+    try {
+      await requestJson<void>("/api/v1/sessions/current", { method: "DELETE", signal, headers });
+    } catch (reason) {
+      // An earlier logout may have succeeded before the browser timed out waiting for its receipt.
+      if (!(reason instanceof ApiError && reason.status === 401 && reason.code === "unauthorized")) throw reason;
+    }
+    if (
+      signal?.aborted ||
+      generation !== getSessionGeneration() ||
+      headers.authorization !== authHeaders().authorization
+    )
+      return false;
+    setSessionToken(null);
+    return true;
   },
 };

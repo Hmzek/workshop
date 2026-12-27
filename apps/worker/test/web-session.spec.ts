@@ -416,6 +416,41 @@ describe("web session persistence", () => {
     expect(api.hasSession()).toBe(false);
   });
 
+  it("does not report a successful logout if browser storage becomes inaccessible", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    setSessionToken("first");
+    const blocked = () => {
+      throw new DOMException("Storage blocked", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, removeItem: blocked });
+    const fetch = vi.fn(() => Response.json({ error: { code: "unauthorized" } }, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.logout()).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubGlobal("localStorage", storage);
+    expect(api.hasSession("first")).toBe(true);
+  });
+
+  it("finishes an explicit logout for an already revoked session without clearing a newer login", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const revoked = () => Response.json({ error: { code: "unauthorized" } }, { status: 401 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(revoked).mockImplementationOnce(() => new Response(null, { status: 401 })),
+    );
+    setSessionToken("first");
+    await expect(api.logout()).rejects.toMatchObject({ status: 401 });
+    expect(api.hasSession("first")).toBe(true);
+    const delayed = api.logout();
+    storage.setItem("cw_session_token", "second"); // Another tab has written before its storage event arrives.
+    await delayed;
+    expect(api.hasSession("second")).toBe(true);
+    await api.logout();
+    expect(api.hasSession()).toBe(false);
+  });
+
   it("migrates a legacy sessionStorage token into localStorage on read and clears both stores on logout", () => {
     const local = createMemoryStorage();
     const legacy = createMemoryStorage({ cw_session_token: "legacy-token" });
