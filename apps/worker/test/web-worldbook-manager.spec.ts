@@ -25,6 +25,7 @@ import {
   filterWorldbookEntries,
   findMultiCoreEntriesFromParsed,
   findNewlyBrokenIndentWarnings,
+  formatEntryReadError,
   getWorldbookBindingRoles,
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
@@ -274,6 +275,22 @@ describe("worldbookManagerModel pure logic", () => {
     expect(result.notice).toContain("远洋〔2个空格〕航线");
     expect(result.error?.message).toContain("「远洋 航线」写入失败");
     expect(result.error?.message).not.toContain("〔2个空格〕");
+  });
+
+  it("keeps the selected book identifiable in host read and save errors", () => {
+    const bookName = "远洋〔2个空格〕航线";
+    const label = "远洋〔原文·2个空格〕航线";
+    const message = `世界书「${bookName}」中未找到条目（UID 12）`;
+    expect(formatEntryReadError(message, bookName, 12)).toBe(`世界书「${label}」中未找到条目（UID 12）`);
+    expect(formatEntryReadError(message, bookName, 13)).toBe(message);
+    const reason = `无法读取世界书「${bookName}」的原生数据`;
+    const feedback = toggleSaveFeedback(
+      { updated: [], skipped: [], failures: [{ bookName, reason }], booksSaved: [] },
+      undefined,
+      whitespaceLabels([bookName]),
+    );
+    expect(feedback.error?.message).toContain(`无法读取世界书「${label}」的原生数据`);
+    expect(feedback.error?.message).not.toContain(reason);
   });
 
   it("keeps the failed book and save reason alongside a later refresh error without reporting success", () => {

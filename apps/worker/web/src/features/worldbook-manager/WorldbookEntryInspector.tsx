@@ -19,6 +19,7 @@ import { Markdown } from "../../lib/markdown";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import type { NameLabels } from "../../lib/worldbookNames";
 import {
+  formatEntryReadError,
   formatPositionLabel,
   formatRelationModeLabel,
   formatSecondaryLogicLabel,
@@ -80,7 +81,7 @@ function EntryPreview({
         setDetail(next);
       })
       .catch((reason) => {
-        if (!cancelled) setError(`读取条目详情失败：${formatUserError(reason)}`);
+        if (!cancelled) setError(`读取条目详情失败：${formatEntryReadError(formatUserError(reason), bookName, uid)}`);
       });
     return () => {
       cancelled = true;

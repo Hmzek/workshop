@@ -24,7 +24,7 @@ import {
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
 import type { UserFacingError } from "../../api";
-import type { NameLabels } from "../../lib/worldbookNames";
+import { displayWorldbookName, type NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
 
 export type WorldbookOriginFilter = "all" | WorldbookEntryOriginKind;
@@ -571,6 +571,13 @@ export function reconcilePendingAfterSnapshotRefresh(
   return { pending, unverified };
 }
 
+// Only annotate errors the host generated for this exact request.
+export function formatEntryReadError(message: string, bookName: string, uid: number) {
+  const book = `世界书「${bookName}」`;
+  if (message !== `${book}不存在` && message !== `${book}中未找到条目（UID ${uid}）`) return message;
+  return `世界书「${displayWorldbookName(bookName)}」${message.slice(book.length)}`;
+}
+
 export function toggleSaveFeedback(
   result: WorldbookToggleResult | RegexToggleResult,
   refreshError?: UserFacingError,
@@ -598,9 +605,13 @@ export function toggleSaveFeedback(
   const problems: string[] = [];
   if (result.failures.length) {
     // A worldbook failure can cover several entries, so report its reason without guessing an item count.
-    const failures = result.failures.map(
-      (f) => ("bookName" in f ? `「${bookLabels?.display(f.bookName) ?? f.bookName}」` : "") + clean(f.reason),
-    );
+    const failures = result.failures.map((failure) => {
+      if (!("bookName" in failure)) return clean(failure.reason);
+      const label = bookLabels?.display(failure.bookName) ?? failure.bookName;
+      if (failure.reason === `无法读取世界书「${failure.bookName}」的原生数据`)
+        return `无法读取世界书「${label}」的原生数据`;
+      return `「${label}」${clean(failure.reason)}`;
+    });
     const reasons = [...new Set(failures.filter(Boolean))].join("，");
     problems.push(`未能确认${confirmed ? "部分改动" : "本次改动"}的保存结果${reasons ? `，${reasons}` : ""}。`);
   } else if (!confirmed && !skipped) {
