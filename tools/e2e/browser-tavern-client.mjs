@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { checkTavernCompatibility } from "./browser-tavern-compat.mjs";
 import { checkTavernStartup } from "./browser-tavern-startup.mjs";
-import { clientAuth, closePage, sleep, tokens } from "./harness.mjs";
+import { clientAuth, closeContext, closePage, sleep, tokens } from "./harness.mjs";
 import { installTavernHost, jqueryScriptPath } from "./tavern-host.mjs";
 
 export async function runTavernClientCheck(
@@ -615,7 +615,8 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
       const second = await publishBatchFixtureProject(api, "E2E Batch Beta", "beta-v1");
       const legacy = await publishBatchFixtureProject(api, "E2E Batch Legacy", "legacy-v1");
       await waitForPublicHomeProjects(api, [first.id, second.id, legacy.id]);
-      const page = await browser.newPage({ serviceWorkers: "block" });
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      const page = await context.newPage();
       try {
         await observePage(page);
         await page.addInitScript((token) => {
@@ -698,20 +699,35 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
         await site.getByRole("button", { name: "开始扫描" }).click();
-        await site.getByRole("button", { name: "一键更新全部（1）", exact: true }).click();
+        const openBatch = site.getByRole("button", { name: "一键更新全部（1）", exact: true });
+        await openBatch.click();
         const optInDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
         await optInDialog.waitFor();
         const startDisabled = optInDialog.getByRole("button", { name: "开始更新（0）", exact: true });
         await startDisabled.waitFor();
         assert.equal(await startDisabled.isDisabled(), true, "baselineUnknown items must not run until opted in");
-        await optInDialog.getByRole("checkbox").check();
+        const overwrite = optInDialog.getByRole("checkbox");
+        await overwrite.check();
+
+        // Switch accounts in another Workshop tab before starting the update.
+        const other = await context.newPage();
+        await other.route("https://site.test/", (route) => route.fulfill({ body: "Other tab" }));
+        await other.goto("https://site.test/");
+        await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+        await site
+          .getByRole("button", { name: /^账号菜单：E2E Author/, includeHidden: true })
+          .waitFor({ state: "attached" });
+        if (!(await optInDialog.isVisible())) await openBatch.click();
+        assert.equal(await overwrite.isChecked(), false, "another account must not inherit overwrite consent");
+        assert.equal(await startDisabled.isDisabled(), true, "the new account must opt in before updating");
+        await overwrite.check();
         await optInDialog.getByRole("button", { name: "开始更新（1）", exact: true }).click();
         await optInDialog.getByRole("status").filter({ hasText: "成功 1 项" }).waitFor();
         await optInDialog.getByRole("button", { name: "关闭", exact: true }).first().click();
         const bookAfterOptIn = await page.evaluate(() => localStorage.getItem("book") ?? "");
         assert.ok(bookAfterOptIn.includes("legacy-v2"), "opt-in updated baselineUnknown project to v2");
       } finally {
-        await closePage(page);
+        await closeContext(context);
         for (const proj of [first, second, legacy]) {
           const draft = await api(`/api/v1/projects/${proj.id}/draft`, {}, tokens.author);
           if (draft.response.status === 200) {
