@@ -585,6 +585,7 @@ function InstallSession({
       risk={risk}
       intent={intent}
       worldbookTarget={worldbookTarget}
+      displayBook={bookGroups.displayBook}
       create={create}
       isTargetAlreadyBound={choice.alreadyBound}
       conflictSelection={activeConflictSelection}

@@ -33,11 +33,12 @@ export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefin
   const chat = worldbooks?.chat ?? null;
   const available = [...new Set(worldbooks?.available ?? [])];
   const labels = distinctBookLabels(available);
+  const displayBook = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
   const bound: Array<{ name: string; label: string }> = [];
   const unbound: Array<{ name: string; label: string }> = [];
 
   for (const name of available) {
-    const title = labels.get(name) ?? name;
+    const title = displayBook(name);
     const tags: string[] = [];
     if (name === primary) tags.push("主世界书");
     if (additional.has(name)) tags.push("附加世界书");
@@ -52,7 +53,7 @@ export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefin
     { label: "当前角色卡 / 聊天世界书", options: bound },
     { label: "未绑定世界书", options: unbound },
   ].filter((group) => group.options.length > 0);
-  return { primary, additional, available, optionGroups };
+  return { primary, additional, available, optionGroups, displayBook };
 }
 
 export type WorldbookGroups = ReturnType<typeof buildWorldbookGroups>;

@@ -119,28 +119,38 @@ export function previewNotices(preview: InstallPreview): InstallPreviewNotice[] 
 
 type Kind = InstallDiff["kind"];
 
-function targetLabel(kind: Kind, location: InstallLocation) {
-  if (kind === "worldbook") return location.worldbook ? `世界书「${location.worldbook}」` : "世界书（书名未知）";
+const plainBook = (name: string) => name;
+
+function targetLabel(kind: Kind, location: InstallLocation, displayBook = plainBook) {
+  if (kind === "worldbook")
+    return location.worldbook ? `世界书「${displayBook(location.worldbook)}」` : "世界书（书名未知）";
   const card = location.character ? `当前角色「${location.character}」` : "当前角色";
   return kind === "regex" ? `${card}的正则` : `${card}的开局设定`;
 }
 
-export function installedCopyLabel({ location, entryCount, regexCount, startCount }: InstallInstance): string {
+export function installedCopyLabel(
+  { location, entryCount, regexCount, startCount }: InstallInstance,
+  displayBook = plainBook,
+): string {
   const parts: string[] = [];
-  if (entryCount) parts.push(targetLabel("worldbook", location));
-  else if (location.worldbook) parts.push(`原世界书「${location.worldbook}」（现无条目）`);
+  if (entryCount) parts.push(targetLabel("worldbook", location, displayBook));
+  else if (location.worldbook) parts.push(`原世界书「${displayBook(location.worldbook)}」（现无条目）`);
   if (regexCount) parts.push(targetLabel("regex", location));
   if (startCount) parts.push(targetLabel("start", location));
   return parts.join(" · ") || "未识别到具体内容";
 }
 
 // Removal uses the installed copy's location even when the new release omits this kind.
-export function changedTargets(preview: InstallPreview, changes: InstallDiff[]): string {
+export function changedTargets(preview: InstallPreview, changes: InstallDiff[], displayBook = plainBook): string {
   return (
     [
       ...new Set(
         changes.map((change) =>
-          targetLabel(change.kind, (change.after === null && preview.instance?.location) || preview.target),
+          targetLabel(
+            change.kind,
+            (change.after === null && preview.instance?.location) || preview.target,
+            displayBook,
+          ),
         ),
       ),
     ].join(" · ") || "没有内容变更"

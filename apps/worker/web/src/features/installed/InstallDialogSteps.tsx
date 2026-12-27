@@ -148,7 +148,8 @@ export function InstallTargetStep({
       <legend className={INSTALL_LEGEND_CLASS}>目标世界书</legend>
       {instance ? (
         <p className={INSTALLED_META_CLASS}>
-          已装内容：{installedCopyLabel(instance)} · {formatInstalledVersionStatus(instance.version, intent.project)}
+          已装内容：{installedCopyLabel(instance, fields.bookGroups.displayBook)} ·{" "}
+          {formatInstalledVersionStatus(instance.version, intent.project)}
         </p>
       ) : null}
       {intent.action === "update" ? (
@@ -260,6 +261,7 @@ export function InstallPreviewStep({
   risk,
   intent,
   worldbookTarget,
+  displayBook,
   create,
   isTargetAlreadyBound,
   conflictSelection,
@@ -277,6 +279,7 @@ export function InstallPreviewStep({
   risk: ReturnType<typeof localChangeRisk>;
   intent: InstallIntent;
   worldbookTarget: boolean;
+  displayBook: WorldbookTargetProps["bookGroups"]["displayBook"];
   create: boolean;
   isTargetAlreadyBound: boolean;
   conflictSelection: ConflictSelectionMap;
@@ -306,6 +309,7 @@ export function InstallPreviewStep({
   const addCount = visibleChanges.filter((change) => change.before === null).length;
   const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
   const isUninstall = intent.action === "uninstall";
+  const targets = changedTargets(preview, visibleChanges, displayBook);
   const hasWorldbookDuplicateOverwrite = anomalies.some(
     (anomaly) => anomaly.kind === "duplicate_name_overwrite" && anomaly.scope === "worldbook",
   );
@@ -461,14 +465,14 @@ export function InstallPreviewStep({
         </Alert>
       ) : null}
       {isUninstall ? (
-        <p className={INSTALLED_META_CLASS}>移除位置：{changedTargets(preview, visibleChanges)}</p>
+        <p className={INSTALLED_META_CLASS}>移除位置：{targets}</p>
       ) : intent.action === "migrate" ? (
         <p className={INSTALLED_META_CLASS}>
-          世界书：{preview.instance?.location.worldbook} → {preview.target.worldbook}
+          世界书：{displayBook(preview.instance?.location.worldbook)} → {displayBook(preview.target.worldbook)}
         </p>
       ) : intent.action === "update" ? (
         <p className={INSTALLED_META_CLASS}>
-          更新位置：{changedTargets(preview, visibleChanges)}
+          更新位置：{targets}
           {preview.instance
             ? ` · 当前版本：${formatInstalledVersionStatus(preview.instance.version, intent.project)}`
             : ""}
@@ -476,7 +480,7 @@ export function InstallPreviewStep({
         </p>
       ) : (
         <p className={INSTALLED_META_CLASS}>
-          安装位置：{changedTargets(preview, visibleChanges)}
+          安装位置：{targets}
           {intent.project ? ` · 版本：${formatTargetVersionLabel(intent.project)}` : ""}
         </p>
       )}
