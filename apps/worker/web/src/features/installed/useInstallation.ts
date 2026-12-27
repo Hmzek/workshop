@@ -235,6 +235,7 @@ export function useInstallation({
       panel: {
         worldbooks,
         ...selection,
+        installBlock: installBlock ?? host.scanWriteBlock,
         items: installedItems,
         scan,
         error: hostError.message,

@@ -32,7 +32,7 @@ import {
 } from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
 import { type HostWorldbooks, resolveScanScope } from "./scanScope";
-import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
+import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useInstallationScans";
 import { hasPublishedUpdate } from "./version-match";
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
@@ -267,9 +267,9 @@ function InstalledScopeSummary({
         {converting ? "转换中…" : "一键转换旧格式"}
       </Button>
       <div role="status">
-        <ScanWriteReceipt receipt={conversionReceipt} scope={scan.scope} />
+        <ScanWriteReceipt receipt={conversionReceipt} />
       </div>
-      <ScanWriteReceipt receipt={repairReceipt} scope={scan.scope} />
+      <ScanWriteReceipt receipt={repairReceipt} />
       {scan.failures.length ? (
         <>
           <h3 className={warnHeading}>读取异常项</h3>

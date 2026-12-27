@@ -1,25 +1,14 @@
-import type { InstallAmbiguousItem, InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
+import type { InstallAmbiguousItem, InstallAmbiguousRepair } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Check, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { displayRepairText } from "./installReview";
-import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
+import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useInstallationScans";
 
 function cleanReason(reason: string): string {
   return reason.replace(/^Error:\s*/i, "").trim();
-}
-
-function sameScope(
-  a: Pick<InstallScan["scope"], "worldbooks" | "character">,
-  b: Pick<InstallScan["scope"], "worldbooks" | "character">,
-): boolean {
-  return (
-    a.character === b.character &&
-    a.worldbooks.length === b.worldbooks.length &&
-    a.worldbooks.every((name) => b.worldbooks.includes(name))
-  );
 }
 
 function requiresExplicitOptIn(kind: InstallAmbiguousRepair["kind"]): boolean {
@@ -86,14 +75,8 @@ function initialSelectedIds(repairs: readonly InstallAmbiguousRepair[]): string[
   return repairs.filter((item) => !requiresExplicitOptIn(item.kind)).map((item) => item.id);
 }
 
-export function ScanWriteReceipt({
-  receipt,
-  scope,
-}: {
-  receipt: AmbiguousRepairReceipt | LegacyConversionReceipt | null;
-  scope: InstallScan["scope"];
-}) {
-  if (!receipt || !sameScope(receipt.scope, scope)) return null;
+export function ScanWriteReceipt({ receipt }: { receipt: AmbiguousRepairReceipt | LegacyConversionReceipt | null }) {
+  if (!receipt) return null;
   const { skipped } = receipt;
   const isRepair = "repaired" in receipt;
   const Icon = skipped > 0 ? TriangleAlert : Check;
@@ -101,7 +84,7 @@ export function ScanWriteReceipt({
     ? skipped > 0
       ? `已修复/清理 ${receipt.repaired} 项，跳过 ${skipped} 项`
       : receipt.repaired > 0
-        ? `已修复/清理 ${receipt.repaired} 项，扫描结果已刷新`
+        ? `已修复/清理 ${receipt.repaired} 项${receipt.refreshed ? "，扫描结果已刷新" : ""}`
         : "没有需要处理的异常项"
     : skipped > 0
       ? `已转换 ${receipt.converted} 项，跳过 ${skipped} 项`
