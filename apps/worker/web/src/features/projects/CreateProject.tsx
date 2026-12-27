@@ -1,6 +1,6 @@
 import { Bot, KeyRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, formatUserError, getSessionGeneration } from "../../api";
+import { formatUserError, getSessionGeneration } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
@@ -24,6 +24,7 @@ import {
 } from "./authoring/EditorWorkspaceChrome";
 import { ProjectAdvancedTab } from "./authoring/ProjectAdvancedTab";
 import { ProjectProfileTab } from "./authoring/ProjectProfileTab";
+import type { useCoverWrites } from "./authoring/useCoverWrites";
 import { useCreateIntent } from "./authoring/useCreateIntent";
 import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
@@ -62,6 +63,7 @@ const emptyForm: ProjectForm = {
 
 export function CreateProject({
   authorId,
+  uploadCoverFile,
   canAuthor = true,
   communityInviteUrl,
   onCreated,
@@ -73,6 +75,7 @@ export function CreateProject({
   onDirtyChange,
 }: {
   authorId: string;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreated: (projectId: string) => void;
@@ -178,18 +181,11 @@ export function CreateProject({
       if (!created || !active()) return;
       if (cover.pending && created.workingVersionId) {
         try {
-          await api.uploadFile(
-            created.project.id,
-            created.workingVersionId,
-            created.rowVersion,
-            "cover",
-            cover.pending.file,
-            {
-              coverPositionX: Number(form.coverPositionX),
-              coverPositionY: Number(form.coverPositionY),
-              coverZoom: Number(form.coverZoom),
-            },
-          );
+          await uploadCoverFile(created.project.id, created.workingVersionId, created.rowVersion, cover.pending.file, {
+            coverPositionX: Number(form.coverPositionX),
+            coverPositionY: Number(form.coverPositionY),
+            coverZoom: Number(form.coverZoom),
+          });
           if (!active()) return;
           cover.clear();
           onDirtyChange?.(false);

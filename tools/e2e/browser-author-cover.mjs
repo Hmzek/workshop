@@ -7,12 +7,53 @@ async function openTab(editor, name) {
     .click();
 }
 
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+// A new project already exists while its first cover is still being uploaded.
+export async function createWithPendingCover(page, create) {
+  const title = await create.getByRole("textbox", { name: "标题", exact: true }).inputValue();
+  await openTab(create, "版本与封面");
+  await create.locator("#create-cover").setInputFiles({ name: "start.png", mimeType: "image/png", buffer: png });
+  await create
+    .getByText(/start\.png/)
+    .first()
+    .waitFor();
+  const release = Promise.withResolvers();
+  const cover = (url) => url.pathname.endsWith("/files/cover");
+  await page.route(
+    cover,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const row = page.locator(".workspace-project-row").filter({ hasText: title });
+  let response;
+  try {
+    [response] = await Promise.all([
+      page.waitForResponse(
+        (res) => new URL(res.url()).pathname === "/api/v1/projects" && res.request().method() === "POST",
+      ),
+      page.waitForRequest((req) => req.method() === "PUT" && cover(new URL(req.url()))),
+      create.getByRole("button", { name: "创建草稿", exact: true }).click(),
+    ]);
+    assert(response.status() === 201, `start project create ${response.status()}`);
+    await page.getByRole("button", { name: "我的项目", exact: true }).click();
+    await page.getByRole("button", { name: "放弃并离开", exact: true }).click();
+    assert(await row.isDisabled(), "wait for the first cover before reopening the newly created draft");
+  } finally {
+    release.resolve();
+  }
+  await row.click();
+  return response.json();
+}
+
 export async function checkImageReplacement(page, editor) {
   await openTab(editor, "封面与展示图");
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
-    "base64",
-  );
   const other = await page.context().newPage();
   try {
     await checkVersionRefresh(other, new URL(page.url()).origin, png);

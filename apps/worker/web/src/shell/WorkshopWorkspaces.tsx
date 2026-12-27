@@ -237,6 +237,7 @@ export function WorkshopWorkspaces({
       <DeferredView key="create" title="新建项目">
         <CreateProject
           key={me.id}
+          uploadCoverFile={coverWrites.upload}
           authorId={me.id}
           canAuthor={canAuthor}
           communityInviteUrl={communityInviteUrl}
