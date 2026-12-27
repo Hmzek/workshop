@@ -80,10 +80,13 @@ export function WorldbookTreeTab({
 
   const effectiveBindings = snapshot?.worldbooks ?? worldbooks;
   const availableBooks = useMemo(() => knownWorldbookNames(effectiveBindings).sort(), [effectiveBindings]);
-  const bookLabels = useMemo(
-    () => whitespaceLabels([...availableBooks, ...(snapshot?.books.map((book) => book.name) ?? [])]),
-    [availableBooks, snapshot?.books],
-  );
+  // An open tree can outlive a migration. Label its entries against both
+  // catalogues without moving any pending edit to the new book.
+  const bookLabels = useMemo(() => {
+    const loaded = snapshot?.books.map((book) => book.name) ?? [];
+    const current = snapshot ? knownWorldbookNames(worldbooks) : [];
+    return whitespaceLabels([...availableBooks, ...loaded, ...current]);
+  }, [availableBooks, snapshot, worldbooks]);
   const effectiveBooks = useMemo(() => resolveEffectiveWorldbooks(effectiveBindings), [effectiveBindings]);
 
   const [selectedBooks, setSelectedBooks] = useState<string[]>(() => resolveEffectiveWorldbooks(worldbooks));
@@ -130,7 +133,7 @@ export function WorldbookTreeTab({
   }, [confirm]);
 
   const loadSnapshot = useCallback(
-    async (booksToLoad: string[]) => {
+    async (booksToLoad: string[], intent: "refresh" | "jump" = "refresh") => {
       if (booksToLoad.length === 0) {
         setError({ message: "请至少勾选一本世界书再加载。", detail: null });
         return;
@@ -139,13 +142,23 @@ export function WorldbookTreeTab({
       setLoading(true);
       setError(null);
       setSaveNotice(null);
-      try {
-        const next = await bridge.snapshotWorldbooks(booksToLoad);
-        if (seq !== loadSeqRef.current) return;
+      const replaceTree = (next: WorldbookManagerSnapshot | null) => {
         setSnapshot(next);
         setPending(new Map());
         setSelectedEntryRef(null);
         setImpactModal(null);
+      };
+      // A failed jump must not leave the previous book editable under the
+      // new selection. The user has already agreed to discard pending edits.
+      if (intent === "jump") replaceTree(null);
+      try {
+        const next = await bridge.snapshotWorldbooks(booksToLoad);
+        if (seq !== loadSeqRef.current) return;
+        replaceTree(next);
+        if (!next.books.length && !next.failures.length) {
+          setSelectedBooks([]);
+          setError({ message: "所选世界书已不可用，请重新选择或回到工坊模组重新扫描。", detail: null });
+        }
         const built = buildWorldbookTree(next.entries, {
           mode: treeMode,
           hideInternal: !showInternalAndControl,
@@ -177,12 +190,13 @@ export function WorldbookTreeTab({
     handledFilterNonce.current = initialProjectFilter.nonce;
     const filterToApply = initialProjectFilter;
     onClearInitialProjectFilter();
-    const targetBooks =
-      filterToApply.worldbook && availableBooks.includes(filterToApply.worldbook)
-        ? [filterToApply.worldbook]
-        : effectiveBooks.length > 0
-          ? effectiveBooks
-          : availableBooks.slice(0, 1);
+    // A prior snapshot cannot tell us whether a newly installed book exists.
+    // Only the host can resolve the exact name requested by the clicked row.
+    const targetBooks = filterToApply.worldbook
+      ? [filterToApply.worldbook]
+      : effectiveBooks.length > 0
+        ? effectiveBooks
+        : availableBooks.slice(0, 1);
 
     void (async () => {
       if (targetBooks.length > 0 && !(await confirmDiscardPending())) return;
@@ -195,7 +209,7 @@ export function WorldbookTreeTab({
       if (targetBooks.length > 0) {
         hasCustomizedBooks.current = true;
         setSelectedBooks(targetBooks);
-        await loadSnapshot(targetBooks);
+        await loadSnapshot(targetBooks, "jump");
       }
     })();
   }, [

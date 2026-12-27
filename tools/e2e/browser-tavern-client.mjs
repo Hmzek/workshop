@@ -60,7 +60,9 @@ export async function runTavernClientCheck(
       localStorage.clear();
       Object.assign(localStorage, { book, regex });
     });
-    await loadClient(page, bundle);
+    await loadClient(page, bundle, () => {
+      window.getWorldbookNames = () => ["Book", "Archive"];
+    });
     await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
     await site.getByRole("button", { name: "开始扫描" }).click();
     const row = site
@@ -68,6 +70,7 @@ export async function runTavernClientCheck(
       .filter({ has: site.getByRole("heading", { name: mixedProject.title, exact: true }) });
     await row.waitFor();
     assert.match(await row.innerText(), /\b1 条世界书.*\b(?:1\/)?1 条正则/);
+    await checkWorldbookJump(page, site, row);
     assert.equal(await page.evaluate(() => window.hostWrites), 0);
     await closePage(page);
   });
@@ -277,6 +280,44 @@ export async function runTavernClientCheck(
       await closePage(page);
     }
   });
+}
+
+async function checkWorldbookJump(page, site, row) {
+  const manager = site.getByRole("tabpanel", { name: "世界书条目" });
+  const entry = manager.getByRole("checkbox", { name: /^(开启|关闭)条目/ });
+  await site.getByRole("tab", { name: "世界书条目" }).click();
+  await manager.getByRole("checkbox", { name: /^Book/ }).uncheck();
+  await manager.getByRole("checkbox", { name: /^Archive/ }).check();
+  // The manager sees only an older copy of the same project while Book is unavailable.
+  await page.evaluate(() => {
+    window.getCharWorldbookNames = () => ({ primary: "Archive", additional: [] });
+    window.getWorldbookNames = () => ["Archive"];
+  });
+  await manager.getByRole("button", { name: "加载所选世界书", exact: true }).click();
+  await manager.getByRole("button", { name: "全部展开" }).click();
+  assert.ok(await entry.isEnabled(), "the older copy starts editable");
+
+  await page.evaluate(() => {
+    window.bookRequests = [];
+    window.addEventListener("message", ({ data }) => {
+      if (data?.type === "cw:wb-snapshot") window.bookRequests.push(data.worldbooks);
+    });
+    window.getWorldbookNames = () => {
+      window.getWorldbookNames = () => ["Archive", "Book"];
+      throw new Error("暂时无法列出世界书");
+    };
+  });
+  const openEntries = async () => {
+    await site.getByRole("tab", { name: "工坊模组" }).click();
+    await row.getByRole("button", { name: "查看条目" }).click();
+  };
+  await openEntries();
+  await manager.getByRole("alert").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.bookRequests), [["Book"]]);
+  assert.equal(await entry.count(), 0, "a failed jump must not leave the older copy editable");
+  await openEntries();
+  await manager.getByRole("listitem").getByRole("button").click();
+  await manager.getByRole("complementary").getByText("世界书：Book", { exact: true }).waitFor();
 }
 
 async function checkMenuRecovery({ browser, check, observePage }, bundle) {
@@ -813,10 +854,11 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
   );
 }
 
-async function loadClient(page, bundle) {
+async function loadClient(page, bundle, setupHost) {
   await page.goto("https://host.site.test/");
   await page.addScriptTag({ path: jqueryScriptPath });
   await page.evaluate(installTavernHost);
+  if (setupHost) await page.evaluate(setupHost);
   await page.evaluate(() => localStorage.setItem("cw_agreement_accepted", "true"));
   await page.addScriptTag({ path: bundle });
   await page.waitForFunction(() => !!window.buttons.命定创意工坊);
