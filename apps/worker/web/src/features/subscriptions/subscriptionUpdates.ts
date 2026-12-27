@@ -122,7 +122,7 @@ export function unrankedAfterRead(
 
 export function useSubscribedProjects(
   me: { id: string } | null,
-  refresh: (id: string) => Promise<void>,
+  refresh: (id: string, confirmedSubscription: boolean) => Promise<void>,
   viewedProject?: SubscriptionTrackable | null,
 ) {
   const userId = me?.id ?? null;
@@ -262,7 +262,7 @@ export function useSubscribedProjects(
         scope,
         items: applySubscription(previous?.scope === scope ? previous.items : EMPTY_ITEMS, edit),
       }));
-      void refresh(projectId);
+      void refresh(projectId, subscribed);
       if (subscribed) {
         markSubscriptionSeen(project);
       } else {

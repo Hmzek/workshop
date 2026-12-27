@@ -13,9 +13,11 @@ type Detail = {
   session: number;
   version: string | null | undefined;
 };
+// A subscription receipt confirms membership, but carries no eligibility or counts.
+type Interaction = Omit<InteractionStateItem, "recommendationEligible"> & { recommendationEligible: boolean | null };
 type InteractionState = {
   detail: Detail;
-  item: InteractionStateItem | null;
+  item: Interaction | null;
   status: "loading" | "ready" | "error" | "unavailable";
   error?: UserFacingError | null;
 };
@@ -33,8 +35,21 @@ export function useProjectInteractions(
   // A write can finish after the detail closes. Only the latest private read for
   // that project can update the catalogue, and never across a change of session.
   const refresh = useCallback(
-    async (id: string) => {
+    async (id: string, confirmedSubscription?: boolean) => {
       if (session !== getSessionGeneration()) return;
+      // The same project may have opened since the write started. Apply the
+      // receipt to that view even if the following private read fails.
+      if (confirmedSubscription !== undefined) {
+        setState((previous) => {
+          if (!previous?.item || previous.detail.projectId !== id || previous.detail.session !== session)
+            return previous;
+          if (previous.item.subscribed === confirmedSubscription) return previous;
+          return {
+            ...previous,
+            item: { ...previous.item, subscribed: confirmedSubscription, recommendationEligible: null },
+          };
+        });
+      }
       const request = api.meState([id]);
       requests.current.set(id, request);
       const current = () => requests.current.get(id) === request && session === getSessionGeneration();
@@ -74,7 +89,7 @@ export function useProjectInteractions(
   }, [detail, refresh]);
   useEffect(reload, [reload]);
 
-  const setInteraction = (update: (value: InteractionStateItem) => InteractionStateItem) => {
+  const setInteraction = (update: (value: Interaction) => Interaction) => {
     setState((previous) =>
       previous?.detail === detail && previous.item ? { ...previous, item: update(previous.item) } : previous,
     );

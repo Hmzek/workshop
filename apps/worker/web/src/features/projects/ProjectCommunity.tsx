@@ -1,4 +1,3 @@
-import type { InteractionStateItem } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
 import { useRef, useState } from "react";
@@ -32,8 +31,6 @@ import {
 import { type ReportDetailExitState, useReportDetailExitState } from "./useDetailExitState";
 import type { ProjectInteractions } from "./useProjectInteractions";
 
-type Interaction = InteractionStateItem;
-
 const COMMUNITY_BTN_CLASS =
   "inline-flex min-h-8.5 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border-strong bg-surface-interactive px-1.5 py-1.5 text-center text-compact text-ink transition-colors hover:enabled:border-accent-border hover:enabled:bg-accent-soft disabled:opacity-50 max-sm:min-h-10 max-sm:gap-1 max-sm:px-1 [&_span]:truncate [&_svg]:size-3.5 [&_svg]:flex-none";
 
@@ -45,14 +42,21 @@ function DiscordMark() {
   );
 }
 
-function recommendationControls(project: ProjectSummary, interaction: Interaction | null, isAuthor: boolean) {
+function recommendationControls(
+  project: ProjectSummary,
+  interaction: ProjectInteractions["interaction"],
+  isAuthor: boolean,
+  isStaff: boolean,
+) {
   // Public details can be cached, so also honor the archive reported by the private interaction state.
   if (project.archivedAt != null || interaction?.archivedAt != null) {
-    return { isArchived: true, canRecommend: false, label: "版本推荐", hint: "作品已归档，无法新增或修改推荐。" };
+    return { canRecommend: false, label: "版本推荐", hint: "作品已归档，无法新增或修改推荐。" };
   }
-  const canRecommend = Boolean(interaction?.recommendationEligible);
+  const canRecommend =
+    interaction?.recommendationEligible === null
+      ? !isAuthor && (isStaff || interaction.subscribed)
+      : Boolean(interaction?.recommendationEligible);
   return {
-    isArchived: false,
     canRecommend,
     label: interaction?.recommendation ? "编辑推荐语" : "写推荐语",
     hint: canRecommend ? null : isAuthor ? "不能推荐自己的项目。" : "订阅作品后即可推荐当前版本。",
@@ -102,7 +106,7 @@ export function ProjectCommunity({
     reload,
     refresh,
   } = interactions;
-  const { isArchived, canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor);
+  const { canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor, isStaff);
   const likeAction = useAsyncAction(onError);
   const subscriptionGuard = useSessionRequestGuard();
   const subscriptionSaving = subscriptionMutations.pendingWrites.has(project.id);
@@ -250,20 +254,9 @@ export function ProjectCommunity({
             }
             const next = !interaction?.subscribed;
             const request = subscriptionGuard.begin();
-            void subscriptionMutations
-              .writeSubscription(project, next)
-              .then((applied) => {
-                if (!applied) return;
-                // Show the confirmed subscription promptly; refresh supplies the server's interaction state.
-                setInteraction((value) => ({
-                  ...value,
-                  subscribed: next,
-                  recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
-                }));
-              })
-              .catch((reason) => {
-                if (request.isCurrent()) onError(formatUserErrorDetail(reason));
-              });
+            void subscriptionMutations.writeSubscription(project, next).catch((reason) => {
+              if (request.isCurrent()) onError(formatUserErrorDetail(reason));
+            });
           }}
         >
           <Bookmark aria-hidden="true" fill={interaction?.subscribed ? "currentColor" : "none"} />
