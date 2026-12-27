@@ -1,4 +1,10 @@
-import type { InstallConflictSelection, InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
+import type {
+  InstallConflictSelection,
+  InstallInstance,
+  InstallIntent,
+  InstallPreview,
+  InstallScan,
+} from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain/conflict-detection";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserErrorDetail, type UserFacingError } from "../../api";
@@ -24,13 +30,14 @@ import {
   INSTALL_WARNING_CLASS,
   INSTALLED_META_CLASS,
 } from "./installDialogStyles";
-import { localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
+import { installReviewMode, localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
 import type { HostWorldbooks as InstallDialogWorldbooks } from "./scanScope";
 import { buildWorldbookGroups, resolveWorldbookTarget } from "./worldbookTarget";
 
 interface InstallDialogContentProps {
   projectTitle: string;
   intent: InstallIntent;
+  source: InstallInstance | null;
   scan: InstallScan | null;
   bridge: Pick<InstallBridge, "preview" | "cancel">;
   projectRequirements?: ConflictProjectRequirements | null;
@@ -261,11 +268,12 @@ function renderReviewButton({
 function InstallSession({
   projectTitle,
   intent,
+  source,
   scan,
   bridge,
   projectRequirements,
   projectTitleMap,
-  installBlock,
+  installBlock: hostBlock,
   worldbooks,
   characterName,
   onConfirm,
@@ -275,19 +283,18 @@ function InstallSession({
   onInspect,
   dialogControlRef,
 }: InstallDialogContentProps) {
-  const instance = scan?.instances.find((item) => item.instanceId === intent.instanceId);
-  const worldbookTarget =
-    (Boolean(intent.files?.worldbook) &&
-      (intent.action === "install" || (intent.action === "update" && !instance?.location.worldbook))) ||
-    intent.action === "migrate";
+  const mode = installReviewMode(intent, source, scan?.instances);
+  const sourceChanged = mode === "rescan";
+  const installBlock = sourceChanged ? "所选副本已变化或不在扫描范围内，请取消后重新扫描。" : hostBlock;
+  const worldbookTarget = mode === "target";
   const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const activeCharacter = characterName ?? scan?.scope.character ?? null;
 
-  const addingWorldbook = intent.action === "update" && worldbookTarget;
+  const addingWorldbook = intent.action === "update" && !source?.location.worldbook;
   const [target, setTarget] = useState(
     addingWorldbook
       ? ""
-      : (intent.targetWorldbook ?? instance?.location.worldbook ?? bookGroups.primary ?? bookGroups.available[0] ?? ""),
+      : (intent.targetWorldbook ?? source?.location.worldbook ?? bookGroups.primary ?? bookGroups.available[0] ?? ""),
   );
   const [create, setCreate] = useState(intent.createWorldbook ?? false);
   const [preview, setPreview] = useState<InstallPreview | null>(null);
@@ -385,16 +392,9 @@ function InstallSession({
       setPreview(null);
       setConflictSelectionState(null);
       setDuplicateSelectionState(null);
-      const next = await bridge.preview(
-        worldbookTarget
-          ? {
-              ...intent,
-              ...choice.options,
-              bindWorldbook: false,
-            }
-          : intent,
-      );
-      if (!active.current || !matchesInstallIntent(intent, next)) {
+      const request = worldbookTarget ? { ...intent, ...choice.options, bindWorldbook: false } : intent;
+      const next = await bridge.preview(request);
+      if (!active.current || !matchesInstallIntent(request, next, source)) {
         await bridge.cancel(next.previewId);
         if (active.current) setError({ message: "预览与所选操作不符，请重新扫描。", detail: null });
         return;
@@ -573,7 +573,7 @@ function InstallSession({
         bookGroups={bookGroups}
         activeCharacter={activeCharacter}
         intent={intent}
-        instance={instance}
+        instance={source ?? undefined}
       />
     ) : null
   ) : (
@@ -635,7 +635,7 @@ function InstallSession({
           </>
         ) : (
           <>
-            {step}
+            {sourceChanged ? null : step}
             {installBlock ? (
               <p className={INSTALL_WARNING_CLASS} role="status">
                 {installBlock}
@@ -675,8 +675,8 @@ function InstallSession({
             <Button type="button" variant={decision.keepStyle} disabled={busy} onClick={() => void close()}>
               {decision.keep}
             </Button>
-            {reviewButton}
-            {preview ? (
+            {sourceChanged ? null : reviewButton}
+            {preview && !sourceChanged ? (
               <Button
                 type="button"
                 variant={decision.confirmStyle}

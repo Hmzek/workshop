@@ -13,7 +13,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
 import { toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
-import { installedCopyChoices } from "../web/src/features/installed/installReview";
+import {
+  installedCopyChoices,
+  installReviewMode,
+  matchesInstallIntent,
+} from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
   createInstallationStateLookup,
@@ -97,6 +101,28 @@ function makeScan(character: string | null, instances: InstallInstance[]): Insta
     instances,
   };
 }
+
+it("distinguishes an update outside the new scan from one that needs its first worldbook", () => {
+  const source = makeInstance({ location: { worldbook: "主世界书", character: null } });
+  const intent: InstallIntent = { action: "update", instanceId: source.instanceId, files: { worldbook: "{}" } };
+  const rules = makeInstance({ location: { worldbook: null, character: "card-a.png" }, entryCount: 0, regexCount: 1 });
+  expect(installReviewMode(intent, source, [])).toBe("rescan");
+  expect(installReviewMode(intent, source, [rules])).toBe("rescan");
+  expect(installReviewMode(intent, rules, [rules])).toBe("target");
+
+  const move: InstallPreview = {
+    previewId: "preview",
+    instanceId: source.instanceId,
+    instance: source,
+    action: "update",
+    target: { ...source.location, worldbook: "另一册" },
+    playerChanges: [],
+    changes: [],
+  };
+  expect(matchesInstallIntent(intent, move, source)).toBe(false);
+  const migrate: InstallIntent = { action: "migrate", instanceId: source.instanceId, targetWorldbook: "另一册" };
+  expect(matchesInstallIntent(migrate, { ...move, action: "migrate" }, source)).toBe(true);
+});
 
 function renderInstallCard(
   entries: ProjectSummary["entries"],

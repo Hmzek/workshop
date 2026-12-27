@@ -26,7 +26,7 @@ export function InstallInstanceChoice({
   setInstanceChoice: (value: { project: ProjectSummary; action: "update" | "uninstall" } | null) => void;
   installing: boolean;
   installBlock: string | null;
-  prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
+  prepareInstall: (project: ProjectSummary, source: InstalledItem["instance"]) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   installedItems: InstalledItem[];
 }) {
@@ -63,7 +63,7 @@ export function InstallInstanceChoice({
               onClick={() => {
                 if (!instanceChoice) return;
                 if (instanceChoice.action === "uninstall") instanceOperation(item, "uninstall");
-                else void prepareInstall(instanceChoice.project, "update", item.instance.instanceId);
+                else void prepareInstall(instanceChoice.project, item.instance);
               }}
             >
               <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">

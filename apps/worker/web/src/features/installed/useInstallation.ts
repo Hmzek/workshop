@@ -246,7 +246,7 @@ export function useInstallation({
         onOpenWorldbookEntries: worldbookManagerSupported ? openWorldbookEntriesForItem : undefined,
         onOpenUnmanagedGroup: worldbookManagerSupported ? openUnmanagedGroup : undefined,
         onUpdate: (item: InstalledItem) => {
-          if (item.project) void host.prepareInstall(item.project, "update", item.instance.instanceId);
+          if (item.project) void host.prepareInstall(item.project, item.instance);
         },
         onUninstall: (item: InstalledItem) => host.instanceOperation(item, "uninstall"),
         onMigrate: (item: InstalledItem) => host.instanceOperation(item, "migrate"),
@@ -261,6 +261,7 @@ export function useInstallation({
               ...selection,
               projectTitle: installTarget.title,
               intent: installTarget.intent,
+              source: installTarget.source,
               scan,
               bridge,
               projectRequirements: installTarget.requirements,

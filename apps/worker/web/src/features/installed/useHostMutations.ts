@@ -93,6 +93,7 @@ export function useHostMutations(host: HostMutationOptions) {
   const [installTarget, setInstallTarget] = useState<{
     title: string;
     intent: InstallIntent;
+    source: InstallInstance | null;
     session: number;
     requirements?: ConflictProjectRequirements | null;
   } | null>(null);
@@ -233,11 +234,7 @@ export function useHostMutations(host: HostMutationOptions) {
     dismissToastByKey(COMPLETION_TOAST_KEY);
     return me;
   }
-  async function prepareInstall(
-    project: ProjectSummary,
-    action: "install" | "update" = "install",
-    instanceId?: string,
-  ): Promise<void> {
+  async function prepareInstall(project: ProjectSummary, source: InstallInstance | null): Promise<void> {
     const user = operationUser();
     if (!user) return;
     const isCurrent = captureOperation(user.id, bridge);
@@ -260,10 +257,11 @@ export function useHostMutations(host: HostMutationOptions) {
       setInstanceChoice(null);
       setInstallTarget({
         title: project.title,
+        source,
         session: getSessionGeneration(),
         intent: {
-          action,
-          instanceId,
+          action: source ? "update" : "install",
+          instanceId: source?.instanceId,
           project: projectMeta,
           files,
         },
@@ -279,7 +277,7 @@ export function useHostMutations(host: HostMutationOptions) {
     }
   }
   function install(project: ProjectSummary): void {
-    void prepareInstall(project);
+    void prepareInstall(project, null);
   }
   function chooseCopy(project: ProjectSummary, action: "update" | "uninstall"): void {
     if (!operationUser()) return;
@@ -289,7 +287,7 @@ export function useHostMutations(host: HostMutationOptions) {
       return;
     }
     if (copies.length > 1) setInstanceChoice({ project, action });
-    else if (action === "update") void prepareInstall(project, action, copies[0]!.instanceId);
+    else if (action === "update") void prepareInstall(project, copies[0]!);
     else instanceOperation({ project, instance: copies[0]!, failed: false }, action);
   }
   function instanceOperation(item: InstalledItem, action: "uninstall" | "migrate"): void {
@@ -297,6 +295,7 @@ export function useHostMutations(host: HostMutationOptions) {
     setInstanceChoice(null);
     setInstallTarget({
       title: item.project?.title ?? "本地已装项目",
+      source: item.instance,
       session: getSessionGeneration(),
       intent: { action, instanceId: item.instance.instanceId },
     });

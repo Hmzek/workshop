@@ -17,7 +17,42 @@ import {
   normalizeVersionLabel,
 } from "./version-match";
 
-export function matchesInstallIntent(intent: InstallIntent, preview: InstallPreview): boolean {
+function sameInstallSource(source: InstallInstance, current: InstallInstance | null): boolean {
+  return (
+    source.instanceId === current?.instanceId &&
+    source.projectId === current.projectId &&
+    source.version === current.version &&
+    source.location.worldbook === current.location.worldbook &&
+    source.location.character === current.location.character
+  );
+}
+
+// A narrower scan can hide a selected copy while its release is downloading.
+// Only a copy that never had a book may need a destination during an update.
+export function installReviewMode(
+  intent: InstallIntent,
+  source: InstallInstance | null,
+  instances: readonly InstallInstance[] | undefined,
+) {
+  if (intent.action !== "install") {
+    if (!source || !instances?.some((current) => sameInstallSource(source, current))) return "rescan";
+    if (intent.action === "migrate") return "target";
+    if (intent.action === "uninstall" || source.location.worldbook) return "preview";
+  }
+  return intent.files?.worldbook ? "target" : "preview";
+}
+
+function expectedBook(intent: InstallIntent, source: InstallInstance) {
+  if (intent.action === "migrate") return intent.targetWorldbook;
+  if (intent.action === "uninstall") return source.location.worldbook;
+  return intent.files?.worldbook ? (source.location.worldbook ?? intent.targetWorldbook) : null;
+}
+
+export function matchesInstallIntent(
+  intent: InstallIntent,
+  preview: InstallPreview,
+  source?: InstallInstance | null,
+): boolean {
   if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
   if (intent.action === "install") {
     const instanceMatches =
@@ -25,6 +60,11 @@ export function matchesInstallIntent(intent: InstallIntent, preview: InstallPrev
     if (!instanceMatches) return false;
     return preview.playerChanges.length === 0 || Boolean(preview.anomalies?.length);
   }
+  if (
+    source &&
+    (!sameInstallSource(source, preview.instance) || preview.target.worldbook !== expectedBook(intent, source))
+  )
+    return false;
   return (
     preview.instanceId === intent.instanceId &&
     preview.instance?.instanceId === intent.instanceId &&
