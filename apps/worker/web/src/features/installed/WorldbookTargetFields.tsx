@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { Input } from "../../components/ui/input";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import { INSTALL_OPTION_CLASS } from "./installDialogStyles";
 import type { WorldbookGroups, WorldbookTarget } from "./worldbookTarget";
 
@@ -23,6 +25,33 @@ export function WorldbookTargetFields({
   activeCharacter,
 }: WorldbookTargetProps) {
   const { value, alreadyBound, options } = choice;
+  const field = useRef<HTMLSelectElement>(null);
+  const [showTarget, setShowTarget] = useState(false);
+  const target = options.createWorldbook ? "" : displayWorldbookName(value);
+
+  // Native selects clip the end of the name, sometimes the only difference
+  // between two targets. Preserve the native picker and repeat long names below.
+  useLayoutEffect(() => {
+    const select = field.current;
+    if (!select || !target) return;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) {
+      setShowTarget(true);
+      return;
+    }
+    const measure = () => {
+      const style = getComputedStyle(select);
+      context.font = style.font;
+      const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+      const arrow = 2 * Number.parseFloat(style.fontSize);
+      setShowTarget(context.measureText(target).width + padding + arrow > select.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(select);
+    return () => observer.disconnect();
+  }, [target]);
+
   return (
     <>
       <label className={INSTALL_OPTION_CLASS}>
@@ -42,6 +71,7 @@ export function WorldbookTargetFields({
         />
       ) : (
         <select
+          ref={field}
           className={INSTALL_SELECT_CLASS}
           aria-label="目标世界书"
           value={value}
@@ -57,16 +87,15 @@ export function WorldbookTargetFields({
               ))}
             </optgroup>
           ))}
-          {value && !bookGroups.available.includes(value) ? <option value={value}>{value}</option> : null}
+          {value && !bookGroups.available.includes(value) ? <option value={value}>{target}</option> : null}
         </select>
       )}
-      {alreadyBound ? (
-        <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
-      ) : (
-        <p className={INSTALL_BOUND_NOTE_CLASS}>
-          如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。
-        </p>
-      )}
+      <p className={INSTALL_BOUND_NOTE_CLASS}>
+        {target && showTarget ? <span className="block [overflow-wrap:anywhere]">目标世界书「{target}」</span> : null}
+        {alreadyBound
+          ? `该世界书已绑定到当前角色卡「${activeCharacter}」，无需重复绑定。`
+          : "如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。"}
+      </p>
     </>
   );
 }
