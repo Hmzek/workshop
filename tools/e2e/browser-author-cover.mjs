@@ -398,6 +398,31 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
     },
   });
   assert(committed.ok, `the original upload eventually commits (HTTP ${committed.status})`);
+  // A newer collection edit takes precedence over opening the project, not over its cover receipt.
+  const release = Promise.withResolvers();
+  await page.route(
+    "**/me/projects",
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const dialog = page.getByRole("dialog", { name: "新建作品合集" });
+  const name = dialog.getByRole("textbox", { name: /合集名称/ });
+  try {
+    await Promise.all([page.waitForRequest("**/me/projects"), row.click()]);
+    await page.getByRole("button", { name: "新建合集", exact: true }).click();
+    await name.fill("留在当前合集");
+  } finally {
+    release.resolve();
+  }
+  await row.getByText("核对封面状态并打开").waitFor({ state: "hidden" });
+  assert(
+    (await dialog.isVisible()) && (await name.inputValue()) === "留在当前合集",
+    "late cover read lost collection edits",
+  );
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await row.click();
   await editor.waitFor();
   await openTab(editor, "封面与展示图");

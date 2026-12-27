@@ -67,6 +67,7 @@ export function MyProjects({
     initialTabNonce,
     checkCover,
     coverControls,
+    setCollectionDialogOpen,
     dirty,
     setDirty,
     returnedId,
@@ -324,6 +325,7 @@ export function MyProjects({
           </section>
 
           <CollectionsManager
+            onDialogOpenChange={setCollectionDialogOpen}
             onDirtyChange={setCollectionDirty}
             canAuthor={canAuthor}
             projects={items}

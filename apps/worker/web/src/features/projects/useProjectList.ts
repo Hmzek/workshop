@@ -45,12 +45,25 @@ function useProjectSelection(
   const initialSelection = useRef(initialSelectedId);
   const initialSelectionTab = useRef(initialSelectedTab);
   const lastInitialNonce = useRef<number | undefined>(undefined);
-  const selectionNonceRef = useRef(0);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const openingRequest = useRef(0);
+  const collectionDialogOpen = useRef(false);
+  const cancelPendingOpen = useCallback(() => {
+    initialSelection.current = null;
+    openingRequest.current += 1;
+  }, []);
+  // A later dialog takes priority over both automatic and manual project opens.
+  // Let the read finish so the row can still show the latest cover.
+  const setCollectionDialogOpen = useCallback(
+    (open: boolean) => {
+      collectionDialogOpen.current = open;
+      if (open) cancelPendingOpen();
+    },
+    [cancelPendingOpen],
+  );
   useEffect(
     () => () => {
       openingRequest.current += 1;
@@ -69,10 +82,12 @@ function useProjectSelection(
     [listed, writes, session],
   );
   useEffect(() => {
+    if (collectionDialogOpen.current) return;
     if (
       initialSelectedId &&
       (initialSelectedNonce === undefined || initialSelectedNonce !== lastInitialNonce.current)
     ) {
+      cancelPendingOpen();
       lastInitialNonce.current = initialSelectedNonce;
       initialSelection.current = initialSelectedId;
       initialSelectionTab.current = initialSelectedTab;
@@ -83,10 +98,9 @@ function useProjectSelection(
     if (!item) return;
     const write = writes.get(item.project.id);
     if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
-    initialSelection.current = null;
-    const targetTab = initialSelectionTab.current;
+    cancelPendingOpen();
+    const target = { id: item.project.id, tab: initialSelectionTab.current, nonce: openingRequest.current };
     if (selectedIdRef.current && selectedIdRef.current !== item.project.id && dirtyRef.current) {
-      const request = ++openingRequest.current;
       void confirm({
         title: "放弃未保存的修改并切换项目？",
         description: "当前项目还有未保存的修改或未上传的文件，切换后这些内容会丢失。",
@@ -94,17 +108,14 @@ function useProjectSelection(
         tone: "danger",
         dedupeKey: `switch-project:${item.project.id}`,
       }).then((ok) => {
-        if (!ok || openingRequest.current !== request || session !== getSessionGeneration()) return;
+        if (!ok || openingRequest.current !== target.nonce || session !== getSessionGeneration()) return;
         setDirty(false);
-        selectionNonceRef.current += 1;
-        select({ id: item.project.id, tab: targetTab, nonce: selectionNonceRef.current });
+        select(target);
       });
       return;
     }
-    openingRequest.current += 1;
-    selectionNonceRef.current += 1;
-    select({ id: item.project.id, tab: targetTab, nonce: selectionNonceRef.current });
-  }, [confirm, initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
+    select(target);
+  }, [cancelPendingOpen, confirm, initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
   function controls(item: AuthorProject) {
     const id = item.project.id;
     const candidate = writes.get(id);
@@ -114,36 +125,33 @@ function useProjectSelection(
       uploading: status === "pending",
       status: status === "pending" ? "封面保存中…" : status === "read" ? "核对封面状态并打开" : null,
       activate: () => {
-        if (status === "pending") return;
-        initialSelection.current = null;
-        const request = ++openingRequest.current;
+        if (status === "pending" || collectionDialogOpen.current) return;
+        cancelPendingOpen();
+        const target = { id, tab: "profile" as const, nonce: openingRequest.current };
+        const current = () => openingRequest.current === target.nonce && session === getSessionGeneration();
         if (status === "read" && write) {
           void coverWrites.reconcile(id, write).then((snapshot) => {
-            if (openingRequest.current !== request || session !== getSessionGeneration()) return;
+            if (!current()) return;
             if (snapshot && snapshot.rowVersion >= confirmedDraftVersion(id)) {
-              selectionNonceRef.current += 1;
-              select({ id, tab: "profile", nonce: selectionNonceRef.current });
+              select(target);
             } else onError("无法读取已保存的封面状态，请重试。");
           });
         } else if (needsDraftRead(item)) {
           void readDraft(id)
             .then((snapshot) => {
-              if (openingRequest.current !== request || session !== getSessionGeneration()) return;
+              if (!current()) return;
               if (!snapshot || snapshot.rowVersion < Math.max(item.rowVersion, confirmedDraftVersion(id))) {
                 onError("暂时无法核对草稿，请稍后再试。");
                 return;
               }
               onRead(snapshot);
-              selectionNonceRef.current += 1;
-              select({ id, tab: "profile", nonce: selectionNonceRef.current });
+              select(target);
             })
             .catch(() => {
-              if (openingRequest.current === request && session === getSessionGeneration())
-                onError("读取草稿失败，请稍后重试。");
+              if (current()) onError("读取草稿失败，请稍后重试。");
             });
         } else {
-          selectionNonceRef.current += 1;
-          select({ id, tab: "profile", nonce: selectionNonceRef.current });
+          select(target);
         }
       },
     };
@@ -170,6 +178,8 @@ function useProjectSelection(
   return {
     items,
     controls,
+    setCollectionDialogOpen,
+    cancelPendingOpen,
     selected,
     projectMissing: !!selected && !selectedRow,
     reconcileSelection,
@@ -353,6 +363,8 @@ export function useProjectList({
   const {
     items,
     controls: coverControls,
+    setCollectionDialogOpen,
+    cancelPendingOpen,
     selected,
     projectMissing,
     reconcileSelection,
@@ -523,6 +535,7 @@ export function useProjectList({
   };
 
   function returnToList() {
+    cancelPendingOpen();
     setReturnedId(selectedId);
     setDirty(false);
     clearSelection();
@@ -536,6 +549,7 @@ export function useProjectList({
     initialTabNonce,
     checkCover,
     coverControls,
+    setCollectionDialogOpen,
     dirty,
     setDirty,
     returnedId,

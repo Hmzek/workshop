@@ -1,5 +1,6 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
+import { useLayoutEffect } from "react";
 import type { AuthorProject, UserFacingError } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -76,7 +77,11 @@ export function CollectionProjectsFieldset({
   );
 }
 
-export function CollectionsManager({ projects, ...options }: CollectionManagerOptions & { projects: AuthorProject[] }) {
+export function CollectionsManager({
+  projects,
+  onDialogOpenChange,
+  ...options
+}: CollectionManagerOptions & { projects: AuthorProject[]; onDialogOpenChange: (open: boolean) => void }) {
   const {
     canAuthor = true,
     collections,
@@ -107,6 +112,12 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
     confirmDelete,
   } = useCollectionManager(options);
   const { editing, title, description, selectedIds, conflict } = draft;
+  const dialogOpen = editing !== null || deleting !== null;
+  useLayoutEffect(() => {
+    if (!dialogOpen) return;
+    onDialogOpenChange(true);
+    return () => onDialogOpenChange(false);
+  }, [dialogOpen, onDialogOpenChange]);
   const staleError = collectionsError ?? projectsError;
   return (
     <section className="min-w-0 text-sm text-ink" aria-labelledby="author-collections-heading">
