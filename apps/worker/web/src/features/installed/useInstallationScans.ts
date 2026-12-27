@@ -42,14 +42,15 @@ export function useInstallationScans({
   const [repairReceipt, setRepairReceipt] = useState<AmbiguousRepairReceipt | null>(null);
   const conversion = receiptForScan(conversionReceipt, currentScan);
   const repair = receiptForScan(repairReceipt, currentScan);
+  const scanWritePending = converting || repairing;
   const scanWriteBlock =
-    !converting && !repairing && (conversion?.refreshed === false || repair?.refreshed === false)
-      ? "上次操作后未能核实扫描结果，请重新扫描后再操作。"
+    !scanWritePending && (conversion?.refreshed === false || repair?.refreshed === false)
+      ? "上次操作后未能核实扫描结果，请在「已安装」重新扫描后再操作。"
       : null;
 
   const [scanning, setScanning] = useState(false);
   // Retrying project details can also request a scan. Leave the follow-up read to the pending write.
-  const scanBusy = converting || repairing || scanning;
+  const scanBusy = scanWritePending || scanning;
   // A different character or a superseding scan retires the request. A manager
   // save changes the contents, but the same books still need to be read.
   const scanGeneration = useRef(0);
@@ -173,6 +174,7 @@ export function useInstallationScans({
     scanning,
     converting,
     conversionReceipt: conversion,
+    scanWritePending,
     scanWriteBlock,
     convertLegacy,
     repairing,

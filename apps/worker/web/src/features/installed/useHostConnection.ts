@@ -153,7 +153,7 @@ export function useHostConnection({
     },
     [hostOrigin, postToHost, tracker],
   );
-  const { invalidateScan, markManagerSave, clearReceipts, ...scanActions } = useInstallationScans({
+  const { invalidateScan, markManagerSave, clearReceipts, scanWriteBlock, ...scanActions } = useInstallationScans({
     bridge,
     currentScan: context?.installationScan,
     getInstallBlock,
@@ -187,7 +187,8 @@ export function useHostConnection({
   }
   const mutations = useHostMutations({
     instances: context?.installationScan?.instances,
-    getInstallBlock,
+    getInstallBlock: () =>
+      getInstallBlock() ?? (scanActions.scanWritePending ? "正在转换或修复酒馆内容，请稍后重试。" : scanWriteBlock),
     getClientAuth,
     bridge,
     me,
@@ -307,7 +308,7 @@ export function useHostConnection({
     connectionStatus,
     connectionLabel,
     connectionTitle,
-    installBlock,
+    installBlock: installBlock ?? scanWriteBlock,
     postToHost,
     requestHostContext,
     prepareInstallInspection,

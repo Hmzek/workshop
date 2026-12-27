@@ -195,8 +195,7 @@ export function useInstallation({
     scan && context?.characterAvatar !== undefined && context.characterAvatar !== scan.scope.character;
   const installedAvailable = embedded || Boolean(context?.connected);
   const confirmation = installTarget?.confirmation;
-  const installing = host.installing || installTarget !== null;
-  const mutating = installing || host.converting || host.repairing;
+  const mutating = host.installing || installTarget !== null || host.scanWritePending;
   const onHostMutated = host.markHostMutated;
   const { runBatchInstall, runBatchUpdate, ensureBatchLogin } = host.batchActions;
   return {
@@ -205,7 +204,7 @@ export function useInstallation({
     installedWorldbook: (id: string) => formatInstalledWorldbook(context, id),
     projectActions: {
       installationState: host.installationState,
-      installing,
+      installing: mutating,
       onInstall: host.install,
       onUpdate: host.requestUpdate,
       onUninstall: host.requestUninstall,
@@ -235,7 +234,6 @@ export function useInstallation({
       panel: {
         worldbooks,
         ...selection,
-        installBlock: installBlock ?? host.scanWriteBlock,
         items: installedItems,
         scan,
         error: hostError.message,
