@@ -875,7 +875,7 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
           }
         });
         const legacyV2 = await publishNextBatchVersion(api, legacy.id, legacy.title, "legacy-v2");
-        await waitForBatchVersions(api, { [legacy.id]: legacyV2 });
+        await waitForBatchVersions(api, { [first.id]: firstV2, [second.id]: secondV2, [legacy.id]: legacyV2 });
 
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
