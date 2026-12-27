@@ -24,6 +24,7 @@ import {
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
+import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import { filterRegexSummaries } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
@@ -436,6 +437,21 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
 });
 
 describe("selecting among historical copies", () => {
+  it("labels a single scanned copy against every available book without changing its identity", () => {
+    const instance = makeInstance({ location: { worldbook: "远洋  航线", character: null } });
+    const books = buildWorldbookGroups({ available: ["远洋 航线", "远洋  航线"] });
+    const [choice] = installedCopyChoices(
+      [{ instance }],
+      { publishedVersionId: "next", versionLabel: "3" },
+      books.displayBook,
+    );
+    expect(choice?.label).toContain("远洋〔2个空格〕航线");
+    expect(choice?.item.instance).toBe(instance);
+    const refreshed = buildWorldbookGroups({ available: ["远洋 航线"] }, ["远洋  航线"]);
+    expect(refreshed.displayBook(instance.location.worldbook)).toBe("远洋〔2个空格〕航线");
+    expect(refreshed.available).toEqual(["远洋 航线"]);
+  });
+
   it("distinguishes same-card copies using local versions, or stable references when their descriptions coincide", () => {
     const project = { publishedVersionId: "next", versionLabel: "3" };
     const choices = (versions: string[]) =>
@@ -515,6 +531,7 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
     const markup = renderToStaticMarkup(
       createElement(Installed, {
         scan: makeFullScan(unmanagedGroups),
+        bookGroups: buildWorldbookGroups(null),
         worldbooks: null,
         characterName: "主角",
         items: [],

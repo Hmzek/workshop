@@ -16,7 +16,10 @@ function distinctBookLabels(names: string[]) {
   for (const [key, group] of groups) {
     if (group.length === 1) continue;
     for (const name of group) {
-      if (name === key) continue;
+      if (name === key) {
+        labels.set(name, name);
+        continue;
+      }
       let label = name.replace(/^ +| +$| {2,}|[\t\n\r\f]/g, (run) => `〔${whitespace[run] ?? `${run.length}个空格`}〕`);
       // A real book can itself be called “〔空格〕Other”.
       while (reserved.has(label)) label = `空白已标 · ${label}`;
@@ -27,12 +30,14 @@ function distinctBookLabels(names: string[]) {
   return labels;
 }
 
-export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefined) {
+export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefined, scanned: readonly string[] = []) {
   const primary = worldbooks?.primary ?? null;
   const additional = new Set(worldbooks?.additional ?? []);
   const chat = worldbooks?.chat ?? null;
   const available = [...new Set(worldbooks?.available ?? [])];
-  const labels = distinctBookLabels(available);
+  // Use the whole host list, even when the scan or confirmation contains just one copy.
+  // Old scan names can help distinguish receipts but must never become selectable targets.
+  const labels = distinctBookLabels([...new Set([...available, ...scanned])]);
   const displayBook = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
   const bound: Array<{ name: string; label: string }> = [];
   const unbound: Array<{ name: string; label: string }> = [];
@@ -53,10 +58,14 @@ export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefin
     { label: "当前角色卡 / 聊天世界书", options: bound },
     { label: "未绑定世界书", options: unbound },
   ].filter((group) => group.options.length > 0);
-  return { primary, additional, available, optionGroups, displayBook };
+  const receiptTitle = (title: string, name: string | null) =>
+    name && labels.has(name) ? `${title} · 世界书「${displayBook(name)}」` : title;
+  return { primary, additional, available, optionGroups, displayBook, receiptTitle };
 }
 
 export type WorldbookGroups = ReturnType<typeof buildWorldbookGroups>;
+export type DisplayBook = WorldbookGroups["displayBook"];
+export type BookLabels = Pick<WorldbookGroups, "displayBook" | "receiptTitle">;
 
 // A host book name is an exact identifier. Only new names are typed text.
 // Single installs may preview a missing target. The batch picker only offers

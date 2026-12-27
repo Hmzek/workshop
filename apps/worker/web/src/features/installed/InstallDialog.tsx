@@ -31,8 +31,7 @@ import {
   INSTALLED_META_CLASS,
 } from "./installDialogStyles";
 import { installReviewMode, localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
-import type { HostWorldbooks as InstallDialogWorldbooks } from "./scanScope";
-import { buildWorldbookGroups, resolveWorldbookTarget } from "./worldbookTarget";
+import { resolveWorldbookTarget, type WorldbookGroups } from "./worldbookTarget";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -43,7 +42,7 @@ interface InstallDialogContentProps {
   projectRequirements?: ConflictProjectRequirements | null;
   projectTitleMap?: ReadonlyMap<string, string>;
   installBlock: string | null;
-  worldbooks?: InstallDialogWorldbooks | null;
+  bookGroups: WorldbookGroups;
   characterName?: string | null;
   onConfirm: InstallBridge["confirm"];
   onFinish: (result: InstallCompletion) => void;
@@ -174,6 +173,7 @@ function useUninstallOverrideHint({
 }
 
 function InstallUncertainView({
+  displayBook,
   label,
   projectTitle,
   preview,
@@ -185,6 +185,7 @@ function InstallUncertainView({
   projectTitle: string;
   preview: InstallPreview;
   uncertain: UncertainInstallError;
+  displayBook: WorldbookGroups["displayBook"];
   onClose: () => void;
   onInspect: () => void;
 }) {
@@ -202,7 +203,7 @@ function InstallUncertainView({
         </div>
         <p className={INSTALLED_META_CLASS}>
           {books.length
-            ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
+            ? `在「已安装」勾选世界书「${books.map(displayBook).join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
             : "请在原角色卡中打开「已安装」并重新扫描。"}
         </p>
       </DialogBody>
@@ -274,7 +275,7 @@ function InstallSession({
   projectRequirements,
   projectTitleMap,
   installBlock: hostBlock,
-  worldbooks,
+  bookGroups,
   characterName,
   onConfirm,
   onFinish,
@@ -287,7 +288,6 @@ function InstallSession({
   const sourceChanged = mode === "rescan";
   const installBlock = sourceChanged ? "所选副本已变化或不在扫描范围内，请取消后重新扫描。" : hostBlock;
   const worldbookTarget = mode === "target";
-  const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const activeCharacter = characterName ?? scan?.scope.character ?? null;
 
   const addingWorldbook = intent.action === "update" && !source?.location.worldbook;
@@ -552,6 +552,7 @@ function InstallSession({
   if (uncertain && preview) {
     return (
       <InstallUncertainView
+        displayBook={bookGroups.displayBook}
         label={label}
         projectTitle={projectTitle}
         preview={preview}

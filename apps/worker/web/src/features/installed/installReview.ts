@@ -172,6 +172,7 @@ function repeatedValues(values: string[]) {
 export function installedCopyChoices<T extends { instance: InstallInstance }>(
   items: T[],
   project: Pick<ProjectSummary, "publishedVersionId" | "versionLabel">,
+  displayBook = plainBook,
 ) {
   const current = project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
   const choices = items.map((item) => {
@@ -186,7 +187,7 @@ export function installedCopyChoices<T extends { instance: InstallInstance }>(
           : hasPublishedUpdate(instance, project)
             ? `待更新（线上最新 ${current}）`
             : "本地已装版本";
-    return { item, label: `${installedCopyLabel(instance)} · ${version}` };
+    return { item, label: `${installedCopyLabel(instance, displayBook)} · ${version}` };
   });
   let duplicates = repeatedValues(choices.map(({ label }) => label));
   if (!duplicates.size) return choices;

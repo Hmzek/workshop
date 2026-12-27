@@ -186,15 +186,19 @@ export function useHostMutations(host: HostMutationOptions) {
   }
 
   function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptions = {}) {
+    const { bookLabels } = options;
     const allowBaselineUnknown = options.allowBaselineUnknown === true;
     const allowLocalChanged = options.allowLocalChanged === true;
     return runBatch("批量更新", options, (bridge, isCancelled) =>
       items.map(({ instance, project }) => ({
         id: instance.instanceId,
-        title: project?.title ?? "未知工坊项目",
+        title: project
+          ? (bookLabels?.receiptTitle(project.title, instance.location.worldbook) ?? project.title)
+          : "未知工坊项目",
         run: async () =>
           project
             ? updateBatchItem(instance, () => loadBatchProject(project), bridge, isCancelled, {
+                bookLabels,
                 allowBaselineUnknown,
                 allowLocalChanged,
               })

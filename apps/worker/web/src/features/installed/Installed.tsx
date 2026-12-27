@@ -32,6 +32,7 @@ import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationP
 import { type HostWorldbooks, resolveScanScope } from "./scanScope";
 import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
 import { hasPublishedUpdate } from "./version-match";
+import type { DisplayBook, WorldbookGroups } from "./worldbookTarget";
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
@@ -74,6 +75,7 @@ function formatCharacterCardName(name: string | null | undefined): string {
 function ScanScopePicker({
   worldbooks,
   availableBooks,
+  displayBook,
   characterBooks,
   selectedWorldbooks,
   customSelection,
@@ -85,6 +87,7 @@ function ScanScopePicker({
 }: {
   worldbooks: HostWorldbooks;
   availableBooks: string[];
+  displayBook: DisplayBook;
   characterBooks: string[];
   selectedWorldbooks: string[];
   customSelection: string[] | null;
@@ -98,8 +101,12 @@ function ScanScopePicker({
   const additionalSet = useMemo(() => new Set(worldbooks.additional ?? []), [worldbooks]);
   const filteredBooks = useMemo(() => {
     const query = bookFilter.trim().toLowerCase();
-    return query ? availableBooks.filter((name) => name.toLowerCase().includes(query)) : availableBooks;
-  }, [availableBooks, bookFilter]);
+    return query
+      ? availableBooks.filter(
+          (name) => name.toLowerCase().includes(query) || displayBook(name).toLowerCase().includes(query),
+        )
+      : availableBooks;
+  }, [availableBooks, bookFilter, displayBook]);
   const isAllSelected = customSelection !== null && selectedWorldbooks.length === availableBooks.length;
   const isNoneSelected = customSelection !== null && selectedWorldbooks.length === 0;
 
@@ -164,6 +171,7 @@ function ScanScopePicker({
             <div className="grid max-h-55 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-2.5 gap-y-1.5 overflow-y-auto p-0.5">
               {filteredBooks.map((name) => {
                 const checked = selectedWorldbooks.includes(name);
+                const title = displayBook(name);
                 const isPrimary = worldbooks.primary === name;
                 const isAdditional = additionalSet.has(name);
                 const isChat = Boolean(worldbooks.chat && worldbooks.chat === name);
@@ -176,7 +184,9 @@ function ScanScopePicker({
                     )}
                   >
                     <input type="checkbox" checked={checked} onChange={() => onToggle(name)} disabled={disabled} />
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    <span className={clsx("min-w-0 flex-1", title === name ? "truncate" : "[overflow-wrap:anywhere]")}>
+                      {title}
+                    </span>
                     {isPrimary ? (
                       <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
                         主世界书
@@ -223,6 +233,7 @@ function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
 }
 
 function InstalledScopeSummary({
+  displayBook,
   scan,
   installBlock,
   scanning,
@@ -236,6 +247,7 @@ function InstalledScopeSummary({
   onReinstall,
 }: {
   scan: InstallScan;
+  displayBook: DisplayBook;
   installBlock: string | null;
   scanning: boolean;
   mutating: boolean;
@@ -256,7 +268,7 @@ function InstalledScopeSummary({
     >
       <h2 className="m-0 text-sm text-ink">本次已扫描范围</h2>
       <p>
-        世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
+        世界书：{scan.scope.worldbooks.map(displayBook).join("、") || "无"} · 当前角色卡：
         {formatCharacterCardName(scan.scope.character)}
       </p>
       <p className="m-0 text-sm leading-[1.55] text-muted">转换旧格式或清理异常项前请先备份相关世界书。</p>
@@ -306,21 +318,29 @@ function InstalledScopeSummary({
   );
 }
 
-function formatBatchItemLocation(item: InstalledItem): string {
+function formatBatchItemLocation(item: InstalledItem, displayBook: DisplayBook): string {
   const parts: string[] = [];
-  if (item.instance.location.worldbook) parts.push(item.instance.location.worldbook);
+  if (item.instance.location.worldbook) parts.push(displayBook(item.instance.location.worldbook));
   if (item.instance.location.character) parts.push(item.instance.location.character);
   return parts.length > 0 ? parts.join(" · ") : "当前位置";
 }
 
-function BatchUpdateItemList({ items, muted = false }: { items: InstalledItem[]; muted?: boolean }) {
+function BatchUpdateItemList({
+  items,
+  displayBook,
+  muted = false,
+}: {
+  items: InstalledItem[];
+  displayBook: DisplayBook;
+  muted?: boolean;
+}) {
   return (
     <ul className={BATCH_LIST_CLASS}>
       {items.map((item) => (
         <li key={item.instance.instanceId} className={clsx(BATCH_ITEM_ROW_CLASS, muted && "opacity-75")}>
           <span className="font-medium text-ink [overflow-wrap:anywhere]">{item.project?.title ?? "未知工坊项目"}</span>
           <span className="min-w-0 text-xs text-dim [overflow-wrap:anywhere]">
-            {formatBatchItemLocation(item)}
+            {formatBatchItemLocation(item, displayBook)}
             {item.project?.versionLabel ? ` → v${item.project.versionLabel.replace(/^v/i, "")}` : ""}
           </span>
         </li>
@@ -339,11 +359,13 @@ function keyUnmanagedEntryNames(entryNames: readonly string[]): Array<{ name: st
 }
 
 function UnmanagedWorkshopSection({
+  displayBook,
   groups,
   onOpenUnmanagedGroup,
   onSearchWorkshop,
 }: {
   groups: readonly InstallUnmanagedGroup[];
+  displayBook: DisplayBook;
   onOpenUnmanagedGroup?: (group: InstallUnmanagedGroup) => void;
   onSearchWorkshop?: (query: string) => void;
 }) {
@@ -365,7 +387,7 @@ function UnmanagedWorkshopSection({
         {groups.map((group) => {
           const isWorldbook = group.kind === "worldbook";
           const locationText = isWorldbook
-            ? `世界书：${group.location.worldbook ?? "未知"}`
+            ? `世界书：${displayBook(group.location.worldbook) || "未知"}`
             : `角色卡：${group.location.character ?? "当前角色"}`;
           return (
             <li
@@ -435,6 +457,7 @@ function UnmanagedWorkshopSection({
 }
 
 export function Installed({
+  bookGroups: { displayBook },
   scan,
   worldbooks,
   characterName,
@@ -467,6 +490,7 @@ export function Installed({
 }: {
   scan: InstallScan | null;
   worldbooks?: HostWorldbooks | null;
+  bookGroups: WorldbookGroups;
   characterName?: string | null;
   items: InstalledItem[];
   installBlock: string | null;
@@ -643,7 +667,7 @@ export function Installed({
       {scan && legacyBookItems.length > 0 && !legacyBannerDismissed ? (
         <LegacyMigrationBanner
           count={legacyBookItems.length}
-          worldbooks={legacyWorldbooks}
+          worldbooks={legacyWorldbooks.map(displayBook)}
           converting={converting}
           disabled={Boolean(installBlock) || scanning || mutating || converting || batch.running}
           onOpen={() => openLegacyMigrationDialog(legacyWorldbooks)}
@@ -654,6 +678,7 @@ export function Installed({
         <ScanScopePicker
           worldbooks={worldbooks}
           availableBooks={availableBooks}
+          displayBook={displayBook}
           characterBooks={characterBooks}
           selectedWorldbooks={selectedWorldbooks}
           customSelection={customSelection}
@@ -669,6 +694,7 @@ export function Installed({
       ) : null}
       {scan ? (
         <InstalledScopeSummary
+          displayBook={displayBook}
           scan={scan}
           installBlock={installBlock}
           scanning={scanning}
@@ -714,6 +740,7 @@ export function Installed({
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {visibleItems.map((item) => (
             <InstalledRow
+              displayBook={displayBook}
               key={item.instance.instanceId}
               item={item}
               overviewStats={overviewStats}
@@ -730,6 +757,7 @@ export function Installed({
       )}
       {!loading && scan?.unmanaged && scan.unmanaged.length > 0 ? (
         <UnmanagedWorkshopSection
+          displayBook={displayBook}
           groups={scan.unmanaged}
           onOpenUnmanagedGroup={onOpenUnmanagedGroup}
           onSearchWorkshop={onSearchWorkshop}
@@ -737,7 +765,7 @@ export function Installed({
       ) : null}
       {legacyDialogBooks ? (
         <LegacyMigrationDialog
-          worldbooks={legacyDialogBooks}
+          worldbooks={legacyDialogBooks.map(displayBook)}
           converting={converting}
           onClose={() => setLegacyDialogBooks(null)}
           onConfirm={confirmLegacyMigration}
@@ -771,7 +799,7 @@ export function Installed({
             {batchPlan.clean.length > 0 ? (
               <section className="flex flex-col gap-2" aria-label="可安全批量更新">
                 <h3 className="m-0 text-sm font-semibold text-ink">可安全批量更新（{batchPlan.clean.length}）</h3>
-                <BatchUpdateItemList items={batchPlan.clean} />
+                <BatchUpdateItemList displayBook={displayBook} items={batchPlan.clean} />
               </section>
             ) : null}
             {batchPlan.baselineUnknown.length > 0 ? (
@@ -798,7 +826,11 @@ export function Installed({
                     个无法核对本地修改的模组（将直接替换为最新版本，不保留手改）
                   </span>
                 </label>
-                <BatchUpdateItemList items={batchPlan.baselineUnknown} muted={!includeBaselineUnknown} />
+                <BatchUpdateItemList
+                  displayBook={displayBook}
+                  items={batchPlan.baselineUnknown}
+                  muted={!includeBaselineUnknown}
+                />
               </section>
             ) : null}
             {batchPlan.localChanged.length > 0 ? (
@@ -825,7 +857,11 @@ export function Installed({
                     个有本地修改的模组（将直接替换为最新版本，不保留手改）
                   </span>
                 </label>
-                <BatchUpdateItemList items={batchPlan.localChanged} muted={!includeLocalChanged} />
+                <BatchUpdateItemList
+                  displayBook={displayBook}
+                  items={batchPlan.localChanged}
+                  muted={!includeLocalChanged}
+                />
               </section>
             ) : null}
             {selectedUpdateItems.length === 0 ? (

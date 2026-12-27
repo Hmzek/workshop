@@ -19,8 +19,7 @@ import {
 } from "../../components/ui/workspace-styles";
 import { useBatchTask } from "../installed/BatchResults";
 import type { BatchInstallOptions, BatchOperationSummary } from "../installed/batchQueue";
-import type { HostWorldbooks } from "../installed/scanScope";
-import { buildWorldbookGroups, resolveWorldbookTarget } from "../installed/worldbookTarget";
+import { resolveWorldbookTarget, type WorldbookGroups } from "../installed/worldbookTarget";
 import { projectCoverStyle } from "../projects/projectCoverStyle";
 import { projectDate } from "../projects/projectDate";
 import { BatchInstallDialog } from "./BatchInstallDialog";
@@ -40,7 +39,7 @@ export function Subscriptions({
   subscriptions,
   installedAvailable = false,
   installBlock = null,
-  worldbooks = null,
+  bookGroups,
   characterName = null,
   batchCharacter = null,
   installing = false,
@@ -52,7 +51,7 @@ export function Subscriptions({
   subscriptions: ReturnType<typeof useSubscribedProjects>;
   installedAvailable?: boolean;
   installBlock?: string | null;
-  worldbooks?: HostWorldbooks | null;
+  bookGroups: WorldbookGroups;
   characterName?: string | null;
   batchCharacter?: string | null;
   installing?: boolean;
@@ -115,7 +114,6 @@ export function Subscriptions({
     setOnlyUpdated(false);
   }
 
-  const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const target = resolveWorldbookTarget(form.targetWorldbook, form.createWorldbook, bookGroups, characterName, "batch");
   const selectedProjects = useMemo(
     () => selectedSubscriptions(sortedSubscribedItems, form.selectedIds),

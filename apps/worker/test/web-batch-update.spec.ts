@@ -7,6 +7,7 @@ import {
   selectBatchUpdateItems,
   updateBatchItem,
 } from "../web/src/features/installed/batchUpdate";
+import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import { InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
 
 const installed: InstallInstance = {
@@ -351,6 +352,30 @@ describe("batch write boundary", () => {
       expect(result.notRun).toEqual([]);
       expect(c.onCompleted).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("uses the same disambiguated book for skipped and uncertain updates, without changing the preview target", async () => {
+    const bookLabels = buildWorldbookGroups({ available: ["港湾", " 港湾", "孤岛"] });
+    const copy = { ...installed, location: { worldbook: " 港湾", character: null } };
+    const title = bookLabels.receiptTitle("灯塔", copy.location.worldbook);
+    expect(title).toContain("〔空格〕港湾");
+    expect(title).not.toBe(bookLabels.receiptTitle("灯塔", "港湾"));
+    expect(bookLabels.receiptTitle("灯塔", "孤岛")).toBe("灯塔");
+    const bridge = host({ instance: copy, target: copy.location });
+    const c = controls();
+    const run = (item: InstallInstance) => updateBatchItem(item, load, bridge, c.isCancelled, { bookLabels });
+    expect(await run({ ...copy, state: "localChanged" })).toMatchObject({
+      status: "skipped",
+      detail: expect.stringContaining("〔空格〕港湾"),
+    });
+    bridge.confirm.mockRejectedValueOnce(new UncertainInstallError("partial_write"));
+    const batch = await runBatchQueue([{ id: copy.instanceId, title, run: () => run(copy) }], c);
+    expect(batch.uncertain?.detail).toContain("请勾选「〔空格〕港湾」");
+    expect(bridge.preview).toHaveBeenCalledExactlyOnceWith({
+      action: "update",
+      instanceId: copy.instanceId,
+      ...(await load()),
+    });
   });
 
   it("retains earlier successes and pauses updates after a missing or unknown confirmation", async () => {
