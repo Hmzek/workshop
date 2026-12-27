@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { resolveWorldbookTarget } from "../web/src/features/installed/worldbookTarget";
+import { buildWorldbookGroups, resolveWorldbookTarget } from "../web/src/features/installed/worldbookTarget";
 import {
   emptyBatch,
   selectedSubscriptions,
@@ -17,6 +17,17 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions(subscribed, opened.selectedIds)).toEqual([match]);
   const all = subscriptionBatch(opened, { type: "selectAll", subscribed });
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
+});
+
+it("distinguishes collapsed book names without changing selectable identities or unrelated labels", () => {
+  const available = [" Other", "Other", "  Other", "Other ", "Other  ", "A B", "A  B", "〔空格〕Other", " Solo "];
+  const options = buildWorldbookGroups({ available }).optionGroups.flatMap((group) => group.options);
+  expect(options.map(({ name }) => name)).toEqual(available);
+  const labels = options.map(({ label }) => label.trim().replace(/ +/g, " "));
+  expect(new Set(labels).size).toBe(available.length);
+  for (const name of ["Other", "A B", "〔空格〕Other", " Solo "]) {
+    expect(options.find((option) => option.name === name)?.label).toBe(`${name}（未绑定）`);
+  }
 });
 
 it("uses the exact selected book for binding and writes, trimming only new names", () => {

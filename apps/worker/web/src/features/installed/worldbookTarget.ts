@@ -1,22 +1,51 @@
 import type { HostWorldbooks } from "./scanScope";
 
+const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "\n": "换行", "\r": "回车", "\f": "换页" };
+
+// Native options collapse HTML whitespace. Mark only the variants that would look alike.
+function distinctBookLabels(names: string[]) {
+  const groups = new Map<string, string[]>();
+  for (const name of names) {
+    const key = name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
+    const group = groups.get(key);
+    if (group) group.push(name);
+    else groups.set(key, [name]);
+  }
+  const labels = new Map<string, string>();
+  const reserved = new Set(groups.keys());
+  for (const [key, group] of groups) {
+    if (group.length === 1) continue;
+    for (const name of group) {
+      if (name === key) continue;
+      let label = name.replace(/^ +| +$| {2,}|[\t\n\r\f]/g, (run) => `〔${whitespace[run] ?? `${run.length}个空格`}〕`);
+      // A real book can itself be called “〔空格〕Other”.
+      while (reserved.has(label)) label = `空白已标 · ${label}`;
+      reserved.add(label);
+      labels.set(name, label);
+    }
+  }
+  return labels;
+}
+
 export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefined) {
   const primary = worldbooks?.primary ?? null;
   const additional = new Set(worldbooks?.additional ?? []);
   const chat = worldbooks?.chat ?? null;
   const available = [...new Set(worldbooks?.available ?? [])];
+  const labels = distinctBookLabels(available);
   const bound: Array<{ name: string; label: string }> = [];
   const unbound: Array<{ name: string; label: string }> = [];
 
   for (const name of available) {
+    const title = labels.get(name) ?? name;
     const tags: string[] = [];
     if (name === primary) tags.push("主世界书");
     if (additional.has(name)) tags.push("附加世界书");
     if (chat && name === chat) tags.push("聊天世界书");
     if (tags.length > 0) {
-      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
+      bound.push({ name, label: `${title}（${tags.join(" / ")}）` });
     } else {
-      unbound.push({ name, label: `${name}（未绑定）` });
+      unbound.push({ name, label: `${title}（未绑定）` });
     }
   }
   const optionGroups = [
