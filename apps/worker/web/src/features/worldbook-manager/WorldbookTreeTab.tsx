@@ -14,6 +14,7 @@ import { useConfirm } from "../../components/ui/confirm-dialog";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
+import { useWorldbookSnapshot } from "./useWorldbookSnapshot";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
 import { WorldbookFilterBar } from "./WorldbookFilterBar";
 import { type PendingImpactModalState, WorldbookImpactDialog } from "./WorldbookImpactDialog";
@@ -71,21 +72,16 @@ export function WorldbookTreeTab({
   onHostMutated: () => void;
 }) {
   const confirm = useConfirm();
-  const [loaded, setLoaded] = useState<{
-    snapshot: WorldbookManagerSnapshot;
-    contextAtRead: typeof worldbooks;
-  } | null>(null);
-  const snapshot = loaded?.snapshot ?? null;
+  const { snapshot, effectiveBindings, replaceSnapshot, recordWrite, verifyTargets } = useWorldbookSnapshot(
+    bridge,
+    worldbooks,
+  );
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const busy = loading || saving || !bridge;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  // A snapshot can discover new books, but it cannot supersede a host
-  // context received after its request (including a switch to another card).
-  const effectiveBindings =
-    worldbooks && loaded?.contextAtRead !== worldbooks ? worldbooks : (snapshot?.worldbooks ?? worldbooks);
   const availableBooks = useMemo(() => knownWorldbookNames(effectiveBindings).sort(), [effectiveBindings]);
   // An open tree can outlive a migration. Label its entries against both
   // catalogues without moving any pending edit to the new book.
@@ -160,7 +156,7 @@ export function WorldbookTreeTab({
       setError(null);
       setSaveNotice(null);
       const replaceTree = (next: WorldbookManagerSnapshot | null) => {
-        setLoaded(next ? { snapshot: next, contextAtRead: worldbooks } : null);
+        replaceSnapshot(next);
         setPending(new Map());
         setSelectedEntryRef(null);
         setImpactModal(null);
@@ -189,7 +185,7 @@ export function WorldbookTreeTab({
         if (seq === loadSeqRef.current) setLoading(false);
       }
     },
-    [bridge, showInternalAndControl, treeMode, worldbooks],
+    [bridge, replaceSnapshot, showInternalAndControl, treeMode],
   );
 
   const handleRequestLoad = useCallback(
@@ -359,16 +355,22 @@ export function WorldbookTreeTab({
     const seq = ++loadSeqRef.current;
     setSaving(true);
     setError(null);
-    setSaveNotice(null);
     try {
+      const blocked = verifyTargets && (await verifyTargets(changes, effectivePending));
+      if (blocked) {
+        setPending(blocked.pending);
+        setError(blocked.error);
+        setImpactModal(null);
+        return;
+      }
+      setSaveNotice(null);
       const result = await bridge.toggleWorldbooks(changes);
       const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, result);
       if (seq === loadSeqRef.current) {
         const feedback = toggleSaveFeedback(result, undefined, bookLabels);
         setSaveNotice(feedback.notice);
         setError(feedback.error);
-        const next = reconciled.nextSnapshot;
-        if (loaded && next) setLoaded({ ...loaded, snapshot: next });
+        recordWrite(reconciled.nextSnapshot);
         setPending(reconciled.nextPending);
       }
       if (result.updated.length > 0) {
@@ -380,7 +382,7 @@ export function WorldbookTreeTab({
         try {
           const refreshed = await bridge.snapshotWorldbooks(loadedBooks);
           if (seq !== loadSeqRef.current) return;
-          setLoaded({ snapshot: refreshed, contextAtRead: worldbooks });
+          replaceSnapshot(refreshed);
           if (!result.failures.length) {
             setPending(new Map());
             return;
@@ -399,6 +401,7 @@ export function WorldbookTreeTab({
     } catch (reason) {
       if (seq !== loadSeqRef.current) return;
       setImpactModal(null);
+      recordWrite();
       setPending(new Map(effectivePending));
       const error = formatUserErrorDetail(reason);
       setError({ ...error, message: `${error.message} 请展开「世界书范围」，点击「刷新所选世界书」核对最新状态。` });
