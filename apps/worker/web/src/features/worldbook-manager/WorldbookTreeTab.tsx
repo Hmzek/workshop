@@ -14,7 +14,7 @@ import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
-import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
+import type { HostWorldbooks } from "../installed/scanScope";
 import { useWorldbookSnapshot } from "./useWorldbookSnapshot";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
 import { WorldbookFilterBar } from "./WorldbookFilterBar";
@@ -38,6 +38,7 @@ import {
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
+  resolveEffectiveWorldbooks,
   toggleSaveFeedback,
   type WorldbookOriginFilter,
   type WorldbookStatusFilter,

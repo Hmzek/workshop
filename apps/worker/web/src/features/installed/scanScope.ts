@@ -1,5 +1,3 @@
-import { boundWorldbookNames } from "../../lib/worldbookNames";
-
 export type ParsedHostWorldbooks = {
   primary: string | null;
   additional: string[];
@@ -26,9 +24,4 @@ export function resolveScanScope(worldbooks: HostWorldbooks | null | undefined, 
       ? selectedWorldbooks
       : null;
   return { availableBooks, characterBooks, selectedWorldbooks, prunedSelection };
-}
-
-export function resolveEffectiveWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
-  const available = new Set(worldbooks?.available ?? []);
-  return boundWorldbookNames(worldbooks).filter((name) => !available.size || available.has(name));
 }

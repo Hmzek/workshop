@@ -24,7 +24,7 @@ import {
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
 import type { UserFacingError } from "../../api";
-import { displayWorldbookName, type NameLabels } from "../../lib/worldbookNames";
+import { boundWorldbookNames, displayWorldbookName, type NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
 
 export type WorldbookOriginFilter = "all" | WorldbookEntryOriginKind;
@@ -76,6 +76,13 @@ export function worldbookEntryKey(bookName: string, uid: number): string {
 // project or version. Pending switches and detail reads must agree on identity.
 export function worldbookEntryIdentity(entry: WorldbookManagerEntrySummary): string {
   return JSON.stringify([entry.bookName, entry.uid, entry.name, entry.workshopProjectId, entry.workshopVersionId]);
+}
+
+// Only the manager preselects global books. A populated host list takes
+// precedence over bindings that may refer to deleted books.
+export function resolveEffectiveWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
+  const available = new Set(worldbooks?.available ?? []);
+  return boundWorldbookNames(worldbooks).filter((name) => !available.size || available.has(name));
 }
 
 export function getWorldbookBindingRoles(

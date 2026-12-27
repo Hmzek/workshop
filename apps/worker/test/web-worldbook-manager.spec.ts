@@ -8,7 +8,6 @@ import type {
 import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
-import { resolveEffectiveWorldbooks } from "../web/src/features/installed/scanScope";
 import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import {
   applyPendingWorldbookToggles,
@@ -30,6 +29,7 @@ import {
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
+  resolveEffectiveWorldbooks,
   toggleSaveFeedback,
   worldbookEntryKey,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
@@ -53,6 +53,26 @@ function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): Worldbo
 }
 
 describe("worldbookManagerModel pure logic", () => {
+  it("offers known books but preselects available bindings once in priority order", () => {
+    const bindings = {
+      primary: "main",
+      additional: ["extra", "main", "missing"],
+      chat: "chat",
+      global: ["global-book", "extra", "missing-global"],
+      available: ["main", "extra", "chat", "global-book", "other"],
+    };
+    expect(knownWorldbookNames(bindings).sort()).toEqual([
+      "chat",
+      "extra",
+      "global-book",
+      "main",
+      "missing",
+      "missing-global",
+      "other",
+    ]);
+    expect(resolveEffectiveWorldbooks(bindings)).toEqual(["main", "extra", "chat", "global-book"]);
+  });
+
   it("resolves effective worldbooks and binding roles including global", () => {
     const bindings = {
       primary: "主书",
