@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { WorldbookNameFilter } from "../../components/WorldbookNameFilter";
 import { displayWorldbookName, filterNamedOptions } from "../../lib/worldbookNames";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
@@ -151,16 +152,12 @@ function ScanScopePicker({
               不扫世界书（仅当前角色卡）
             </Button>
           </div>
-          {availableBooks.length > 8 ? (
-            <input
-              type="search"
-              className="w-[min(320px,100%)] rounded-md border border-border bg-bg px-2.5 py-1.5 text-compact pointer-coarse:text-base text-ink"
-              value={bookFilter}
-              onChange={(event) => setBookFilter(event.target.value)}
-              placeholder="筛选世界书名称…"
-              aria-label="筛选世界书名称"
-            />
-          ) : null}
+          <WorldbookNameFilter
+            count={availableBooks.length}
+            value={bookFilter}
+            onChange={setBookFilter}
+            className="pointer-coarse:text-base"
+          />
           {availableBooks.length > 0 ? (
             <div className="grid max-h-55 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-2.5 gap-y-1.5 overflow-y-auto p-0.5">
               {filteredBooks.map((name) => {

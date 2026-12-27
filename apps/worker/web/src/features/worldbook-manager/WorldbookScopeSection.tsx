@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import type { UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { WorldbookNameFilter } from "../../components/WorldbookNameFilter";
 import { filterNamedOptions, type NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
 import { BINDING_ROLE_LABELS, getWorldbookBindingRoles } from "./worldbookManagerModel";
@@ -91,16 +92,7 @@ export function WorldbookScopeSection({
             </Button>
           </div>
 
-          {availableBooks.length > 8 ? (
-            <input
-              type="search"
-              className="w-[min(320px,100%)] rounded-md border border-border bg-bg px-2.5 py-1.5 text-compact text-ink"
-              value={bookSearch}
-              onChange={(event) => setBookSearch(event.target.value)}
-              placeholder="筛选世界书名称…"
-              aria-label="筛选世界书名称"
-            />
-          ) : null}
+          <WorldbookNameFilter count={availableBooks.length} value={bookSearch} onChange={setBookSearch} />
 
           {availableBooks.length > 0 ? (
             <div className="grid max-h-52 grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2 overflow-y-auto p-0.5">
