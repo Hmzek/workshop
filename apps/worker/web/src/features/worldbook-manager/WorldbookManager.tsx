@@ -1,7 +1,7 @@
 import { AlertTriangle, BookOpen } from "lucide-react";
 import { useId, useMemo } from "react";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
-import type { InstalledItem } from "../installed/Installed";
+import type { InstalledItem } from "../installed/installedStats";
 import type { HostContext } from "../installed/useHostConnection";
 import { type RegexInitialFilter, RegexManagerTab } from "./RegexManagerTab";
 import { type WorldbookInitialProjectFilter, WorldbookTreeTab } from "./WorldbookTreeTab";

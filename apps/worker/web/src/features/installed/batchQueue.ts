@@ -30,6 +30,10 @@ export type BatchOperationSummary = {
   notRun: Outcome[];
   cancelled: boolean;
 };
+export type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
+export type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean; allowLocalChanged?: boolean };
+export type BatchInstallOptions = BatchOptions & BatchInstallTargetOptions;
+
 export type BatchInstallTargetOptions = {
   targetWorldbook: string;
   createWorldbook?: boolean;

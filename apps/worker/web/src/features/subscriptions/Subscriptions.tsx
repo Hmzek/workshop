@@ -18,7 +18,7 @@ import {
   WS_TITLE,
 } from "../../components/ui/workspace-styles";
 import { useBatchTask } from "../installed/BatchResults";
-import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
+import type { BatchInstallOptions, BatchOperationSummary } from "../installed/batchQueue";
 import type { HostWorldbooks } from "../installed/scanScope";
 import { buildWorldbookGroups } from "../installed/WorldbookTargetFields";
 import { projectCoverStyle } from "../projects/projectCoverStyle";
@@ -55,13 +55,7 @@ export function Subscriptions({
   characterName?: string | null;
   installing?: boolean;
   onInspect: () => void;
-  onBatchInstall?: (
-    projects: ProjectSummary[],
-    options: BatchInstallTargetOptions & {
-      onProgress?: (progress: BatchOperationProgress) => void;
-      signal?: AbortSignal;
-    },
-  ) => Promise<BatchOperationSummary>;
+  onBatchInstall?: (projects: ProjectSummary[], options: BatchInstallOptions) => Promise<BatchOperationSummary>;
 }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SubscriptionSortKey>("updated");

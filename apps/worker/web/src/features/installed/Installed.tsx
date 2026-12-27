@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
-import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import type { BatchOperationSummary, BatchUpdateOptions } from "./batchQueue";
 import { partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
 import { InstalledListControls } from "./InstalledListControls";
 import { InstalledRow } from "./InstalledRow";
@@ -55,8 +55,6 @@ function writeStoredScanScope(worldbooks: string[] | null): void {
     // Ignore storage errors in restricted contexts.
   }
 }
-
-export type { InstalledItem } from "./installedStats";
 
 function scanEntryKeys<T extends { location: string; reason: string; guidance?: string }>(entries: T[]) {
   const occurrences = new Map<string, number>();
@@ -495,15 +493,7 @@ export function Installed({
   onReinstall?: () => void;
   onInspect: () => void;
   onBeforeBatchUpdate?: () => boolean;
-  onBatchUpdate?: (
-    items: InstalledItem[],
-    options: {
-      onProgress?: (progress: BatchOperationProgress) => void;
-      signal?: AbortSignal;
-      allowBaselineUnknown?: boolean;
-      allowLocalChanged?: boolean;
-    },
-  ) => Promise<BatchOperationSummary>;
+  onBatchUpdate?: (items: InstalledItem[], options: BatchUpdateOptions) => Promise<BatchOperationSummary>;
 }) {
   const [filter, setFilter] = useState<InstalledFilterKey>("all");
   const [sort, setSort] = useState<InstalledSortKey>("default");

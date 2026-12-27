@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
-import type { InstalledItem } from "./Installed";
+import type { InstalledItem } from "./installedStats";
 import { installedCopyChoices } from "./installReview";
 import { isInstalledVersionUnknown } from "./version-match";
 

@@ -7,14 +7,15 @@ import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge"
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
   type BatchInstallTarget,
-  type BatchOperationProgress,
   type BatchOperationSummary,
+  type BatchOptions,
+  type BatchUpdateOptions,
   installJobs,
   runBatchQueue,
 } from "./batchQueue";
 import { updateBatchItem } from "./batchUpdate";
 import { formatConflictCompletionToast } from "./conflictSelection";
-import type { InstalledItem } from "./Installed";
+import type { InstalledItem } from "./installedStats";
 import { downloadRelease } from "./releaseFiles";
 
 type HostMutationOptions = {
@@ -77,9 +78,6 @@ function finishBatchNotice(host: HostMutationOptions, actionLabel: string, summa
     message: `${actionLabel}结束：成功 ${summary.succeeded.length} 项${skippedPart}${failedPart}。`,
   });
 }
-
-type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
-type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean; allowLocalChanged?: boolean };
 
 export function useHostMutations(host: HostMutationOptions) {
   const {

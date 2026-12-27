@@ -7,7 +7,7 @@ import {
   resolveInstanceAuthorTokenEstimate,
   writeCachedAuthorTokenEstimates,
 } from "./authorTokenEstimateCache";
-import type { InstalledItem } from "./Installed";
+import type { InstalledItem } from "./installedStats";
 import type { HostContext } from "./useHostConnection";
 import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
