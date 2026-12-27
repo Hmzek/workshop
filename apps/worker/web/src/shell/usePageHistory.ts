@@ -18,6 +18,10 @@ type Visit = Pick<WorkshopPage, "view" | "query"> & {
   anchor?: CatalogueAnchor;
 };
 
+function newVisit({ view, query }: WorkshopPage, overlay: boolean): Visit {
+  return { view, query, overlay, session: getSessionGeneration(), top: window.scrollY, pages: 1 };
+}
+
 function remember(visit: Visit) {
   visit.top = window.scrollY;
   if (visit.view === "browse") visit.anchor = captureReadingPosition();
@@ -51,7 +55,7 @@ export function usePageHistory(
   const catalogue = useRef<Visit | null>(null);
   const active = useRef<WorkshopPage | null>(null);
   const restoring = useRef<(() => void) | null>(null);
-  const approved = useRef<number | null>(null);
+  const approved = useRef<{ index: number; session: number } | null>(null);
   const replace = useRef(false);
   const overlayTop = useRef(0);
   const pending = useRef<{ page: WorkshopPage; visit: Visit } | null>(null);
@@ -119,14 +123,19 @@ export function usePageHistory(
       }
     }
     position.current = index;
-    visits.current.set(index, {
-      view: page.view,
-      query: page.query,
-      overlay: Boolean(page.detail && !page.detail.direct && (push || current?.overlay)),
-      session: getSessionGeneration(),
-      top: window.scrollY,
-      pages: 1,
-    });
+    const overlay = Boolean(page.detail && !page.detail.direct && (push || current?.overlay));
+    const visit = newVisit(page, overlay);
+    if (push && overlay && !previous.detail && current?.session !== visit.session) {
+      // Another tab can switch accounts without unmounting this workspace.
+      // The new preview belongs to the visible editor, never to the old visit.
+      const source = newVisit(previous, false);
+      if (source.view !== "browse") {
+        source.query = defaultCatalogueQuery;
+        visit.query = defaultCatalogueQuery;
+      }
+      visits.current.set(index - 1, source);
+    }
+    visits.current.set(index, visit);
     const back = catalogue.current;
     if (
       previous &&
@@ -142,7 +151,7 @@ export function usePageHistory(
 
   const traverse = useEffectEvent((event: PopStateEvent) => {
     const index = event.state?.cwIndex;
-    if (!Number.isSafeInteger(index)) return;
+    if (typeof index !== "number" || !Number.isSafeInteger(index)) return;
     const delta = index - position.current;
     if (delta === 0) {
       const resumed = restoring.current;
@@ -156,14 +165,15 @@ export function usePageHistory(
     }
 
     const stored = visits.current.get(index);
-    const visit = stored?.session === getSessionGeneration() ? stored : undefined;
+    const session = getSessionGeneration();
+    const visit = stored?.session === session ? stored : undefined;
     const next = publicPage(location);
     if (visit) {
       next.view = visit.view;
       next.query = visit.query;
       if (next.detail && visit.overlay) next.detail.direct = false;
     }
-    const allow = approved.current === index || checkExit(page, next);
+    const allow = (approved.current?.index === index && approved.current.session === session) || checkExit(page, next);
     approved.current = null;
     if (allow !== true) {
       // popstate fires after traversal. Restore the current entry before
@@ -171,8 +181,8 @@ export function usePageHistory(
       restoring.current = () => {
         if (!allow) return;
         void allow.then((ok) => {
-          if (!ok || active.current !== page) return;
-          approved.current = index;
+          if (!ok || active.current !== page || session !== getSessionGeneration()) return;
+          approved.current = { index, session };
           history.go(delta);
         });
       };
@@ -220,9 +230,17 @@ export function usePageHistory(
 
   const dismiss = useCallback(() => {
     const index = position.current;
-    if (standalone && visits.current.get(index)?.overlay && history.state?.cwIndex === index) {
+    const session = getSessionGeneration();
+    const background = visits.current.get(index - 1);
+    if (
+      standalone &&
+      visits.current.get(index)?.overlay &&
+      history.state?.cwIndex === index &&
+      background?.session === session &&
+      background.view === active.current?.view
+    ) {
       if (approved.current === null) {
-        approved.current = index - 1;
+        approved.current = { index: index - 1, session };
         history.back();
       }
       return;
