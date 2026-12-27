@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
 import { filterConflictCandidates, toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
 import {
+  displayRepairText,
   installedCopyChoices,
   installReviewMode,
   matchesInstallIntent,
@@ -438,6 +439,20 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     const regex = { entryKind: "regex" as const, location, regexId: "r", entryName: "角色正则" };
     expect(filterConflictCandidates([match, regex], label)).toEqual([match]);
     expect(filterConflictCandidates([match], location)).toEqual([match]);
+  });
+
+  it("identifies the actual repair target without rewriting entry names or custom warnings", () => {
+    const book = "北岸〔2个空格〕副本";
+    const heading = `世界书「${book}」· 条目「${book}」`;
+    const summary = `移除世界书「${book}」中的异常条目「${book}」，保留其他条目`;
+    const label = "北岸〔原文·2个空格〕副本";
+    expect(displayRepairText(heading, book)).toBe(heading.replace(book, label));
+    expect(displayRepairText(summary, book)).toBe(summary.replace(book, label));
+    expect(displayRepairText("移除世界书「北岸 副本」中的重复副本", "北岸  副本")).toBe(
+      `移除世界书「${book}」中的重复副本`,
+    );
+    expect(displayRepairText(heading)).toBe(heading);
+    expect(displayRepairText("请先备份", book)).toContain("请先备份");
   });
 
   it("keeps the failed conflict location and the host write warning consistent", async () => {

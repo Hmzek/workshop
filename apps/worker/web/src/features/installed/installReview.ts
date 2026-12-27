@@ -106,6 +106,29 @@ const bookDisclosures: Partial<Record<InstallPreviewAnomaly["kind"], (name: stri
     `目标世界书「${name}」存在 ${count} 条无识别标记的同名条目，因同书不支持重名，确认后将直接覆盖并纳入工坊托管（其余非同名条目保持不动）。`,
 };
 
+// The client collapses whitespace and shortens some book labels to 40 characters.
+function shortBookName(name: string) {
+  const chars = Array.from(name.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim());
+  return chars.length > 40 ? `${chars.slice(0, 40).join("")}…` : chars.join("");
+}
+
+export function displayRepairText(text: string, book?: string) {
+  if (!book) return text;
+  const label = displayWorldbookName(book);
+  const short = shortBookName(book);
+  if (label === book && label === short) return text;
+  // Match only the leading book reference. Entry names and warnings are the host's own text.
+  const prefix = text.match(
+    /^(?:(?:移除|保留|保留主安装记录并清理|清理未完成的安装记录及 )?世界书|将安装位置记为)「/,
+  )?.[0];
+  if (prefix) {
+    for (const name of [book, short]) {
+      if (text.startsWith(`${name}」`, prefix.length)) return prefix + label + text.slice(prefix.length + name.length);
+    }
+  }
+  return `${text}（目标世界书「${label}」）`;
+}
+
 export function displayPreviewAnomaly(preview: InstallPreview, anomaly: InstallPreviewAnomaly): InstallPreviewAnomaly {
   const { kind, count, location, scope } = anomaly;
   if (scope !== "worldbook" || !count || !location) return anomaly;
@@ -122,12 +145,7 @@ export function displayPreviewAnomaly(preview: InstallPreview, anomaly: InstallP
         : [source, target];
   // The host shortens bookDisplayName to 40 characters. Both ends of a
   // migration can produce the same location, so never guess between them.
-  const matches = [...new Set(books)].filter((name) => {
-    if (!name) return false;
-    if (name === location) return true;
-    const chars = Array.from(name.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim());
-    return location === (chars.length > 40 ? `${chars.slice(0, 40).join("")}…` : chars.join(""));
-  });
+  const matches = [...new Set(books)].filter((name) => name && (name === location || shortBookName(name) === location));
   const book = matches[0];
   if (!book || matches.length !== 1) return anomaly;
   const label = displayWorldbookName(book);

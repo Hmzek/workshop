@@ -4,6 +4,7 @@ import { Check, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { displayRepairText } from "./installReview";
 import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
 
 function cleanReason(reason: string): string {
@@ -174,8 +175,8 @@ export function AmbiguousRepairSection({
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <strong className="break-words text-xs font-semibold text-ink">
-                    {item.targetName ?? item.location}
+                  <strong className="text-xs font-semibold text-ink [overflow-wrap:anywhere]">
+                    {displayRepairText(item.targetName ?? item.location, repair?.worldbook)}
                   </strong>
                   {repairBadge(repair)}
                 </div>
@@ -299,7 +300,9 @@ export function AmbiguousRepairDialog({
                         ) : null}
                         {repair.entryName ? <strong className="break-words text-ink">{repair.entryName}</strong> : null}
                       </div>
-                      <p className="m-0 leading-relaxed text-muted">{repair.summary}</p>
+                      <p className="m-0 leading-relaxed text-muted [overflow-wrap:anywhere]">
+                        {displayRepairText(repair.summary, repair.worldbook)}
+                      </p>
                       {repair.warning ? (
                         <p className="m-0 flex items-start gap-1.5 rounded-md border border-warning/35 bg-warning/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-200/95">
                           <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />

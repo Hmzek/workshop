@@ -275,8 +275,11 @@ function InstalledScopeSummary({
           <h3 className={warnHeading}>读取异常项</h3>
           <ul className="space-y-2">
             {scanEntryKeys(scan.failures).map(({ entry: failure, key }) => (
-              <li key={key}>
-                {failure.location}：{failure.reason}
+              <li key={key} className="[overflow-wrap:anywhere]">
+                {scan.scope.worldbooks.includes(failure.location)
+                  ? displayWorldbookName(failure.location)
+                  : failure.location}
+                ：{failure.reason}
               </li>
             ))}
           </ul>
