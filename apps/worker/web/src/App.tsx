@@ -36,6 +36,7 @@ import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
 import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
+import { REVIEWER_VIEWS } from "./shell/workshopPage";
 
 const ProjectDetail = lazy(() =>
   import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
@@ -264,6 +265,10 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
+  // Wait for the new account before retiring a workspace it can no longer open.
+  useEffect(() => {
+    if (pendingPolicyUser || (me && !reviewer && REVIEWER_VIEWS.has(view))) resetAuthView("revoked");
+  }, [me, pendingPolicyUser, resetAuthView, reviewer, view]);
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     void setView("browse", () => {
       detail.cancelLookup();

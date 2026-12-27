@@ -6,9 +6,9 @@ import type { DetailExitState } from "../features/projects/useDetailExitState";
 import { usePageHistory } from "./usePageHistory";
 import { useWorkshopLayout } from "./useWorkshopLayout";
 
-import type { Navigate, WorkshopPage, WorkshopView } from "./workshopPage";
+import { type Navigate, REVIEWER_VIEWS, type WorkshopPage, type WorkshopView } from "./workshopPage";
 
-const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", "admin", "tools"]);
+const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", ...REVIEWER_VIEWS]);
 
 function initialView(): WorkshopView {
   const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
@@ -95,7 +95,7 @@ export function useWorkshopNavigation(
   // example, a preview, a sign-in prompt or a collection being edited).
   const covered = () =>
     logoutProgress.current?.open || Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)'));
-  const { page, setPage, dismiss, onCatalogueReady } = usePageHistory(
+  const { page, setPage, dismiss, onCatalogueReady, restorePublicPage } = usePageHistory(
     standalone &&
       !(
         import.meta.env.DEV &&
@@ -150,11 +150,15 @@ export function useWorkshopNavigation(
     }
     if (currentPage.current === from) await navigate("browse", undefined, approved);
   }
-  const resetAuthView = useCallback(() => {
-    if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
-    dirty.current = false;
-    setPage((previous) => ({ ...previous, view: "browse", detail: null }));
-  }, [setPage]);
+  const resetAuthView = useCallback(
+    (reason?: "revoked") => {
+      if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
+      dirty.current = false;
+      if (reason === "revoked") restorePublicPage();
+      else setPage((previous) => ({ ...previous, view: "browse", detail: null }));
+    },
+    [restorePublicPage, setPage],
+  );
 
   const setQuery = useCallback(
     (next: SetStateAction<CatalogueQuery>) => {

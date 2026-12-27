@@ -11,6 +11,8 @@ import type { PublishedRead } from "../features/projects/usePublishedDetail";
 export type WorkshopView =
   "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "toolbox" | "installed";
 
+export const REVIEWER_VIEWS: ReadonlySet<WorkshopView> = new Set(["admin", "tools"]);
+
 export type Navigate = (target: WorkshopView, apply?: () => void) => Promise<boolean>;
 
 type Selection = { id: string; direct?: boolean; summary?: ProjectSummary; initial?: PublishedRead };

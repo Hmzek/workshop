@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import type { WorkshopView } from "./workshopPage";
+import { REVIEWER_VIEWS, type WorkshopView } from "./workshopPage";
 
 const ROUTES = {
   browse: { icon: Compass, label: "浏览工坊" },
@@ -57,7 +57,7 @@ export function WorkshopRouteLinks({
   return routes.map((target) => {
     if (target === "installed" ? !installedAvailable : target !== "browse" && target !== "toolbox" && !personal)
       return null;
-    if ((target === "admin" || target === "tools") && !reviewer) return null;
+    if (REVIEWER_VIEWS.has(target) && !reviewer) return null;
     const { icon: Icon, label } = ROUTES[target];
     const active = view === target && (header || target !== "browse" || !hasFilters);
     const count =

@@ -249,5 +249,11 @@ export function usePageHistory(
     setPage((current) => ({ ...current, detail: null }));
   }, [standalone, setPage]);
 
-  return { page, setPage, dismiss, onCatalogueReady };
+  const restorePublicPage = useCallback(() => {
+    // Losing access replaces the current workspace without extending the history stack.
+    replace.current = true;
+    setPage(standalone ? publicPage(location) : { view: "browse", query: defaultCatalogueQuery, detail: null });
+  }, [setPage, standalone]);
+
+  return { page, setPage, dismiss, onCatalogueReady, restorePublicPage };
 }
