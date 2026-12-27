@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { nextTabIndex } from "../../components/ui/tabNavigation";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
@@ -180,7 +181,6 @@ function DiscoveryRecommendations({
   now: number;
 }) {
   const [index, setIndex] = useState(0);
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const currentIndex = Math.min(index, Math.max(0, recommendations.length - 1));
   const recommendation = recommendations[currentIndex];
   if (!recommendation) return null;
@@ -223,16 +223,9 @@ function DiscoveryRecommendations({
           className="grid size-5 flex-none place-items-center overflow-hidden rounded-full bg-surface-raised text-[10px] font-semibold text-accent"
           aria-hidden="true"
         >
-          {curator.avatarUrl && curator.avatarUrl !== failedAvatar ? (
-            <img
-              src={curator.avatarUrl}
-              alt=""
-              className="size-full object-cover"
-              onError={() => setFailedAvatar(curator.avatarUrl)}
-            />
-          ) : (
-            curator.name.slice(0, 1)
-          )}
+          <Avatar src={curator.avatarUrl} className="size-full object-cover">
+            {curator.name.slice(0, 1)}
+          </Avatar>
         </span>
         <span>{curator.name}</span>
       </div>
@@ -485,7 +478,6 @@ function DiscoveryBrowser({
   const orderedItems = useMemo(() => refreshDiscoveryOrder(orderedIds, items), [items, orderedIds]);
   const itemCount = orderedItems.length;
   const [selectedId, setSelectedId] = useState(() => orderedItems[0]!.id);
-  const [failedAuthorAvatar, setFailedAuthorAvatar] = useState<string | null>(null);
   const [enterMotion, setEnterMotion] = useState<{ direction: -1 | 1; active: boolean } | null>(null);
   const shellRef = useRef<HTMLElement | null>(null);
   const directoryRef = useRef<HTMLDivElement | null>(null);
@@ -571,17 +563,9 @@ function DiscoveryBrowser({
       className="grid size-5.5 flex-none place-items-center overflow-hidden rounded-full bg-surface-raised text-[11px] font-semibold text-accent"
       aria-hidden="true"
     >
-      {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
-        <img
-          src={project.author.avatarUrl}
-          alt=""
-          decoding="async"
-          className="size-full object-cover"
-          onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
-        />
-      ) : (
-        project.author.name.slice(0, 1)
-      )}
+      <Avatar src={project.author.avatarUrl} decoding="async" className="size-full object-cover">
+        {project.author.name.slice(0, 1)}
+      </Avatar>
     </span>
   );
 

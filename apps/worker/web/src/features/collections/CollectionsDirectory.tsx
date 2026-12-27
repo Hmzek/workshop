@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { FolderOpen, History, LoaderCircle, Search, UserRound, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CollectionSummary, formatUserError } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import { Button } from "../../components/ui/button";
 import {
   CATALOGUE_HEADING_CLASS,
@@ -22,7 +23,6 @@ function CollectionCard({
   onOpenCollection: (collection: { id: string; title: string }) => void;
   onOpenAuthor: (author: { id: string; name: string }) => void;
 }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
   const description = item.description.trim();
   const updatedDate = item.updatedAt.slice(0, 10);
 
@@ -68,23 +68,19 @@ function CollectionCard({
           title={`查看 ${item.author.name} 的全部公开作品`}
           onClick={() => onOpenAuthor({ id: item.author.id, name: item.author.name })}
         >
-          {item.author.avatarUrl && !avatarFailed ? (
-            <img
-              src={item.author.avatarUrl}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="size-5 flex-none rounded-full object-cover"
-              onError={() => setAvatarFailed(true)}
-            />
-          ) : (
+          <Avatar
+            src={item.author.avatarUrl}
+            loading="lazy"
+            decoding="async"
+            className="size-5 flex-none rounded-full object-cover"
+          >
             <span
               className="grid size-5 flex-none place-items-center rounded-full bg-surface-raised text-[11px] font-semibold text-accent-strong"
               aria-hidden="true"
             >
               {item.author.name ? item.author.name.slice(0, 1) : <UserRound className="size-3" />}
             </span>
-          )}
+          </Avatar>
           <span className="min-w-0 truncate">{item.author.name}</span>
         </button>
 

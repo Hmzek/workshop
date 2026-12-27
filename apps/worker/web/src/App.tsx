@@ -78,18 +78,6 @@ function StatusNotice({
   );
 }
 
-function useAvatarFailure(avatarUrl: string | null | undefined) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const previousAvatar = useRef(avatarUrl);
-  useEffect(() => {
-    if (previousAvatar.current !== avatarUrl) {
-      previousAvatar.current = avatarUrl;
-      setAvatarFailed(false);
-    }
-  }, [avatarUrl]);
-  return [avatarFailed, setAvatarFailed] as const;
-}
-
 function useExternalUrlOpener(setNotice: (message: string) => void) {
   const openerRef = useRef<((url: string) => Promise<ExternalUrlOpenResult>) | null>(null);
   const openExternalUrl = useCallback(
@@ -257,7 +245,6 @@ function WorkshopApp() {
   const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
   const installation = useInstallation({ host, embedded, visible: view === "installed", setView });
   const { installedAvailable, installedUpdateCount } = installation;
-  const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
   const detail = useProjectNavigation({
     navigation: nav,
     scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
@@ -331,8 +318,6 @@ function WorkshopApp() {
             onOpenPolicy={() => setPolicyDialogOpen(true)}
             onOpenHelpDialog={setHelpDialog}
             hasUnreadChangelog={changelog.hasUnread}
-            avatarFailed={avatarFailed}
-            setAvatarFailed={setAvatarFailed}
             logout={logout}
             login={login}
             reviewer={reviewer}

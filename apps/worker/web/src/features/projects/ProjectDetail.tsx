@@ -25,6 +25,7 @@ import type {
   ProjectSummary,
   ReportRequiredError,
 } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import {
   Dialog,
@@ -439,7 +440,6 @@ export function ProjectDetail({
   opener: RefObject<HTMLElement | null>;
   reportDetailExitState: ReportDetailExitState;
 }) {
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
 
   useEffect(() => {
@@ -556,18 +556,11 @@ export function ProjectDetail({
                     type="button"
                     onClick={() => onAuthor(project.author)}
                   >
-                    {project.author.avatarUrl && project.author.avatarUrl !== failedAvatarUrl ? (
-                      <img
-                        src={project.author.avatarUrl}
-                        alt=""
-                        className="size-7 rounded-full object-cover"
-                        onError={() => setFailedAvatarUrl(project.author.avatarUrl)}
-                      />
-                    ) : (
+                    <Avatar src={project.author.avatarUrl} className="size-7 rounded-full object-cover">
                       <span className="grid size-7 place-items-center rounded-full bg-border text-compact text-ink">
                         {project.author.name.slice(0, 1)}
                       </span>
-                    )}
+                    </Avatar>
                     <span>{project.author.name}</span>
                   </button>
                   <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-compact text-muted empty:hidden [&_svg]:size-3.5 [&_svg]:flex-none">

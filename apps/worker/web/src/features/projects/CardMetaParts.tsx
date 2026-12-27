@@ -1,7 +1,8 @@
 import { clsx } from "clsx";
 import { Bookmark, BookOpen, Check, Code2, Compass, Download, ThumbsUp } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import type { ProjectSummary } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { DISCOVERY_POOL_LABELS, type DiscoveryPool } from "./discoveryPool";
@@ -186,28 +187,18 @@ export function CardAuthorByline({
   compact?: boolean;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  useEffect(() => {
-    void author.avatarUrl;
-    setAvatarFailed(false);
-  }, [author.avatarUrl]);
-
   const inner = (
     <>
-      {author.avatarUrl && !avatarFailed ? (
-        <img
-          src={author.avatarUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="size-4.25 flex-none rounded-full border border-white/12 object-cover"
-          onError={() => setAvatarFailed(true)}
-        />
-      ) : (
+      <Avatar
+        src={author.avatarUrl}
+        loading="lazy"
+        decoding="async"
+        className="size-4.25 flex-none rounded-full border border-white/12 object-cover"
+      >
         <span className="inline-grid size-4.25 flex-none place-items-center rounded-full bg-[#333540] text-[10px] font-semibold text-accent-strong">
           {author.name.slice(0, 1)}
         </span>
-      )}
+      </Avatar>
       <span className="min-w-0 truncate">{author.name}</span>
     </>
   );

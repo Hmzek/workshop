@@ -1,6 +1,7 @@
 import { ArrowLeft, FolderOpen, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AuthorProfileResponse, api, type CollectionSummary } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import type { CatalogueQuery } from "./catalogueQuery";
 
 type Metadata = {
@@ -70,7 +71,6 @@ export function CollectionAuthorBanner({
   onSelectCollection: (collection: { id: string; title: string }) => void;
   onClearScope: () => void;
 }) {
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const bannerClass =
     "mb-4.5 rounded-xl border border-accent/28 bg-[linear-gradient(135deg,rgba(200,174,130,0.1),rgba(29,32,39,0.92)_55%)] px-5 py-4.5 shadow-[0_12px_30px_rgba(0,0,0,0.22)] max-sm:p-3.5";
   const backBtnClass =
@@ -138,16 +138,9 @@ export function CollectionAuthorBanner({
               className="grid size-12 flex-none place-items-center overflow-hidden rounded-full border border-accent/35 bg-surface-raised text-accent-strong"
               aria-hidden="true"
             >
-              {displayAuthor.avatarUrl && displayAuthor.avatarUrl !== failedAvatar ? (
-                <img
-                  src={displayAuthor.avatarUrl}
-                  alt=""
-                  className="size-full object-cover"
-                  onError={() => setFailedAvatar(displayAuthor.avatarUrl)}
-                />
-              ) : (
+              <Avatar src={displayAuthor.avatarUrl} className="size-full object-cover">
                 <UserRound />
-              )}
+              </Avatar>
             </span>
             <div>
               <p className="mb-0.5 mt-0 text-compact text-accent">创作者作品集</p>

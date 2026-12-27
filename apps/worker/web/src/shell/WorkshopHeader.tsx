@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { Avatar } from "../components/ui/avatar";
 
 import { Button } from "../components/ui/button";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
@@ -124,8 +125,6 @@ function HeaderAccountControls({
   onOpenInbox,
   onOpenSubmissionToken,
   pendingPolicyUser,
-  avatarFailed,
-  setAvatarFailed,
   embedded,
   isMobile,
   onOpenPolicy,
@@ -138,8 +137,6 @@ function HeaderAccountControls({
   onOpenInbox: () => void;
   onOpenSubmissionToken: (returnFocusSelector?: string) => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
-  avatarFailed: boolean;
-  setAvatarFailed: (failed: boolean) => void;
   embedded: boolean;
   isMobile: boolean;
   onOpenPolicy: () => void;
@@ -197,14 +194,10 @@ function HeaderAccountControls({
           onClick={() => setMenuOpen((open) => !open)}
         >
           <span className="relative inline-flex flex-none">
-            {me.avatarUrl && !avatarFailed ? (
-              <img
-                className={clsx("size-7.5 flex-none rounded-full object-cover", embedded && "max-sm:size-6.5")}
-                src={me.avatarUrl}
-                alt=""
-                onError={() => setAvatarFailed(true)}
-              />
-            ) : (
+            <Avatar
+              className={clsx("size-7.5 flex-none rounded-full object-cover", embedded && "max-sm:size-6.5")}
+              src={me.avatarUrl}
+            >
               <span
                 className={clsx(
                   "inline-grid size-7.5 flex-none place-items-center rounded-full bg-surface-raised text-accent-strong",
@@ -213,7 +206,7 @@ function HeaderAccountControls({
               >
                 {Array.from(displayName)[0]}
               </span>
-            )}
+            </Avatar>
             {unreadBadge ? (
               <span
                 className="pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent ring-2 ring-surface"
@@ -339,8 +332,6 @@ export function WorkshopHeader({
   onOpenPolicy,
   onOpenHelpDialog,
   hasUnreadChangelog,
-  avatarFailed,
-  setAvatarFailed,
   logout,
   login,
   drawerToggle,
@@ -377,8 +368,6 @@ export function WorkshopHeader({
   onOpenPolicy: () => void;
   onOpenHelpDialog: (dialog: "faq" | "migration") => void;
   hasUnreadChangelog: boolean;
-  avatarFailed: boolean;
-  setAvatarFailed: (failed: boolean) => void;
   logout: () => void;
   login: ReturnType<typeof useWorkshopSession>["login"];
   drawerToggle: ReturnType<typeof useWorkshopNavigation>["drawerToggle"];
@@ -657,8 +646,6 @@ export function WorkshopHeader({
           onOpenInbox={onOpenInbox}
           onOpenSubmissionToken={onOpenSubmissionToken}
           pendingPolicyUser={pendingPolicyUser}
-          avatarFailed={avatarFailed}
-          setAvatarFailed={setAvatarFailed}
           embedded={embedded}
           isMobile={isMobile}
           onOpenPolicy={onOpenPolicy}
