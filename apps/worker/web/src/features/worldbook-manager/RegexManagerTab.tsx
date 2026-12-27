@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { AlertTriangle, Info, RefreshCcw, RotateCcw, Save, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
+import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
@@ -183,8 +184,9 @@ export function RegexManagerTab({
   onClearInitialFilter,
   onDirtyChange,
   onHostMutated,
+  onReconnect,
 }: {
-  bridge: WorldbookBridge;
+  bridge: WorldbookBridge | null;
   characterName: string | null;
   characterAvatar: string | null | undefined;
   projectTitleMap: ReadonlyMap<string, string>;
@@ -192,12 +194,13 @@ export function RegexManagerTab({
   onClearInitialFilter?: () => void;
   onDirtyChange: (dirty: boolean) => void;
   onHostMutated: () => void;
+  onReconnect: () => void;
 }) {
   const confirm = useConfirm();
   const [snapshot, setSnapshot] = useState<RegexManagerSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const busy = loading || saving;
+  const busy = loading || saving || !bridge;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -223,6 +226,7 @@ export function RegexManagerTab({
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   const loadSnapshot = useCallback(async () => {
+    if (!bridge) return;
     const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
@@ -232,17 +236,19 @@ export function RegexManagerTab({
       if (seq !== loadSeqRef.current) return;
       setSnapshot(next);
       setPending(new Map());
+      if (characterAvatar !== undefined && next.character !== characterAvatar) onReconnect();
     } catch (reason) {
       if (seq !== loadSeqRef.current) return;
       setError(formatUserErrorDetail(reason));
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [bridge]);
+  }, [bridge, characterAvatar, onReconnect]);
 
   useEffect(() => {
-    void loadSnapshot();
-  }, [loadSnapshot]);
+    // Reconnecting must not reload over a draft or a save receipt.
+    if (!snapshot) void loadSnapshot();
+  }, [loadSnapshot, snapshot]);
 
   async function handleRefreshClick(): Promise<void> {
     if (pending.size > 0) {
@@ -260,6 +266,7 @@ export function RegexManagerTab({
 
   // A manual refresh can reach the new card before the next host context does.
   // The header and the write must identify the same snapshot.
+  const changedCard = !!snapshot?.character && characterAvatar !== undefined && snapshot.character !== characterAvatar;
   const displayName =
     !snapshot || (snapshot.character && snapshot.character === characterAvatar) ? characterName?.trim() : null;
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
@@ -297,7 +304,7 @@ export function RegexManagerTab({
   );
 
   async function handleSave(): Promise<void> {
-    if (!snapshot?.character || busy) return;
+    if (!snapshot?.character || busy || changedCard) return;
     const changes = buildRegexTogglePayload(baseCharRegexes, pending);
     if (changes.length === 0) return;
     const seq = ++loadSeqRef.current;
@@ -337,12 +344,13 @@ export function RegexManagerTab({
     }
   }
 
+  if (!bridge && !snapshot) return null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface px-4 py-3 text-compact">
         <div className="flex flex-wrap items-center gap-2 text-muted">
           <span>
-            当前角色卡：
+            {!bridge || changedCard ? "已加载角色卡：" : "当前角色卡："}
             <strong className="text-ink">
               {displayName ||
                 (snapshot?.character ? snapshot.character.replace(/\.(png|json|charx)$/i, "") : "未选择角色卡")}
@@ -363,6 +371,14 @@ export function RegexManagerTab({
         </Button>
       </div>
 
+      {bridge && changedCard ? (
+        <Alert role="status" tone="warning" className="flex flex-wrap items-center justify-between gap-2">
+          <span>酒馆当前角色与已加载的角色不同。请切回原角色后重新连接，或刷新列表查看当前角色。</span>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onReconnect()}>
+            重新连接
+          </Button>
+        </Alert>
+      ) : null}
       {error ? (
         <div
           role="alert"
@@ -412,7 +428,8 @@ export function RegexManagerTab({
           className="sticky top-[calc(var(--header-height)_+_8px)] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent bg-surface-raised px-4 py-2.5 shadow-lg"
         >
           <span className="text-compact font-medium text-accent-strong">
-            待保存 {pending.size} 项角色正则改动（仅修改当前角色卡）
+            待保存 {pending.size} 项角色正则改动（{!bridge || changedCard ? "需连接原角色卡后保存" : "仅修改当前角色卡"}
+            ）
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
@@ -423,7 +440,7 @@ export function RegexManagerTab({
               type="button"
               size="sm"
               variant="default"
-              disabled={busy || !snapshot?.character}
+              disabled={busy || changedCard || !snapshot?.character}
               onClick={() => void handleSave()}
             >
               <Save className="size-3.5" aria-hidden="true" />
@@ -515,7 +532,7 @@ export function RegexManagerTab({
                     item={item}
                     editable
                     isPending={pending.has(item.id)}
-                    saving={busy}
+                    saving={busy || changedCard}
                     projectTitle={item.workshopProjectId ? (projectTitleMap.get(item.workshopProjectId) ?? null) : null}
                     onToggle={(enabled) => {
                       setSaveNotice(null);

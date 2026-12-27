@@ -421,6 +421,7 @@ export function useHostConnection({
     connectionTitle,
     installBlock,
     postToHost,
+    requestHostContext,
     prepareInstallInspection,
     bridge,
     worldbookBridge,

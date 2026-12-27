@@ -86,6 +86,7 @@ export async function runTavernClientCheck(
     await row.waitFor();
     assert.match(await row.innerText(), /\b1 条世界书.*\b(?:1\/)?1 条正则/);
     await checkWorldbookJump(page, site, row);
+    await checkPendingWorldbookReconnect(page, site);
     assert.equal(await page.evaluate(() => window.hostWrites), 0);
     await closePage(page);
   });
@@ -345,6 +346,37 @@ async function checkWorldbookJump(page, site, row) {
   await openEntries();
   await manager.getByRole("listitem").getByRole("button").click();
   await manager.getByRole("complementary").getByText("世界书：Book", { exact: true }).waitFor();
+}
+
+async function checkPendingWorldbookReconnect(page, site) {
+  const save = site.getByRole("button", { name: "确认保存" });
+  await site.getByRole("checkbox", { name: /^关闭条目/ }).uncheck();
+  await save.waitFor();
+  await site.getByRole("tab", { name: "工坊模组" }).click();
+  const originalCard = await page.evaluate(switchHostCard);
+  await pauseScan(page, site, "重新扫描");
+  await page.evaluate(() => {
+    // The scan has the book list. Only the subsequent context refresh fails.
+    const names = window.getWorldbookNames;
+    window.getWorldbookNames = () => {
+      window.getWorldbookNames = names;
+      throw new Error("换卡后读取目录失败");
+    };
+    window.resumeScan();
+  });
+  await site.getByTitle(/换卡后读取目录失败/).waitFor();
+  await site.getByRole("tab", { name: "世界书条目" }).click();
+  await page.getByRole("button", { name: "关闭创意工坊" }).click();
+  await page.getByRole("button", { name: "留在工坊" }).click();
+  assert.ok(await save.isDisabled(), "disconnected changes cannot be written");
+
+  await page.evaluate((id) => {
+    window.SillyTavern.getContext().characterId = id;
+  }, originalCard);
+  await site.getByRole("button", { name: "重新连接" }).click();
+  await site.getByRole("banner").getByText("已连接", { exact: true }).waitFor();
+  await site.getByRole("checkbox", { name: /^开启条目/, checked: false }).waitFor();
+  assert.ok(await save.isEnabled(), "the original edit is ready for manual confirmation");
 }
 
 async function checkMenuRecovery({ browser, check, observePage }, bundle) {
@@ -676,7 +708,15 @@ async function waitForBatchVersions(api, expectedById) {
   throw new Error(`Timed out waiting for /api/v1/projects/batch cache to reflect ${ids.join(", ")}`);
 }
 
-async function pauseInitialScan(page, site) {
+function switchHostCard() {
+  const host = window.SillyTavern.getContext();
+  const original = host.characterId;
+  host.characters.push({ ...host.characters[original], avatar: "other.png" });
+  host.characterId = host.characters.length - 1;
+  return original;
+}
+
+async function pauseScan(page, site, name = "开始扫描") {
   await page.evaluate(() => {
     const read = window.getWorldbook;
     window.getWorldbook = async (name) => {
@@ -688,7 +728,7 @@ async function pauseInitialScan(page, site) {
       return snapshot;
     };
   });
-  await site.getByRole("button", { name: "开始扫描" }).click();
+  await site.getByRole("button", { name }).click();
   await page.waitForFunction(() => !!window.resumeScan);
 }
 
@@ -698,12 +738,8 @@ async function checkSubscriptionCardChange(page, site) {
   await banner.getByText("已连接", { exact: true }).waitFor();
   await banner.getByRole("button", { name: "已安装", exact: true }).click();
   // The host has a different card with the same name. The Web still sees the old card until the scan returns.
-  await page.evaluate(() => {
-    const host = window.SillyTavern.getContext();
-    host.characters.push({ ...host.characters[host.characterId], avatar: "other.png" });
-    host.characterId = host.characters.length - 1;
-  });
-  await pauseInitialScan(page, site);
+  await page.evaluate(switchHostCard);
+  await pauseScan(page, site);
   await banner.getByRole("button", { name: "我的订阅", exact: true }).click();
   const open = site.getByRole("button", { name: "一键批量安装", exact: true });
   const dialog = site.getByRole("dialog", { name: "一键批量安装订阅项目" });
@@ -801,7 +837,7 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         await loadAuthenticatedClient();
         const installed = site.getByRole("banner").getByRole("button", { name: "已安装", exact: true });
         await installed.click();
-        await pauseInitialScan(page, site);
+        await pauseScan(page, site);
         await site.getByRole("banner").getByRole("button", { name: "浏览工坊", exact: true }).click();
         await installFromBrowse(legacy);
 

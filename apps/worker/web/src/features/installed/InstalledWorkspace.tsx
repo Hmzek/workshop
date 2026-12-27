@@ -32,7 +32,16 @@ function resolveInitialInstalledSubTab(command: InstalledWorkspaceCommand | null
 }
 
 export function InstalledWorkspace({
-  state: { command, onClearCommand, context, worldbookBridge, worldbookManagerSupported, onHostMutated, panel },
+  state: {
+    command,
+    onClearCommand,
+    context,
+    worldbookBridge,
+    worldbookManagerSupported,
+    onReconnect,
+    onHostMutated,
+    panel,
+  },
   onDirtyChange,
   DeferredWrapper,
   onOpenProject,
@@ -190,6 +199,7 @@ export function InstalledWorkspace({
               context={context}
               bridge={worldbookBridge}
               supported={worldbookManagerSupported}
+              onReconnect={onReconnect}
               installedItems={installedItems}
               initialProjectFilter={pendingProjectFilter}
               onClearInitialProjectFilter={clearPendingProjectFilter}
@@ -214,6 +224,7 @@ export function InstalledWorkspace({
               context={context}
               bridge={worldbookBridge}
               supported={worldbookManagerSupported}
+              onReconnect={onReconnect}
               installedItems={installedItems}
               initialProjectFilter={null}
               onClearInitialProjectFilter={NOOP}

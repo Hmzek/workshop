@@ -1,5 +1,7 @@
 import { AlertTriangle, BookOpen } from "lucide-react";
 import { useId, useMemo } from "react";
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import type { InstalledItem } from "../installed/installedStats";
 import type { HostContext } from "../installed/useHostConnection";
@@ -23,6 +25,7 @@ export function WorldbookManager({
   isMobile,
   onDirtyChange,
   onHostMutated,
+  onReconnect,
 }: {
   activeTab: WorldbookManagerTabId;
   context: HostContext | null;
@@ -36,6 +39,7 @@ export function WorldbookManager({
   isMobile: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onHostMutated: () => void;
+  onReconnect: () => void;
 }) {
   const titleId = useId();
 
@@ -51,6 +55,9 @@ export function WorldbookManager({
   }, [installedItems]);
 
   const connected = Boolean(context?.connected);
+  // Keep loaded drafts and receipts mounted. A failed probe revokes access
+  // to the host until a compatible connection answers again.
+  const activeBridge = connected && supported ? bridge : null;
   const heading = activeTab === "regexes" ? "角色正则管理" : "世界书条目管理";
   const subtitle =
     activeTab === "regexes"
@@ -66,7 +73,14 @@ export function WorldbookManager({
         <p className="m-0 text-compact text-muted">{subtitle}</p>
       </header>
 
-      {!connected ? (
+      {!connected && bridge && context && !context.duplicateHost ? (
+        <Alert role="status" tone="warning" className="flex flex-wrap items-center justify-between gap-2">
+          <span>酒馆连接中断。已加载的内容暂时只读，未保存的改动仍保留在本页。</span>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onReconnect()}>
+            重新连接
+          </Button>
+        </Alert>
+      ) : !connected ? (
         <div className="flex flex-col items-center gap-2 rounded-[10px] border border-dashed border-border bg-surface/60 px-5 py-10 text-center text-muted">
           <BookOpen className="size-8 text-dim" aria-hidden="true" />
           <p className="m-0 text-sm font-medium text-ink">尚未连接到 SillyTavern 酒馆</p>
@@ -87,9 +101,11 @@ export function WorldbookManager({
             </p>
           </div>
         </div>
-      ) : activeTab === "worldbooks" ? (
+      ) : null}
+
+      {activeTab === "worldbooks" ? (
         <WorldbookTreeTab
-          bridge={bridge}
+          bridge={activeBridge}
           worldbooks={context?.worldbooks ?? null}
           projectTitleMap={projectTitleMap}
           initialProjectFilter={initialProjectFilter}
@@ -100,7 +116,8 @@ export function WorldbookManager({
         />
       ) : (
         <RegexManagerTab
-          bridge={bridge}
+          bridge={activeBridge}
+          onReconnect={onReconnect}
           characterName={context?.characterName ?? null}
           characterAvatar={context?.characterAvatar}
           projectTitleMap={projectTitleMap}

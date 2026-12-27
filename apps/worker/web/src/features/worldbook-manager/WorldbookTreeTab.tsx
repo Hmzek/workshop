@@ -61,7 +61,7 @@ export function WorldbookTreeTab({
   onDirtyChange,
   onHostMutated,
 }: {
-  bridge: WorldbookBridge;
+  bridge: WorldbookBridge | null;
   worldbooks: HostWorldbooks | null | undefined;
   projectTitleMap: ReadonlyMap<string, string>;
   initialProjectFilter: WorldbookInitialProjectFilter | null;
@@ -74,7 +74,7 @@ export function WorldbookTreeTab({
   const [snapshot, setSnapshot] = useState<WorldbookManagerSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const busy = loading || saving;
+  const busy = loading || saving || !bridge;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
@@ -110,6 +110,10 @@ export function WorldbookTreeTab({
   const [impactModal, setImpactModal] = useState<PendingImpactModalState | null>(null);
   const [checkedSuggestions, setCheckedSuggestions] = useState<Set<string>>(() => new Set());
 
+  useEffect(() => {
+    if (!bridge) setImpactModal(null);
+  }, [bridge]);
+
   const loadSeqRef = useRef(0);
   const pendingCountRef = useRef(0);
   pendingCountRef.current = pending.size;
@@ -134,6 +138,7 @@ export function WorldbookTreeTab({
 
   const loadSnapshot = useCallback(
     async (booksToLoad: string[], intent: "refresh" | "jump" = "refresh") => {
+      if (!bridge) return;
       if (booksToLoad.length === 0) {
         setError({ message: "请至少勾选一本世界书再加载。", detail: null });
         return;
@@ -411,6 +416,7 @@ export function WorldbookTreeTab({
     void commitChanges(effectivePending);
   }
 
+  if (!bridge && !snapshot) return null;
   return (
     <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
       <WorldbookScopeSection
@@ -421,7 +427,7 @@ export function WorldbookTreeTab({
         effectiveBooks={effectiveBooks}
         selectedBooks={selectedBooks}
         loading={loading}
-        saving={saving}
+        saving={saving || !bridge}
         onSelectEffective={() => {
           hasCustomizedBooks.current = false;
           setSelectedBooks(effectiveBooks);

@@ -232,6 +232,7 @@ export function useInstallation({
       onClearCommand: clearInstalledCommand,
       context,
       worldbookBridge: host.worldbookBridge,
+      onReconnect: host.requestHostContext,
       worldbookManagerSupported,
       onHostMutated,
       panel: {
