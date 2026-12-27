@@ -63,7 +63,13 @@ type PreviewProps = {
 
 function PreviewSheetBody(props: HTMLAttributes<HTMLDivElement>) {
   const registerScrollBody = useSheetScrollBodyRef();
-  return <div {...props} ref={registerScrollBody} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />;
+  return (
+    <div
+      {...props}
+      ref={registerScrollBody}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:relative focus-visible:outline-hidden focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-[2] focus-visible:after:border-2 focus-visible:after:border-accent-strong"
+    />
+  );
 }
 
 export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { loggedIn: boolean }) {
