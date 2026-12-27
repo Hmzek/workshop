@@ -131,6 +131,7 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
   const [sessionError, setSessionError] = useState<UserFacingError | null>(null);
   const [loginError, setLoginError] = useState<UserFacingError | null>(null);
   const loginController = useRef<AbortController | null>(null);
+  const logoutController = useRef<AbortController | null>(null);
   const deviceLogin = useRef<DeviceLogin | null>(null);
   const promptedGeneration = useRef<number>(-1);
   const internalSessionChange = useRef(false);
@@ -141,6 +142,7 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
       const active = loginController.current;
       loginController.current = null;
       active?.abort(); // detach this observer; a new iframe may resume the receipt
+      logoutController.current?.abort();
     },
     [],
   );
@@ -194,6 +196,7 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
 
   const onSessionChange = useEffectEvent((external: boolean) => {
     if (internalSessionChange.current) return;
+    if (external) logoutController.current?.abort();
     forgetDeviceLogin(deviceLogin.current ?? (external && embedded ? resumeDeviceLogin() : null));
     deviceLogin.current = null;
     const activeLogin = loginController.current;
@@ -323,17 +326,27 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
     setPolicyDialogOpen(false);
     const generation = getSessionGeneration();
     setLoginError(null);
+    const controller = new AbortController();
+    logoutController.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 8_000);
     try {
-      await api.logout();
-      if (generation !== getSessionGeneration() && api.hasSession()) return false;
+      await api.logout(controller.signal);
+      if (controller.signal.aborted || (generation !== getSessionGeneration() && api.hasSession())) return false;
       setAccount(null);
       setSessionError(null);
       return true;
     } catch (reason) {
       if (generation === getSessionGeneration()) {
-        setLoginError(withErrorPrefix("退出登录失败：", reason));
+        setLoginError(
+          controller.signal.aborted
+            ? { message: "退出登录超时，暂时无法确认是否已退出。请先复制未保存的内容。", detail: null }
+            : withErrorPrefix("退出登录失败：", reason),
+        );
       }
       return false;
+    } finally {
+      window.clearTimeout(timeout);
+      logoutController.current = null;
     }
   }
 

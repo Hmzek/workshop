@@ -5,7 +5,7 @@ import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
-import { RequestIdBadge } from "./components/ui/error-state";
+import { InlineErrorBanner, RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport } from "./components/ui/toast";
 import { Discovery } from "./features/catalogue/Discovery";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
@@ -288,9 +288,23 @@ function WorkshopApp() {
   const unavailableNotice = renderUnavailableNotice(home, installedAvailable);
   if (unavailableNotice) return unavailableNotice;
 
+  const logoutProgress = (
+    <dialog
+      ref={nav.logoutProgress}
+      aria-label="正在退出登录"
+      closedby="none"
+      onCancel={(event) => event.preventDefault()}
+      className="m-auto rounded-xl border border-border-strong bg-surface px-5 py-3 text-base text-ink shadow-md backdrop:bg-black/55"
+    >
+      <span role="status">正在退出登录…</span>
+    </dialog>
+  );
+
   if (me?.banned) {
     return (
       <div className={`${shellClass} authenticated`}>
+        {logoutProgress}
+        {loginError && <InlineErrorBanner error={loginError} onDismiss={dismissLoginError} />}
         <BannedAccountView user={me} onLogout={logout} />
       </div>
     );
@@ -495,6 +509,7 @@ function WorkshopApp() {
         installation={installation.dialogs}
       />
 
+      {logoutProgress}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       {!direct ? <IntroSplash blocked={policyDialogOpen} /> : null}
       <TurnstileDialog />

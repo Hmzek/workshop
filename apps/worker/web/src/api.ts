@@ -607,9 +607,9 @@ export const api = {
   rotateSubmissionToken: (expiresInDays: number) =>
     jsonRequest<RotateSubmissionTokenResponse>("/api/v1/me/submission-token", "PUT", { expiresInDays }),
   revokeSubmissionToken: () => requestJson<void>("/api/v1/me/submission-token", { method: "DELETE" }),
-  logout: async () => {
+  logout: async (signal?: AbortSignal) => {
     const generation = getSessionGeneration();
-    await requestJson<void>("/api/v1/sessions/current", { method: "DELETE" });
-    if (generation === getSessionGeneration()) setSessionToken(null);
+    await requestJson<void>("/api/v1/sessions/current", { method: "DELETE", signal });
+    if (!signal?.aborted && generation === getSessionGeneration()) setSessionToken(null);
   },
 };

@@ -260,6 +260,7 @@ function HeaderAccountControls({
               className="min-h-11 w-full justify-start"
               onClick={() => {
                 closeMenu();
+                triggerRef.current?.focus({ preventScroll: true });
                 logout();
               }}
             >
@@ -277,6 +278,7 @@ function HeaderAccountControls({
         <button
           type="button"
           className="inline-flex min-h-[var(--header-control-height)] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#dfb86b]/45 bg-[#dfb86b]/14 px-3 py-1 text-sm font-medium text-[#f0d59c] max-sm:gap-1 max-sm:px-2.25 max-sm:py-0 max-sm:text-compact max-[480px]:px-2 [&_svg]:size-3.75 max-[480px]:[&_svg]:hidden"
+          data-account-trigger="true"
           onClick={onOpenPolicy}
         >
           <ShieldAlert aria-hidden="true" />

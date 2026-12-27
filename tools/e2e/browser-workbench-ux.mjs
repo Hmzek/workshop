@@ -116,13 +116,33 @@ export async function checkUnloadOnInput(field, edit, dirty) {
 
 export async function checkFailedLogout(page, title) {
   await checkUnloadOnInput(title, () => title.fill("登出前的修改"), true);
-  await page.route("**/api/v1/sessions/current", (route) => route.fulfill({ status: 503, body: "unavailable" }), {
-    times: 1,
-  });
+  const endpoint = "**/api/v1/sessions/current";
+  const release = Promise.withResolvers();
+  await page.route(
+    endpoint,
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ status: 503, body: "unavailable" });
+    },
+    { times: 1 },
+  );
   const prompt = page.getByRole("dialog", { name: "放弃未保存的修改？" });
+  const field = await title.elementHandle();
   await page.getByRole("button", { name: /账号菜单/ }).click();
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
-  await prompt.getByRole("button", { name: "放弃并离开" }).click();
+  try {
+    await Promise.all([page.waitForRequest(endpoint), prompt.getByRole("button", { name: "放弃并离开" }).click()]);
+    // Browsers may force a second close request even if the first was canceled.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await field.evaluate((input) => input.focus());
+    await page.keyboard.type("x");
+    assert((await field.inputValue()) === "登出前的修改", "a pending logout must prevent new edits");
+  } finally {
+    release.resolve();
+    await field.dispose();
+  }
   await page
     .getByText(/退出登录失败/)
     .first()

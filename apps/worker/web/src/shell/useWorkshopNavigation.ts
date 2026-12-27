@@ -32,6 +32,7 @@ export function useWorkshopNavigation(
 ) {
   const confirm = useConfirm();
   const dirty = useRef(false);
+  const logoutProgress = useRef<HTMLDialogElement>(null);
   const leavingRef = useRef(false);
   const onDirtyChange = useCallback((value: boolean) => {
     dirty.current = value;
@@ -92,7 +93,8 @@ export function useWorkshopNavigation(
 
   // Browser traversal must not silently tear down another modal (for
   // example, a preview, a sign-in prompt or a collection being edited).
-  const covered = () => Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)'));
+  const covered = () =>
+    logoutProgress.current?.open || Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)'));
   const { page, setPage, dismiss, onCatalogueReady } = usePageHistory(
     standalone &&
       !(
@@ -124,8 +126,29 @@ export function useWorkshopNavigation(
     const from = currentPage.current;
     const approved = dirty.current ? from : undefined;
     if (approved && !(await confirmLeave())) return;
-    if (currentPage.current !== from || !(await endSession())) return;
-    await navigate("browse", undefined, approved);
+    const progress = logoutProgress.current;
+    if (currentPage.current !== from || !progress?.isConnected || progress.open) return;
+    // Consent covers only edits already made. A native modal also blocks portals
+    // in this document, while the Tavern toolbar can still query the live draft.
+    progress.showModal();
+    // Without closedby, repeated Escape can force a close even after Tab
+    // moves focus outside the dialog.
+    const preventClose = (event: KeyboardEvent) => {
+      if (event.key === "Escape") event.preventDefault();
+    };
+    document.addEventListener("keydown", preventClose, true);
+    try {
+      if (!(await endSession())) return;
+    } finally {
+      document.removeEventListener("keydown", preventClose, true);
+      progress.close();
+      // The Tavern close prompt may still own focus in the parent window.
+      const active = document.activeElement;
+      if (progress.isConnected && document.hasFocus() && (active === document.body || active === progress)) {
+        document.querySelector<HTMLElement>('[data-account-trigger="true"]')?.focus({ preventScroll: true });
+      }
+    }
+    if (currentPage.current === from) await navigate("browse", undefined, approved);
   }
   const resetAuthView = useCallback(() => {
     if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
@@ -178,6 +201,7 @@ export function useWorkshopNavigation(
     select,
     leaveDetail,
     requestLogout,
+    logoutProgress,
     hasUnsavedChanges: () => dirty.current || readDetailExitState() !== "clean",
     onDirtyChange,
   };
