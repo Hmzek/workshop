@@ -589,7 +589,6 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
     const markup = renderToStaticMarkup(
       createElement(Installed, {
         scan: makeFullScan(unmanagedGroups),
-        bookGroups: buildWorldbookGroups(null),
         worldbooks: null,
         characterName: "主角",
         items: [],
