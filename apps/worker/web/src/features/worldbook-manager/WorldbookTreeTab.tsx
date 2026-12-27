@@ -72,7 +72,7 @@ export function WorldbookTreeTab({
   onHostMutated: () => void;
 }) {
   const confirm = useConfirm();
-  const { snapshot, effectiveBindings, replaceSnapshot, recordWrite, verifyTargets } = useWorldbookSnapshot(
+  const { snapshot, effectiveBindings, replaceSnapshot, requireVerification, verifyTargets } = useWorldbookSnapshot(
     bridge,
     worldbooks,
   );
@@ -370,7 +370,7 @@ export function WorldbookTreeTab({
         const feedback = toggleSaveFeedback(result, undefined, bookLabels);
         setSaveNotice(feedback.notice);
         setError(feedback.error);
-        recordWrite(reconciled.nextSnapshot);
+        requireVerification(reconciled.nextSnapshot);
         setPending(reconciled.nextPending);
       }
       if (result.updated.length > 0) {
@@ -401,7 +401,7 @@ export function WorldbookTreeTab({
     } catch (reason) {
       if (seq !== loadSeqRef.current) return;
       setImpactModal(null);
-      recordWrite();
+      requireVerification();
       setPending(new Map(effectivePending));
       const error = formatUserErrorDetail(reason);
       setError({ ...error, message: `${error.message} 请展开「世界书范围」，点击「刷新所选世界书」核对最新状态。` });
@@ -573,10 +573,10 @@ export function WorldbookTreeTab({
             <WorldbookEntryInspector
               bookLabels={bookLabels}
               entry={selectedEntry}
-              effectiveEnabled={selectedEntry?.enabled ?? false}
               bridge={bridge}
               projectTitleMap={projectTitleMap}
               mobile={isMobile}
+              onEntryChanged={requireVerification}
               onClose={() => setSelectedEntryRef(null)}
             />
           </div>

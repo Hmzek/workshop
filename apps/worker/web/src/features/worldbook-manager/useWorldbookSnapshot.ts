@@ -25,11 +25,13 @@ export function useWorldbookSnapshot(bridge: WorldbookBridge | null, worldbooks:
     [worldbooks],
   );
 
-  // A write receipt updates local values but cannot certify the identity of
-  // unresolved entries. Only a successful readback makes the tree current.
-  function recordWrite(next: WorldbookManagerSnapshot | null = snapshot) {
-    if (loaded && next) setLoaded({ ...loaded, snapshot: next, needsVerification: true });
-  }
+  // A receipt can update local values without confirming the other rows.
+  // A mismatched detail read also means this snapshot needs a fresh check.
+  const requireVerification = useCallback((next?: WorldbookManagerSnapshot | null) => {
+    setLoaded((current) =>
+      current ? { ...current, snapshot: next ?? current.snapshot, needsVerification: true } : null,
+    );
+  }, []);
 
   const live = useRef<{ bridge: WorldbookBridge; worldbooks: typeof worldbooks } | null>(null);
   useLayoutEffect(() => {
@@ -73,7 +75,7 @@ export function useWorldbookSnapshot(bridge: WorldbookBridge | null, worldbooks:
     snapshot,
     effectiveBindings,
     replaceSnapshot,
-    recordWrite,
+    requireVerification,
     verifyTargets:
       !worldbooks || loaded?.needsVerification || loaded?.contextAtRead !== worldbooks ? verifyTargets : null,
   };

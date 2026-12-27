@@ -72,6 +72,12 @@ export function worldbookEntryKey(bookName: string, uid: number): string {
   return `${bookName}\0${uid}`;
 }
 
+// A UID locates a row in one book. A later read can reuse it for another
+// project or version. Pending switches and detail reads must agree on identity.
+export function worldbookEntryIdentity(entry: WorldbookManagerEntrySummary): string {
+  return JSON.stringify([entry.bookName, entry.uid, entry.name, entry.workshopProjectId, entry.workshopVersionId]);
+}
+
 export function getWorldbookBindingRoles(
   bookName: string,
   worldbooks: HostWorldbooks | null | undefined,
@@ -556,13 +562,7 @@ export function reconcilePendingAfterSnapshotRefresh(
   for (const [key, enabled] of remainingPending) {
     const before = original.get(key);
     const after = refreshed.get(key);
-    if (
-      !before ||
-      !after ||
-      before.name !== after.name ||
-      (before.workshopProjectId ?? null) !== (after.workshopProjectId ?? null) ||
-      (before.workshopVersionId ?? null) !== (after.workshopVersionId ?? null)
-    ) {
+    if (!before || !after || worldbookEntryIdentity(before) !== worldbookEntryIdentity(after)) {
       unverified++;
       continue;
     }
