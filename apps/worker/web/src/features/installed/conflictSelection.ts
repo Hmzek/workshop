@@ -8,6 +8,7 @@ import type {
   InstallConflictTargetRef,
   InstallPreview,
 } from "@workshop/contracts";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 
 /** Safety guard (Option A): auto-select matched conflicts up to this count; above it require explicit confirmation. */
 export const CONFLICT_AUTO_SELECT_LIMIT = 10;
@@ -162,7 +163,10 @@ export function filterConflictCandidates(
 
   const filtered = trimmed
     ? scoped.filter(
-        (item) => item.entryName.toLowerCase().includes(trimmed) || item.location.toLowerCase().includes(trimmed),
+        (item) =>
+          item.entryName.toLowerCase().includes(trimmed) ||
+          item.location.toLowerCase().includes(trimmed) ||
+          (item.entryKind !== "regex" && displayWorldbookName(item.location).toLowerCase().includes(trimmed)),
       )
     : scoped;
   if (preferredKeys.size === 0) return filtered;

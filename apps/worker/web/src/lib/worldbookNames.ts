@@ -21,7 +21,7 @@ const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "
 // A scan, a pending migration and an open manager can see different books.
 // Encode each name independently. Escape literal markers, including already
 // escaped ones, so a later addition or removal cannot reassign a label.
-function display(name?: string | null) {
+export function displayWorldbookName(name?: string | null) {
   return (name ?? "").replace(
     /〔(?:原文·)*(?:空格|[0-9]+个空格|制表符|换行|回车|换页)〕|^ +| +$| {2,}|[\t\n\r\f]/g,
     (run) => (run.startsWith("〔") ? `〔原文·${run.slice(1)}` : `〔${whitespace[run] ?? `${run.length}个空格`}〕`),
@@ -38,7 +38,7 @@ export function whitespaceLabels(names: Iterable<string>) {
     if (seen.has(key)) repeated.add(key);
     seen.add(key);
   }
-  return { display, ambiguous: (name: string) => repeated.has(collapsed(name)) };
+  return { display: displayWorldbookName, ambiguous: (name: string) => repeated.has(collapsed(name)) };
 }
 
 export type NameLabels = ReturnType<typeof whitespaceLabels>;

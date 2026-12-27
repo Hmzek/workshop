@@ -12,7 +12,7 @@ import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
-import { toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
+import { filterConflictCandidates, toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
 import {
   installedCopyChoices,
   installReviewMode,
@@ -414,6 +414,52 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     expect(legacyMarkup).toContain("写入风险提示");
     expect(legacyMarkup).toContain("旧版脚本写入风险");
     expect(legacyMarkup).toContain("世界书条目开关提示");
+  });
+
+  it("distinguishes an update target from a literal lookalike when reviewing and finding conflicts", () => {
+    const target = { worldbook: "北岸  副本", character: null };
+    const location = "北岸〔2个空格〕副本";
+    const label = "北岸〔原文·2个空格〕副本";
+    const match = { entryKind: "worldbook" as const, location, uid: 4, entryName: "归港基础规则" };
+    const markup = renderPreview("update", [{ kind: "worldbook", key: "港", before: "旧", after: "新" }], {
+      target,
+      instance: makeInstance({ location: target }),
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "override",
+          targetKind: "original-entry",
+          label: match.entryName,
+          status: "will_disable",
+          matches: [match],
+        },
+      ],
+    });
+    expect(markup).toContain(`世界书「${location}」`);
+    expect(markup).toContain(label);
+    const regex = { entryKind: "regex" as const, location, regexId: "r", entryName: "角色正则" };
+    expect(filterConflictCandidates([match, regex], label)).toEqual([match]);
+    expect(filterConflictCandidates([match], location)).toEqual([match]);
+  });
+
+  it("keeps the failed conflict location and the host write warning consistent", async () => {
+    const path = "../web/src/features/installed/InstallConflictSection.tsx";
+    const { InstallConflictReportSection } = await import(path);
+    const location = " 北岸";
+    const reason = `写入世界书「${location}」失败，请手动关闭该条目。`;
+    const item = { location, label: "归港规则", mode: "override", status: "not_disabled" };
+    const other = "请核对「 北岸」的内容。";
+    const markup = renderToStaticMarkup(
+      createElement(InstallConflictReportSection, {
+        report: [
+          { ...item, reason },
+          { ...item, label: "港口规则", reason: other },
+        ],
+      }),
+    );
+    expect(markup).toContain("写入世界书「〔空格〕北岸」失败，请手动关闭该条目。");
+    expect(markup).not.toContain(reason);
+    expect(markup).toContain(other);
   });
 
   const prefix = "海".repeat(39) + "🌊";

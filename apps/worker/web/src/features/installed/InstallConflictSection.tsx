@@ -12,6 +12,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { keyedItems } from "../../lib/keyedItems";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import {
   autoDisablePlanItems,
   CONFLICT_AUTO_SELECT_LIMIT,
@@ -47,7 +48,15 @@ function entryKindBadge(entryKind: InstallConflictEntryKind | undefined) {
 }
 
 function formatConflictLocation(entryKind: InstallConflictEntryKind | undefined, location: string): string {
-  return entryKind === "regex" ? `角色正则 · ${location}` : location;
+  return entryKind === "regex" ? `角色正则 · ${location}` : displayWorldbookName(location);
+}
+
+function formatConflictReason({ entryKind, location, reason }: InstallConflictReportItem) {
+  // Only rewrite the client's exact write failure for this book. Other host messages are opaque.
+  const failure = (name: string) => `写入世界书「${name}」失败，请手动关闭该条目。`;
+  return entryKind !== "regex" && location && reason === failure(location)
+    ? failure(displayWorldbookName(location))
+    : reason;
 }
 
 function UnmatchedCandidatePicker({
@@ -421,7 +430,7 @@ export function InstallConflictReportSection({ report }: { report: readonly Inst
                     </span>
                   ) : null}
                 </div>
-                {item.reason ? <div className="mt-0.5 text-muted">{item.reason}</div> : null}
+                {item.reason ? <div className="mt-0.5 text-muted">{formatConflictReason(item)}</div> : null}
               </li>
             ))}
           </ul>
