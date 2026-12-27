@@ -1,5 +1,6 @@
 import { DISALLOWED_TAG_CHARACTERS, PROJECT_TYPES, WORKSHOP_LIMITS } from "@workshop/domain";
 import type { ProjectPeriod } from "../../api";
+import { DEFAULT_PROJECT_PERIOD, projectPeriodParam } from "../../lib/projectPeriod";
 import { emptyTaxonomy, type TaxonomyFilters, taxonomyFilters } from "./taxonomyFilters";
 
 export const SORTS = [
@@ -23,7 +24,7 @@ export const defaultCatalogueQuery: CatalogueQuery = {
   ...emptyTaxonomy,
   search: "",
   sort: "published",
-  period: "7d",
+  period: DEFAULT_PROJECT_PERIOD,
   author: null,
   collection: null,
 };
@@ -38,7 +39,7 @@ export const PERIODS = [
 
 export function parseCatalogueQuery(params: URLSearchParams, collectionId?: string): CatalogueQuery {
   const sort = SORTS.find(([key]) => key === params.get("sort"))?.[0] ?? "published";
-  const period = PERIODS.find(([key]) => key === params.get("period"))?.[0] ?? "7d";
+  const period = PERIODS.find(([key]) => key === params.get("period"))?.[0] ?? DEFAULT_PROJECT_PERIOD;
   const search = params.get("q")?.trim() ?? "";
   const authorId = params.get("author");
   const includeContained = params.get("contained") === "1";
@@ -71,8 +72,8 @@ export function catalogueHref(query: CatalogueQuery) {
   for (const type of query.projectTypes) params.append("type", type);
   for (const tag of query.tags) params.append("tag", tag);
   if (query.sort !== "published") params.set("sort", query.sort);
-  if ((query.sort === "downloads" || query.sort === "likes") && query.period !== "7d")
-    params.set("period", query.period);
+  const period = projectPeriodParam(query.sort, query.period);
+  if (period) params.set("period", period);
   if (query.author && !query.collection) params.set("author", query.author.id);
   const search = params.toString();
   const path = query.collection ? "/collections/" + encodeURIComponent(query.collection.id) : "/";

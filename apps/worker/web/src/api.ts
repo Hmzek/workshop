@@ -79,6 +79,7 @@ import {
   withErrorPrefix,
 } from "./lib/api-client";
 import { newId } from "./lib/newId";
+import { projectPeriodParam } from "./lib/projectPeriod";
 import { getSessionGeneration, hasSessionToken, setSessionToken, subscribeSessionChange } from "./lib/session";
 import { acquireTurnstileToken } from "./lib/turnstile";
 
@@ -312,9 +313,8 @@ export const api = {
     if (params.limit !== undefined && params.limit !== 25) query.set("limit", String(params.limit));
     if (params.search?.trim()) query.set("search", params.search.trim());
     if (params.sort && params.sort !== "published") query.set("sort", params.sort);
-    if (params.period && params.period !== "7d" && (params.sort === "likes" || params.sort === "downloads")) {
-      query.set("period", params.period);
-    }
+    const period = projectPeriodParam(params.sort, params.period);
+    if (period) query.set("period", period);
     if (params.cursor) query.set("cursor", params.cursor);
     for (const type of PROJECT_TYPES) {
       if (params.projectTypes?.includes(type)) query.append("projectType", type);

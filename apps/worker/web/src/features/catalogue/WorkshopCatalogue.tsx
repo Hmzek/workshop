@@ -7,6 +7,7 @@ import { CATALOGUE_HEADING_CLASS } from "../../components/ui/catalogue-styles";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
 import type { ToastInput } from "../../components/ui/toast";
+import { usesProjectPeriod } from "../../lib/projectPeriod";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
@@ -553,7 +554,7 @@ export function WorkshopCatalogue({
               </button>
             ))}
           </nav>
-          {sort === "downloads" || sort === "likes" ? (
+          {usesProjectPeriod(sort) ? (
             <div className="relative inline-flex items-center max-sm:ml-auto">
               <select
                 className="min-h-[var(--toolbar-control-height)] cursor-pointer appearance-none rounded-md border border-accent/28 bg-accent/8 py-1 pr-6.5 pl-2.5 text-compact leading-tight text-[#e2d1b3] hover:border-accent/50 hover:bg-accent/14 max-sm:pr-5.5 max-sm:pl-2 max-sm:text-xs pointer-coarse:text-base max-sm:pointer-coarse:text-base"

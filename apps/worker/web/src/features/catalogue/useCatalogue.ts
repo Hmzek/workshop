@@ -20,6 +20,7 @@ import {
   type UserFacingError,
   withErrorPrefix,
 } from "../../api";
+import { usesProjectPeriod } from "../../lib/projectPeriod";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
 import type { CatalogueQuery } from "./catalogueQuery";
 import { type CatalogueReady, catalogueHeaderBottom } from "./catalogueViewport";
@@ -104,7 +105,7 @@ export function useCatalogue({
   const [listRetry, setListRetry] = useState(0);
   const filters = useCatalogueFilters(query, setQuery);
   const { search, sort, period, projectTypes, includeContained, author, collection, tags } = filters;
-  const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
+  const effectivePeriod = usesProjectPeriod(sort) ? period : "all";
   const queryKey = JSON.stringify([
     search.trim(),
     sort,

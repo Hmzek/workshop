@@ -71,6 +71,14 @@ it("shares only public, valid catalogue filters and resolves scope labels at the
   expect(catalogueHref(parseCatalogueQuery(new URLSearchParams("author=../x&q=%00&sort=unknown&tag=")))).toBe("/");
 });
 
+it("keeps the selected period when switching back to a ranking but omits inactive and default periods from links", () => {
+  const query = parseCatalogueQuery(new URLSearchParams("sort=updated&period=all"));
+  expect(catalogueHref(query)).toBe("/?sort=updated");
+  expect(catalogueHref({ ...query, sort: "published" })).toBe("/");
+  expect(catalogueHref({ ...query, sort: "downloads" })).toBe("/?sort=downloads&period=all");
+  expect(catalogueHref({ ...query, sort: "likes", period: "7d" })).toBe("/?sort=likes");
+});
+
 it("protects a reordered collection through conflict recovery until the author accepts the latest copy", () => {
   const collection = {
     id: "c",
