@@ -102,6 +102,7 @@ export function WorldbookManager({
         <RegexManagerTab
           bridge={bridge}
           characterName={context?.characterName ?? null}
+          characterAvatar={context?.characterAvatar}
           projectTitleMap={projectTitleMap}
           initialFilter={initialRegexFilter ?? null}
           onClearInitialFilter={onClearInitialRegexFilter}

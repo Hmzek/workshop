@@ -177,6 +177,7 @@ export interface RegexInitialFilter {
 export function RegexManagerTab({
   bridge,
   characterName,
+  characterAvatar,
   projectTitleMap,
   initialFilter,
   onClearInitialFilter,
@@ -184,7 +185,8 @@ export function RegexManagerTab({
   onHostMutated,
 }: {
   bridge: WorldbookBridge;
-  characterName?: string | null;
+  characterName: string | null;
+  characterAvatar: string | null | undefined;
   projectTitleMap: ReadonlyMap<string, string>;
   initialFilter?: RegexInitialFilter | null;
   onClearInitialFilter?: () => void;
@@ -256,6 +258,10 @@ export function RegexManagerTab({
     await loadSnapshot();
   }
 
+  // A manual refresh can reach the new card before the next host context does.
+  // The header and the write must identify the same snapshot.
+  const displayName =
+    !snapshot || (snapshot.character && snapshot.character === characterAvatar) ? characterName?.trim() : null;
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
   const effectiveCharRegexes = useMemo(
     () => applyPendingRegexToggles(baseCharRegexes, pending),
@@ -338,7 +344,7 @@ export function RegexManagerTab({
           <span>
             当前角色卡：
             <strong className="text-ink">
-              {characterName?.trim() ||
+              {displayName ||
                 (snapshot?.character ? snapshot.character.replace(/\.(png|json|charx)$/i, "") : "未选择角色卡")}
             </strong>
           </span>
