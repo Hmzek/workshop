@@ -87,13 +87,7 @@ export async function updateBatchItem(
   if (
     cancelled ||
     unsafeRisk ||
-    !matchesInstallIntent(intent, preview) ||
-    !preview.instance ||
-    preview.instance.projectId !== instance.projectId ||
-    preview.instance.version !== instance.version ||
-    preview.instance.location.worldbook !== instance.location.worldbook ||
-    preview.instance.location.character !== instance.location.character ||
-    preview.target.worldbook !== (files.worldbook ? instance.location.worldbook : null) ||
+    !matchesInstallIntent(intent, preview, instance) ||
     preview.target.character !== (usesCharacter ? instance.location.character : null)
   ) {
     await bridge.cancel(preview.previewId).catch(() => undefined);

@@ -51,7 +51,7 @@ function expectedBook(intent: InstallIntent, source: InstallInstance) {
 export function matchesInstallIntent(
   intent: InstallIntent,
   preview: InstallPreview,
-  source?: InstallInstance | null,
+  source: InstallInstance | null,
 ): boolean {
   if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
   if (intent.action === "install") {
@@ -61,8 +61,9 @@ export function matchesInstallIntent(
     return preview.playerChanges.length === 0 || Boolean(preview.anomalies?.length);
   }
   if (
-    source &&
-    (!sameInstallSource(source, preview.instance) || preview.target.worldbook !== expectedBook(intent, source))
+    !source ||
+    !sameInstallSource(source, preview.instance) ||
+    preview.target.worldbook !== expectedBook(intent, source)
   )
     return false;
   return (

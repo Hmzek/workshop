@@ -195,7 +195,7 @@ function matchesBatchInstall(
 ) {
   const hasAnomalies = previewAnomalies(preview).length > 0;
   return (
-    matchesInstallIntent({ action: "install", project }, preview) &&
+    matchesInstallIntent({ action: "install", project }, preview, null) &&
     preview.target.worldbook === (files.worldbook ? targetWorldbook : null) &&
     preview.target.character === (files.regex || files.start ? targetCharacter : null) &&
     preview.changes.every(({ kind, after }) => Boolean(files[kind]) || (hasAnomalies && after === null))
