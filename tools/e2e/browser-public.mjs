@@ -702,6 +702,26 @@ async function checkDetailInteractions(ctx, state) {
     await page.goBack();
     await cancel.click();
     assert((await note.inputValue()) === "New session", "switching accounts cancels the old confirmation only");
+
+    // The author signs back in from the other tab while My Projects is open.
+    await note.fill("");
+    const close = detail.getByRole("button", { name: "关闭", exact: true });
+    await close.click();
+    await nav.getByRole("button", { name: "我的项目", exact: true }).click();
+    await page.getByRole("searchbox", { name: "搜索项目" }).waitFor();
+    await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+    await page.getByRole("button", { name: /^账号菜单：E2E Author/ }).waitFor();
+    await page.getByRole("button", { name: /^E2E Project/ }).click();
+    const title = page.getByRole("textbox", { name: "标题", exact: true });
+    await title.fill("Unpublished title");
+    await page.getByRole("button", { name: "预览公开页" }).click();
+    await close.click();
+    await detail.waitFor({ state: "hidden" });
+    await nav.waitFor();
+    assert(
+      (await title.isVisible()) && (await title.inputValue()) === "Unpublished title",
+      "closing the public preview after an account switch keeps the author's unsaved title",
+    );
     await closeContext(context);
   });
 }
