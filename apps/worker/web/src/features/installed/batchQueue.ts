@@ -7,7 +7,7 @@ import {
   InstallNotStartedError,
   UncertainInstallError,
 } from "../../lib/install-bridge";
-import { matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
+import { displayPreviewAnomaly, matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
 
 import type { BookLabels } from "./worldbookTarget";
 
@@ -91,7 +91,9 @@ export async function confirmBatchPreview(
     allowedAnomalyKinds === "all" ? [] : anomalies.filter((anomaly) => !allowedAnomalyKinds?.has(anomaly.kind));
   if (unconfirmedAnomalies.length > 0) {
     await bridge.cancel(preview.previewId).catch(() => undefined);
-    const summaries = unconfirmedAnomalies.map((anomaly) => anomaly.summary).join("；");
+    const summaries = unconfirmedAnomalies
+      .map((anomaly) => displayPreviewAnomaly(preview, anomaly, options.bookLabels?.displayBook).summary)
+      .join("；");
     return { status: "skipped", detail: `检测到需要确认的异常或旧内容（${summaries}），请单独预览后确认。` };
   }
   if (requiresManualConflictReview(preview)) {

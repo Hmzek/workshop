@@ -91,6 +91,52 @@ export function previewAnomalies(preview: InstallPreview): InstallPreviewAnomaly
   return preview.anomalies ?? [];
 }
 
+// Only project known host disclosures. Unknown wording (including any extra
+// warning) must survive verbatim, and legacy warning deduplication uses the original.
+const bookDisclosures: Partial<Record<InstallPreviewAnomaly["kind"], (name: string, count: number) => string>> = {
+  existing_copy: (name, count) =>
+    `目标世界书「${name}」已存在该作品的 ${count} 条旧条目，确认后将清理旧条目并重新写入。`,
+  duplicate_entries: (name, count) =>
+    `世界书「${name}」存在 ${count} 条该作品的重复或异常残留条目，确认后将一并清理并重新写入。`,
+  corrupted_artifact: (name, count) =>
+    `世界书「${name}」存在 ${count} 条归属标记异常的旧条目，确认后将清理并替换为干净版本。`,
+  legacy_format: (name, count) => `世界书「${name}」包含 ${count} 条旧版格式条目，确认后将自动升级为新版格式。`,
+  duplicate_name_overwrite: (name, count) =>
+    `目标世界书「${name}」存在 ${count} 条无识别标记的同名条目，因同书不支持重名，确认后将直接覆盖并纳入工坊托管（其余非同名条目保持不动）。`,
+};
+
+export function displayPreviewAnomaly(
+  preview: InstallPreview,
+  anomaly: InstallPreviewAnomaly,
+  displayBook?: (name: string) => string,
+): InstallPreviewAnomaly {
+  const { kind, count, location, scope } = anomaly;
+  if (scope !== "worldbook" || !displayBook || !count || !location) return anomaly;
+  const describe = bookDisclosures[kind];
+  if (!describe || describe(location, count) !== anomaly.summary) return anomaly;
+
+  const source = preview.instance?.location.worldbook;
+  const target = preview.target.worldbook;
+  const books =
+    kind === "existing_copy" || kind === "duplicate_name_overwrite"
+      ? [target]
+      : kind === "duplicate_entries"
+        ? [source]
+        : [source, target];
+  // The host shortens bookDisplayName to 40 characters. Both ends of a
+  // migration can produce the same location, so never guess between them.
+  const matches = [...new Set(books)].filter((name) => {
+    if (!name) return false;
+    if (name === location) return true;
+    const chars = Array.from(name.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim());
+    return location === (chars.length > 40 ? `${chars.slice(0, 40).join("")}…` : chars.join(""));
+  });
+  const book = matches[0];
+  if (!book || matches.length !== 1) return anomaly;
+  const label = displayBook(book);
+  return label === location ? anomaly : { ...anomaly, location: label, summary: describe(label, count) };
+}
+
 /**
  * Resolves structured preview notices while staying backward-compatible with older clients
  * that only populate `preview.warnings` (unclassified warnings are treated conservatively as

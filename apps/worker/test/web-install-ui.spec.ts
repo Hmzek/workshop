@@ -285,6 +285,7 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
 });
 
 describe("InstallPreviewStep anomalies, notices, and worldbook switch reset notice", () => {
+  const books = buildWorldbookGroups({ available: ["主世界书", " 主世界书"] });
   function renderPreview(
     action: "install" | "update" | "uninstall" | "migrate",
     changes: InstallDiff[],
@@ -293,6 +294,7 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     return renderToStaticMarkup(
       createElement(InstallPreviewStep, {
         label: action === "update" ? "更新" : action === "install" ? "安装" : action === "migrate" ? "迁移" : "卸载",
+        displayBook: books.displayBook,
         stale: false,
         preview: {
           previewId: "preview-1",
@@ -412,6 +414,23 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     expect(legacyMarkup).toContain("写入风险提示");
     expect(legacyMarkup).toContain("旧版脚本写入风险");
     expect(legacyMarkup).toContain("世界书条目开关提示");
+  });
+
+  const prefix = "海".repeat(39) + "🌊";
+  it.each([
+    [" 主世界书", "主世界书", "〔空格〕主世界书"],
+    [`${prefix}南`, `${prefix}…`, `${prefix}南`],
+  ])("names the exact overwrite target %s and retains distinct warnings", (worldbook, location, label) => {
+    const summary = `目标世界书「${location}」已存在该作品的 1 条旧条目，确认后将清理旧条目并重新写入。`;
+    const otherWarning = "目标世界书「主世界书」还有旧版脚本写入风险。";
+    const markup = renderPreview("install", [], {
+      target: { worldbook, character: null },
+      anomalies: [{ kind: "existing_copy", scope: "worldbook", location, count: 1, summary }],
+      warnings: [summary, otherWarning],
+    });
+    expect(markup).toContain(label);
+    expect(markup).not.toContain(summary);
+    expect(markup).toContain(otherWarning);
   });
 
   it("switches confirmation actions to explicit destructive copy when anomalies are disclosed", () => {
@@ -603,12 +622,13 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
 });
 
 describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/batch guard", () => {
+  const books = buildWorldbookGroups({ available: ["主世界书", " 主世界书"] });
   const duplicatePreview: InstallPreview = {
     previewId: "pv-dup-ui",
     instanceId: "inst-new",
     action: "install",
     instance: null,
-    target: { worldbook: "主世界书", character: "主角.png" },
+    target: { worldbook: " 主世界书", character: "主角.png" },
     playerChanges: [],
     changes: [
       {
@@ -630,7 +650,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       {
         token: "tok-known",
         kind: "worldbook",
-        location: "主世界书",
+        location: " 主世界书",
         entryName: "[工坊][DLC][角色][A]重名条目",
         ownerProjectId: "proj-known",
         count: 2,
@@ -652,6 +672,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       renderToStaticMarkup(
         createElement(InstallPreviewStep, {
           label: "安装",
+          displayBook: books.displayBook,
           stale: false,
           busy: false,
           preview: duplicatePreview,
@@ -669,6 +690,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       );
 
     const defaultMarkup = renderPreview(new Set());
+    expect(defaultMarkup).toContain("位置：〔空格〕主世界书");
     expect(defaultMarkup).toContain("世界书条目开关提示");
     expect(defaultMarkup).toContain("含 2 项跨作品同名冲突，默认保留");
     expect(defaultMarkup).toContain("归属：已知作品A");

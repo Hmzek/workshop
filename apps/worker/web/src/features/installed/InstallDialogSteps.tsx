@@ -14,6 +14,7 @@ import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import { INSTALL_LEGEND_CLASS, INSTALL_TARGETS_CLASS, INSTALLED_META_CLASS } from "./installDialogStyles";
 import {
   changedTargets,
+  displayPreviewAnomaly,
   installedCopyLabel,
   type localChangeRisk,
   previewAnomalies,
@@ -301,7 +302,7 @@ export function InstallPreviewStep({
     const identity = `${anomaly.kind}:${anomaly.scope}:${anomaly.location ?? ""}:${anomaly.summary}`;
     const occurrence = anomalyOccurrences.get(identity) ?? 0;
     anomalyOccurrences.set(identity, occurrence + 1);
-    return { anomaly, key: `${identity}:${occurrence}` };
+    return { anomaly: displayPreviewAnomaly(preview, anomaly, displayBook), key: `${identity}:${occurrence}` };
   });
   const notices = previewNotices(preview);
   const hostRiskNotices = notices.filter((notice) => notice.kind === "host_write_risk");
@@ -381,7 +382,9 @@ export function InstallPreviewStep({
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#ffddd6]/80">
-                        <span>位置：{collision.location}</span>
+                        <span>
+                          位置：{collision.kind === "worldbook" ? displayBook(collision.location) : collision.location}
+                        </span>
                         <span>归属：{ownerLabel}</span>
                       </div>
                     </div>
