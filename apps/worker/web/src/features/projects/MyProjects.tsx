@@ -61,6 +61,7 @@ export function MyProjects({
   const {
     items,
     selected,
+    projectMissing,
     selectedId,
     initialTab,
     initialTabNonce,
@@ -172,6 +173,7 @@ export function MyProjects({
             canAuthor={canAuthor}
             communityInviteUrl={communityInviteUrl}
             entry={selected}
+            projectMissing={projectMissing}
             initialTab={initialTab}
             initialTabNonce={initialTabNonce}
             badges={<ProjectBadges entry={selected} />}

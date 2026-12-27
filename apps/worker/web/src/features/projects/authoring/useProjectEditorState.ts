@@ -23,6 +23,7 @@ import {
   resolveEditorStatus,
   resolveEditorSubtitle,
   resolveReadOnlyReason,
+  resolveRefreshReason,
   resolveTabBadge,
 } from "./editorState";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
@@ -56,6 +57,7 @@ export interface ProjectEditorProps {
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   entry: AuthorProject;
+  projectMissing: boolean;
   initialTab?: EditorTabId;
   initialTabNonce?: number;
   badges?: ReactNode;
@@ -268,7 +270,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const history = useSubmissionHistory(entry, onRefresh, props.refreshing);
   const { ensureEditableVersion } = access;
-  const readOnly = access.readOnly || history.reviewOutdated;
+  const refreshReason = resolveRefreshReason(props.projectMissing, history.reviewOutdated);
+  const readOnly = access.readOnly || !!refreshReason;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
   const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
   const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
@@ -328,7 +331,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setWorkingVersionId,
   });
   const outdated = staleWrite || conflict;
-  const writeDisabled = pending || outdated || history.reviewOutdated;
+  const writeDisabled = pending || outdated || !!refreshReason;
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
@@ -469,7 +472,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     crop: resolveEditorCrop(cover, form),
     archived,
     readOnly,
-    readOnlyReason: history.reviewOutdated ? "审核结果已更新，请先刷新项目。" : resolveReadOnlyReason(lock),
+    refreshReason,
+    readOnlyReason: refreshReason ? `${refreshReason.title}，请先刷新项目。` : resolveReadOnlyReason(lock),
     assets,
     parsingAssets,
     rowVersion,

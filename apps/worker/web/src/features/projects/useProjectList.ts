@@ -23,7 +23,7 @@ import type { RecordWithdrawal } from "./authoring/useDraftSubmissionActions";
 import { projectState, publicPublicationSignature } from "./projectList";
 import { afterWithdrawal, reconcileProjectRead, refreshedProjects, verifyProjectWrite } from "./projectRefresh";
 
-function useProjectCoverRows(
+function useProjectSelection(
   listed: AuthorProject[],
   coverWrites: ReturnType<typeof useCoverWrites>,
   initialSelectedId: string | null,
@@ -34,8 +34,10 @@ function useProjectCoverRows(
 ) {
   const confirm = useConfirm();
   const [selection, select] = useState<{ id: string; tab: EditorTabId; nonce: number } | null>(null);
+  const [missingDraft, setMissingDraft] = useState<AuthorProject | null>(null);
   const selectedId = selection?.id ?? null;
   const clearSelection = useCallback((keep?: (id: string) => boolean) => {
+    if (!keep) setMissingDraft(null);
     select((current) => (current && keep?.(current.id) ? current : null));
   }, []);
   const [dirty, setDirty] = useState(false);
@@ -60,10 +62,9 @@ function useProjectCoverRows(
   useEffect(() => reconcileDraftWrites(listed), [listed]);
   const items = useMemo(
     () =>
-      listed.flatMap((item) => {
+      listed.map((item) => {
         const write = writes.get(item.project.id);
-        if (write?.session !== session) return [item];
-        return write.snapshot === null ? [] : [coverListItem(item, write)];
+        return write?.session === session ? coverListItem(item, write) : item;
       }),
     [listed, writes, session],
   );
@@ -147,10 +148,31 @@ function useProjectCoverRows(
       },
     };
   }
+  // A list can omit an open project during a refresh. Keep a dirty editor
+  // mounted for recovery without putting a missing project back in the list.
+  const selectedRow = items.find((item) => item.project.id === selectedId);
+  const selected = selectedRow ?? (missingDraft?.project.id === selectedId ? missingDraft : null);
+  const editing = useRef<AuthorProject | null>(null);
+  useLayoutEffect(() => {
+    editing.current = dirty ? selected : null;
+  }, [dirty, selected]);
+  const reconcileSelection = useCallback(
+    (next: AuthorProject[], deletedId?: string) => {
+      const open = editing.current;
+      const present = (id: string) => next.some((item) => item.project.id === id);
+      const missing = open && open.project.id !== deletedId && !present(open.project.id) ? open : null;
+      setMissingDraft(missing);
+      clearSelection((id) => id === missing?.project.id || present(id));
+    },
+    [clearSelection],
+  );
   const selectedWrite = selectedId ? writes.get(selectedId) : undefined;
   return {
     items,
     controls,
+    selected,
+    projectMissing: !!selected && !selectedRow,
+    reconcileSelection,
     selectedId,
     clearSelection,
     dirty,
@@ -331,6 +353,9 @@ export function useProjectList({
   const {
     items,
     controls: coverControls,
+    selected,
+    projectMissing,
+    reconcileSelection,
     selectedId,
     clearSelection,
     dirty,
@@ -338,7 +363,7 @@ export function useProjectList({
     initialTab,
     initialTabNonce,
     checkCover,
-  } = useProjectCoverRows(
+  } = useProjectSelection(
     survivingItems,
     coverWrites,
     initialSelectedId ?? null,
@@ -420,7 +445,7 @@ export function useProjectList({
           setHasLoaded(true);
           setLoadError(null);
           setStaleVisibility(new Set());
-          clearSelection((id) => nextItems.some((item) => item.project.id === id));
+          reconcileSelection(nextItems, deleted?.deleted);
           if (collectionsSettled.status === "rejected" && scope === "collection") {
             throw collectionsSettled.reason;
           }
@@ -434,7 +459,7 @@ export function useProjectList({
         }
       }
     },
-    [onPublication, clearSelection],
+    [onPublication, clearSelection, reconcileSelection],
   );
 
   useObservedPublication(listedItems, hasLoaded, onPublication);
@@ -488,8 +513,6 @@ export function useProjectList({
     }
   }, [initialSelectedId, initialSelectedNonce]);
 
-  const selected = items.find((item) => item.project.id === selectedId) ?? null;
-
   const returned = !selectedId && items.find((item) => item.project.id === returnedId);
   const pendingId =
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
@@ -507,6 +530,7 @@ export function useProjectList({
   return {
     items,
     selected,
+    projectMissing,
     selectedId,
     initialTab,
     initialTabNonce,

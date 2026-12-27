@@ -44,14 +44,14 @@ export function ProjectEditor(props: ProjectEditorProps) {
       <EditorTopBar
         headerRef={topBarRef}
         title={state.form.title.trim() || entry.project.title}
-        badges={state.reviewOutdated ? null : badges}
-        statusTone={state.reviewOutdated ? "bg-warning" : state.status.tone}
-        statusText={state.reviewOutdated ? "审核结果已更新" : state.status.text}
+        badges={state.refreshReason ? null : badges}
+        statusTone={state.refreshReason ? "bg-warning" : state.status.tone}
+        statusText={state.refreshReason?.title ?? state.status.text}
         hasError={state.metadataInvalid}
         onLocateError={state.feedback.locate}
         readiness={state.readiness}
         onOpenReadiness={() => state.setReadinessOpen(true)}
-        subtitle={state.reviewOutdated ? "核对项目资料后即可查看最新版本和发布状态" : state.subtitle}
+        subtitle={state.refreshReason ? "核对项目资料后即可查看最新版本和发布状态" : state.subtitle}
         activeTab={state.activeTab}
         dirtyTabs={state.dirtyTabs.all}
         tabBadge={state.tabBadge}
@@ -60,7 +60,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
         actions={state.topActions}
         hasUnsavedDraftChanges={state.hasUnsavedDraftChanges}
         showPreview={
-          !state.reviewOutdated && Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)
+          !state.refreshReason && Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)
         }
         onBack={onBack}
         onPreview={onPreview}
@@ -76,7 +76,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
           activeTab={state.activeTab}
           dirtyTabs={state.dirtyTabs.all}
           tabBadge={state.tabBadge}
-          publicStatusLabel={state.reviewOutdated ? null : resolvePublicStatusLabel(entry.project)}
+          publicStatusLabel={state.refreshReason ? null : resolvePublicStatusLabel(entry.project)}
           isPublicLive={Boolean(entry.project.publishedVersionId && entry.project.visibility === "public")}
           draftVersionLabel={state.draftVersionLabel}
           onSelectTab={state.selectTab}
@@ -85,8 +85,10 @@ export function ProjectEditor(props: ProjectEditorProps) {
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}
-            reviewRefresh={
-              state.reviewOutdated ? { loading: Boolean(props.refreshing), refresh: props.onRefresh } : undefined
+            projectRefresh={
+              state.refreshReason
+                ? { ...state.refreshReason, loading: Boolean(props.refreshing), refresh: props.onRefresh }
+                : undefined
             }
             busy={state.writeState.disabled}
             canAuthor={canAuthor}

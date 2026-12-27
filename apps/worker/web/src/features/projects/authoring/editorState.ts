@@ -163,6 +163,12 @@ export function resolveEditorLockContext(
   };
 }
 
+export function resolveRefreshReason(projectMissing: boolean, reviewOutdated: boolean) {
+  if (projectMissing) return { title: "暂未找到项目", detail: "当前编辑内容仍保留在本页。请刷新项目后再继续。" };
+  if (reviewOutdated) return { title: "审核结果已更新", detail: "请刷新项目，核对最新版本和发布状态后再继续。" };
+  return null;
+}
+
 export function resolveReadOnlyReason(lock: EditorLockContext): string | null {
   if (!lock.canAuthor) {
     return "当前账号暂未加入社区服务器，仅支持只读查看；加入并重新登录后可继续编辑。";

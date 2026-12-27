@@ -10,7 +10,7 @@ export type CoverWrite = {
   session: number;
   state: "uploading" | "saved" | "rejected" | "unverified";
   receipt?: UploadResponse;
-  snapshot?: AuthorProject | null;
+  snapshot?: AuthorProject;
 };
 
 export function coverAssetUrl(key: string): string {
@@ -55,17 +55,19 @@ export function useCoverWrites() {
     }
   }
 
-  async function reconcile(id: string, write: CoverWrite): Promise<AuthorProject | null | undefined> {
+  async function reconcile(id: string, write: CoverWrite): Promise<AuthorProject | undefined> {
     try {
       const { items } = await api.myProjects();
       if (write.session !== getSessionGeneration()) return;
-      const snapshot = items.find((item) => item.project.id === id) ?? null;
+      // This read verifies the upload. Only the full list can remove a project.
+      const snapshot = items.find((item) => item.project.id === id);
+      if (!snapshot) return;
       // This read began after the response. Older/stale reads must not displace the receipt.
-      if (snapshot && snapshot.rowVersion < (write.receipt?.rowVersion ?? write.before)) return;
+      if (snapshot.rowVersion < (write.receipt?.rowVersion ?? write.before)) return;
       setWrites((current) => {
         const previous = current.get(id);
         if (previous?.operation !== write.operation) return current;
-        const read = snapshot && previous.snapshot ? reconcileProjectRead(previous.snapshot, snapshot) : snapshot;
+        const read = previous.snapshot ? reconcileProjectRead(previous.snapshot, snapshot) : snapshot;
         return new Map(current).set(id, { ...previous, snapshot: read });
       });
       return snapshot;
