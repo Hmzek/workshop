@@ -26,7 +26,6 @@ import {
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
-import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import { filterRegexSummaries } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
@@ -98,6 +97,19 @@ function makeInstance(overrides: Partial<InstallInstance> = {}): InstallInstance
   };
 }
 
+function makePreview(action: InstallPreview["action"], extra: Partial<InstallPreview>): InstallPreview {
+  return {
+    previewId: "preview-1",
+    instanceId: "inst-1",
+    action,
+    instance: action === "install" ? null : makeInstance(),
+    target: { worldbook: "主世界书", character: null },
+    playerChanges: [],
+    changes: [],
+    ...extra,
+  };
+}
+
 function makeScan(character: string | null, instances: InstallInstance[]): InstallScanRegexScope {
   return {
     scope: { worldbooks: ["主世界书"], character, regex: "current-character-only", otherCharacters: "not-scanned" },
@@ -113,15 +125,10 @@ it("distinguishes an update outside the new scan from one that needs its first w
   expect(installReviewMode(intent, source, [rules])).toBe("rescan");
   expect(installReviewMode(intent, rules, [rules])).toBe("target");
 
-  const move: InstallPreview = {
-    previewId: "preview",
-    instanceId: source.instanceId,
+  const move = makePreview("update", {
     instance: source,
-    action: "update",
     target: { ...source.location, worldbook: "另一册" },
-    playerChanges: [],
-    changes: [],
-  };
+  });
   expect(matchesInstallIntent(intent, move, source)).toBe(false);
   const migrate: InstallIntent = { action: "migrate", instanceId: source.instanceId, targetWorldbook: "另一册" };
   expect(matchesInstallIntent(migrate, { ...move, action: "migrate" }, source)).toBe(true);
@@ -288,7 +295,7 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
 
 describe("InstallPreviewStep anomalies, notices, and worldbook switch reset notice", () => {
   function renderPreview(
-    action: "install" | "update" | "uninstall" | "migrate",
+    action: InstallPreview["action"],
     changes: InstallDiff[],
     extra: Partial<InstallPreview> = {},
   ): string {
@@ -296,16 +303,7 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
       createElement(InstallPreviewStep, {
         label: action === "update" ? "更新" : action === "install" ? "安装" : action === "migrate" ? "迁移" : "卸载",
         stale: false,
-        preview: {
-          previewId: "preview-1",
-          instanceId: "inst-1",
-          action,
-          instance: action === "install" ? null : makeInstance(),
-          target: { worldbook: "主世界书", character: null },
-          playerChanges: [],
-          changes,
-          ...extra,
-        },
+        preview: makePreview(action, { changes, ...extra }),
         risk: null,
         intent: {
           action,
@@ -442,36 +440,27 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     expect(filterConflictCandidates([match], location)).toEqual([match]);
   });
 
-  it("labels ownership notices only for a unique book and keeps legacy copies out of write warnings", () => {
+  it("labels ownership notices only for a unique book and avoids duplicating a legacy warning", () => {
     const label = "北岸〔2个空格〕副本";
     const message = `世界书「${label}」存在无法确认唯一归属的异常条目，工坊已原样保留未改动，将继续正常操作。`;
     const target = { worldbook: label, character: null };
-    const preview: InstallPreview = {
-      action: "update",
-      previewId: "ownership",
-      instanceId: "copy",
+    const update = makePreview("update", {
       instance: makeInstance({ location: target }),
       target,
-      changes: [],
-      playerChanges: [],
       notices: [{ kind: "unknown_ownership", message }],
       warnings: [message],
-    };
-    expect(previewNotices(preview)).toEqual([
+    });
+    expect(previewNotices(update)).toEqual([
       { kind: "unknown_ownership", message: message.replace(label, "北岸〔原文·2个空格〕副本") },
     ]);
-    const sameShortName = { worldbook: "北岸 副本", character: null };
-    const collision = message.replace(label, sameShortName.worldbook);
-    expect(
-      previewNotices({
-        ...preview,
-        action: "migrate",
-        target: sameShortName,
-        instance: makeInstance({ location: { ...sameShortName, worldbook: "北岸  副本" } }),
-        notices: [{ kind: "unknown_ownership", message: collision }],
-        warnings: [],
-      })[0]?.message,
-    ).toBe(collision);
+
+    const collision = message.replace(label, "北岸 副本");
+    const migration = makePreview("migrate", {
+      target: { worldbook: "北岸 副本", character: null },
+      instance: makeInstance({ location: { worldbook: "北岸  副本", character: null } }),
+      notices: [{ kind: "unknown_ownership", message: collision }],
+    });
+    expect(previewNotices(migration)).toEqual([{ kind: "unknown_ownership", message: collision }]);
   });
 
   it("identifies the actual repair target without rewriting entry names or custom warnings", () => {
@@ -553,9 +542,6 @@ describe("selecting among historical copies", () => {
     const [choice] = installedCopyChoices([{ instance }], { publishedVersionId: "next", versionLabel: "3" });
     expect(choice?.label).toContain("远洋〔2个空格〕航线");
     expect(choice?.item.instance).toBe(instance);
-    const refreshed = buildWorldbookGroups({ available: ["远洋 航线"] }, ["远洋  航线"]);
-    expect(refreshed.receiptTitle("灯塔", instance.location.worldbook)).toContain("远洋〔2个空格〕航线");
-    expect(refreshed.available).toEqual(["远洋 航线"]);
   });
 
   it("distinguishes same-card copies using local versions, or stable references when their descriptions coincide", () => {

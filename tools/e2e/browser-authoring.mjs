@@ -7,6 +7,8 @@ import {
   checkSubmissionTokenJump,
   checkUnfinishedDependencyLocate,
   checkUnloadOnInput,
+  openEditorTab,
+  selectJsonFile,
 } from "./browser-workbench-ux.mjs";
 import { assert, closeContext, sleep, tokens } from "./harness.mjs";
 
@@ -58,13 +60,6 @@ async function createClassifiedDraft(page) {
   return created.project.id;
 }
 
-async function openEditorTab(editor, label) {
-  await editor
-    .getByRole("tab", { name: new RegExp(`^${label}`) })
-    .first()
-    .click();
-}
-
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
@@ -75,7 +70,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
       .getAttribute("aria-selected")) === "true",
     "newly created draft opens directly on the version and files tab",
   );
-  await checkUnfinishedDependencyLocate(editor, openEditorTab);
+  await checkUnfinishedDependencyLocate(editor);
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
@@ -128,7 +123,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
 
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
   await checkMarkdownToolbarAndUndo(page, editor);
-  await checkSubmissionTokenJump(page, editor, openEditorTab, review);
+  await checkSubmissionTokenJump(page, editor, review);
   await review.click();
   const emptyChecklist = page.getByRole("dialog", { name: "核对发版清单并送审", exact: true });
   await emptyChecklist.waitFor({ state: "visible" });
@@ -141,11 +136,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await emptyChecklist.waitFor({ state: "hidden" });
   const savedZoom = await checkImageReplacement(page, editor);
   await openEditorTab(editor, "版本更新与文件");
-  await editor.locator("#worldbook-file").setInputFiles({
-    name: "e2e-book.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(mixedTokenWorldbook)),
-  });
+  await selectJsonFile(editor, "worldbook", "e2e-book.json", mixedTokenWorldbook);
   await editor
     .getByRole("region", { name: "世界书" })
     .getByRole("button", { name: /^查看明细/ })
@@ -244,8 +235,9 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   const normal = editor.getByRole("textbox", { name: /测试世界书条目 常态下限或单值$/ });
   await normal.fill("23");
   await openEditorTab(editor, "版本更新与文件");
-  const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
-  await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
+  await selectJsonFile(editor, "worldbook", "other.json", {
+    entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }],
+  });
   const cancel = editor.getByRole("button", { name: "撤销 other.json" });
   await cancel.waitFor();
   await openEditorTab(editor, "进阶声明");
@@ -419,10 +411,8 @@ async function checkInterruptedDraftSave(page, entry) {
     await page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" }).click();
     await summary.fill("新草稿简介");
     await openEditorTab(editor, "版本更新与文件");
-    await editor.locator("#worldbook-file").setInputFiles({
-      name: "pending.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 1, key: ["new"], content: "新稿" }] })),
+    await selectJsonFile(editor, "worldbook", "pending.json", {
+      entries: [{ uid: 1, key: ["new"], content: "新稿" }],
     });
     await editor.getByRole("button", { name: "撤销 pending.json" }).waitFor();
     await save.click();
@@ -859,18 +849,12 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   const summary = editor.getByRole("textbox", { name: /卡片简介/ });
   await summary.fill("下一版未保存的简介");
   await openEditorTab(editor, "版本更新与文件");
-  await editor.locator("#worldbook-file").setInputFiles({
-    name: "next-draft.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(
-      JSON.stringify({
-        entries: [
-          { uid: 2, comment: "草稿条目", content: "正文" },
-          { uid: 3, comment: "保留条目", content: "正文" },
-          { uid: 4, comment: "备用条目", content: "正文" },
-        ],
-      }),
-    ),
+  await selectJsonFile(editor, "worldbook", "next-draft.json", {
+    entries: [
+      { uid: 2, comment: "草稿条目", content: "正文" },
+      { uid: 3, comment: "保留条目", content: "正文" },
+      { uid: 4, comment: "备用条目", content: "正文" },
+    ],
   });
   await editor
     .getByText(/next-draft\.json/)

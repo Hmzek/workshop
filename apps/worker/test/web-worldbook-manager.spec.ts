@@ -8,7 +8,6 @@ import type {
 import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
-import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import {
   applyPendingWorldbookToggles,
   applyRegexToggleResultToLocalState,
@@ -53,34 +52,15 @@ function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): Worldbo
 }
 
 describe("worldbookManagerModel pure logic", () => {
-  it("offers known books but preselects available bindings once in priority order", () => {
-    const bindings = {
-      primary: "main",
-      additional: ["extra", "main", "missing"],
-      chat: "chat",
-      global: ["global-book", "extra", "missing-global"],
-      available: ["main", "extra", "chat", "global-book", "other"],
-    };
-    expect(knownWorldbookNames(bindings).sort()).toEqual([
-      "chat",
-      "extra",
-      "global-book",
-      "main",
-      "missing",
-      "missing-global",
-      "other",
-    ]);
-    expect(resolveEffectiveWorldbooks(bindings)).toEqual(["main", "extra", "chat", "global-book"]);
-  });
-
-  it("resolves effective worldbooks and binding roles including global", () => {
+  it("keeps unavailable bindings known but preselects only available books once in binding order", () => {
     const bindings = {
       primary: "主书",
-      additional: ["附加书"],
+      additional: ["附加书", "缺失书"],
       chat: "聊天书",
-      global: ["全局书", "主书"],
+      global: ["全局书", "主书", "附加书", "缺失全局书"],
       available: ["主书", "附加书", "聊天书", "全局书", "未绑定书"],
     };
+    expect(knownWorldbookNames(bindings).sort()).toEqual([...bindings.available, "缺失书", "缺失全局书"].sort());
     expect(resolveEffectiveWorldbooks(bindings)).toEqual(["主书", "附加书", "聊天书", "全局书"]);
     expect(getWorldbookBindingRoles("主书", bindings)).toEqual(["primary", "global"]);
     expect(getWorldbookBindingRoles("未绑定书", bindings)).toEqual(["available"]);
@@ -250,30 +230,15 @@ describe("worldbookManagerModel pure logic", () => {
     });
   });
 
-  it("keeps each label tied to one book across stale scans, binding changes and partial snapshots", () => {
-    const stale = "港〔2个空格〕南〔2个空格〕岸";
-    for (const available of [
-      ["〔空格〕 ", " 〔空格〕"],
-      ["港〔2个空格〕南  岸", "港〔2个空格〕南 岸", "港  南〔2个空格〕岸", "港 南〔2个空格〕岸"],
-    ]) {
-      const bindings = { available, additional: available };
-      const installed = buildWorldbookGroups(bindings, [stale]);
-      const manager = whitespaceLabels(knownWorldbookNames(bindings).sort());
-      const labels = available.map(manager.display);
-      expect(new Set(labels).size).toBe(available.length);
-      expect(installed.optionGroups.flatMap((group) => group.options)).toEqual(
-        available.map((name, index) => ({ name, label: `${labels[index]}（附加世界书）` })),
-      );
-      expect(available.map((name) => whitespaceLabels([name]).display(name))).toEqual(labels);
-      expect(installed.available).toEqual(available);
-      expect(labels).not.toContain(stale);
-    }
+  it("keeps literal whitespace markers distinct even in a partial snapshot", () => {
     const names = ["港  岸", "港〔2个空格〕岸", "港〔原文·2个空格〕岸"];
-    expect(names.map(whitespaceLabels(names).display)).toEqual([
-      "港〔2个空格〕岸",
-      "港〔原文·2个空格〕岸",
-      "港〔原文·原文·2个空格〕岸",
-    ]);
+    const labels = names.map(whitespaceLabels(names).display);
+    expect(labels).toEqual(["港〔2个空格〕岸", "港〔原文·2个空格〕岸", "港〔原文·原文·2个空格〕岸"]);
+    const mixed = ["〔空格〕 ", " 〔空格〕", "港〔2个空格〕南  岸", "港  南〔2个空格〕岸"];
+    const all = [...names, ...mixed];
+    const full = all.map(whitespaceLabels(all).display);
+    expect(new Set(full).size).toBe(all.length);
+    expect(all.map((name) => whitespaceLabels([name]).display(name))).toEqual(full);
   });
 
   it("distinguishes a saved book from its similarly named failed copy and searches by label or exact name", () => {

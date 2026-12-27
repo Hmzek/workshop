@@ -7,7 +7,6 @@ import {
   selectBatchUpdateItems,
   updateBatchItem,
 } from "../web/src/features/installed/batchUpdate";
-import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import { InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
 
 const installed: InstallInstance = {
@@ -164,17 +163,12 @@ describe("bulk updates only write clean, previously selected installations", () 
   it("allows baselineUnknown updates only when explicitly opted in while still rejecting localChanged, verified diffs, drift, and warnings", async () => {
     const unknown: InstallInstance = { ...installed, state: "baselineUnknown" };
     // Real host previews for baselineUnknown list current owned entries with before: null.
-    const hostUnknownPreview = host({
-      instance: unknown,
-      playerChanges: [{ kind: "worldbook", key: "k1", before: null, after: '{"content":"v1"}' }],
-    });
-    expect((await updateBatchItem(unknown, load, hostUnknownPreview, () => false)).status).toBe("skipped");
-    expect(hostUnknownPreview.preview).not.toHaveBeenCalled();
-
     const optedIn = host({
       instance: unknown,
       playerChanges: [{ kind: "worldbook", key: "k1", before: null, after: '{"content":"v1"}' }],
     });
+    expect((await updateBatchItem(unknown, load, optedIn, () => false)).status).toBe("skipped");
+    expect(optedIn.preview).not.toHaveBeenCalled();
     expect((await updateBatchItem(unknown, load, optedIn, () => false, { allowBaselineUnknown: true })).status).toBe(
       "succeeded",
     );
@@ -216,20 +210,14 @@ describe("bulk updates only write clean, previously selected installations", () 
 
   it("allows localChanged overwrite only when explicitly opted in while rejecting newly drifted items and unconfirmed anomalies", async () => {
     const edited: InstallInstance = { ...installed, state: "localChanged" };
-    const defaultSkipped = host({
-      instance: edited,
-      playerChanges: [{ kind: "worldbook", key: "k1", before: "old", after: "edited" }],
-      anomalies: [{ kind: "local_modified", scope: "worldbook", summary: "检测到 1 条本地修改" }],
-    });
-    expect((await updateBatchItem(edited, load, defaultSkipped, () => false)).status).toBe("skipped");
-    expect(defaultSkipped.preview).not.toHaveBeenCalled();
-
     const optedIn = host({
       instance: edited,
       playerChanges: [{ kind: "worldbook", key: "k1", before: "old", after: "edited" }],
       anomalies: [{ kind: "local_modified", scope: "worldbook", summary: "检测到 1 条本地修改" }],
       warnings: ["检测到 1 条本地修改"],
     });
+    expect((await updateBatchItem(edited, load, optedIn, () => false)).status).toBe("skipped");
+    expect(optedIn.preview).not.toHaveBeenCalled();
     expect((await updateBatchItem(edited, load, optedIn, () => false, { allowLocalChanged: true })).status).toBe(
       "succeeded",
     );
@@ -355,12 +343,7 @@ describe("batch write boundary", () => {
   });
 
   it("uses the same disambiguated book for skipped and uncertain updates, without changing the preview target", async () => {
-    const bookLabels = buildWorldbookGroups({ available: ["港湾", " 港湾", "孤岛"] });
     const copy = { ...installed, location: { worldbook: " 港湾", character: null } };
-    const title = bookLabels.receiptTitle("灯塔", copy.location.worldbook);
-    expect(title).toContain("〔空格〕港湾");
-    expect(title).not.toBe(bookLabels.receiptTitle("灯塔", "港湾"));
-    expect(bookLabels.receiptTitle("灯塔", "孤岛")).toBe("灯塔");
     const bridge = host({ instance: copy, target: copy.location });
     const c = controls();
     const run = (item: InstallInstance) => updateBatchItem(item, load, bridge, c.isCancelled);
@@ -369,7 +352,7 @@ describe("batch write boundary", () => {
       detail: expect.stringContaining("〔空格〕港湾"),
     });
     bridge.confirm.mockRejectedValueOnce(new UncertainInstallError("partial_write"));
-    const batch = await runBatchQueue([{ id: copy.instanceId, title, run: () => run(copy) }], c);
+    const batch = await runBatchQueue([{ id: copy.instanceId, title: "灯塔", run: () => run(copy) }], c);
     expect(batch.uncertain?.detail).toContain("请勾选「〔空格〕港湾」");
     expect(bridge.preview).toHaveBeenCalledExactlyOnceWith({
       action: "update",
@@ -403,14 +386,16 @@ describe("batch write boundary", () => {
     }
   });
 
-  it("preserves clean Chinese detail and structured diagnostic on failed batch items", async () => {
+  it("separates download diagnostics from the failure and previews the next item in the exact book", async () => {
     const items = pair();
-    const bridge = host(newBookEntry);
+    const bridge = host({ ...newBookEntry, target: { worldbook: " B", character: null } });
     const c = controls();
     items[0]!.load.mockRejectedValueOnce(
       new DiagnosticError("世界书文件校验未通过，请重新获取整个版本。", "worldbook 文件 SHA-256 校验失败"),
     );
-    const result = await runBatchQueue(installJobs(items, target, bridge, c.isCancelled), c);
+    const options = { ...target, targetWorldbook: " B" };
+    const result = await runBatchQueue(installJobs(items, options, bridge, c.isCancelled), c);
+    expect(bridge.preview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ targetWorldbook: " B" }));
     expect(result.failed).toEqual([
       {
         id: "P",
@@ -434,18 +419,6 @@ describe("batch write boundary", () => {
     expect(result.cancelled).toBe(false);
     expect(items[1]!.load).not.toHaveBeenCalled();
     expect(c.onCompleted).not.toHaveBeenCalled();
-  });
-
-  it("preserves leading spaces in existing book identifiers all the way to preview", async () => {
-    const c = controls();
-    const bridge = host({ ...newBookEntry, target: { worldbook: " B", character: null } });
-    const items = pair().slice(0, 1);
-    const result = await runBatchQueue(
-      installJobs(items, { ...target, targetWorldbook: " B" }, bridge, c.isCancelled),
-      c,
-    );
-    expect(bridge.preview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ targetWorldbook: " B" }));
-    expect(result.succeeded.map((x) => x.id)).toEqual(["P"]);
   });
 
   it("creates the book only once and never requests a binding", async () => {

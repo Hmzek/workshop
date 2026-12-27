@@ -16,62 +16,28 @@ describe("resolveEditorVersionAccess", () => {
     submittedVersionId: null as string | null,
   };
 
-  it("unlocks eligible frozen versions (published+public, rejected, withdrawn) for lazy fork", () => {
-    expect(
-      resolveEditorVersionAccess({
-        ...base,
-        publishedVersionId: "ver-1",
-        latestSubmission: { versionId: "ver-1", status: "approved" },
-      }),
-    ).toMatchObject({
-      workingVersionFrozen: true,
-      underReview: false,
-      lazyForkEligible: true,
-      readOnly: false,
-    });
+  const forkable = { workingVersionFrozen: true, underReview: false, lazyForkEligible: true, readOnly: false };
+  const locked = { workingVersionFrozen: true, underReview: true, lazyForkEligible: false, readOnly: true };
+  const posted = { ...base, submittedVersionId: base.workingVersionId };
 
-    expect(
-      resolveEditorVersionAccess({
-        ...base,
-        visibility: "private",
-        latestSubmission: { versionId: "ver-1", status: "rejected" },
-      }),
-    ).toMatchObject({
-      workingVersionFrozen: true,
-      underReview: false,
-      lazyForkEligible: true,
-      readOnly: false,
-    });
-
-    expect(
-      resolveEditorVersionAccess({
-        ...base,
-        visibility: "private",
-        latestSubmission: { versionId: "ver-1", status: "withdrawn" },
-      }),
-    ).toMatchObject({
-      workingVersionFrozen: true,
-      underReview: false,
-      lazyForkEligible: true,
-      readOnly: false,
-    });
+  it("unlocks published, rejected and withdrawn versions for lazy fork", () => {
+    for (const status of ["approved", "rejected", "withdrawn"]) {
+      const version = status === "approved" ? { publishedVersionId: base.workingVersionId } : { visibility: "private" };
+      const latestSubmission = { versionId: base.workingVersionId, status };
+      expect(resolveEditorVersionAccess({ ...base, ...version, latestSubmission })).toMatchObject(forkable);
+    }
   });
 
   it("defers to this version's server state after a submission receipt", () => {
-    const posted = { ...base, submittedVersionId: base.workingVersionId };
     const previous = { versionId: "older", status: "approved" };
-    expect(resolveEditorVersionAccess({ ...posted, latestSubmission: previous }).underReview).toBe(true);
-    for (const status of ["approved", "rejected", "superseded", "pending", "checking"]) {
+    expect(resolveEditorVersionAccess({ ...posted, latestSubmission: previous })).toMatchObject(locked);
+    for (const status of ["approved", "rejected", "superseded"]) {
       const latestSubmission = { versionId: base.workingVersionId, status };
-      expect(resolveEditorVersionAccess({ ...posted, latestSubmission })).toEqual(
-        resolveEditorVersionAccess({ ...base, latestSubmission }),
-      );
+      expect(resolveEditorVersionAccess({ ...posted, latestSubmission })).toMatchObject(forkable);
     }
-    expect(resolveEditorVersionAccess({ ...posted, publishedVersionId: base.workingVersionId })).toMatchObject({
-      underReview: false,
-      workingVersionFrozen: true,
-      lazyForkEligible: true,
-    });
+    expect(resolveEditorVersionAccess({ ...posted, publishedVersionId: base.workingVersionId })).toMatchObject(
+      forkable,
+    );
   });
 
   it("keeps archived, hidden-published, under-review, and non-author projects strictly read-only", () => {
@@ -93,21 +59,12 @@ describe("resolveEditorVersionAccess", () => {
       }),
     ).toMatchObject({ hiddenPublished: true, lazyForkEligible: false, readOnly: true });
 
-    // Under review (pending / checking / just submitted)
+    expect(resolveEditorVersionAccess(posted)).toMatchObject(locked);
     for (const status of ["pending", "checking"]) {
-      expect(
-        resolveEditorVersionAccess({
-          ...base,
-          latestSubmission: { versionId: "ver-1", status },
-        }),
-      ).toMatchObject({ underReview: true, lazyForkEligible: false, readOnly: true });
+      const latestSubmission = { versionId: base.workingVersionId, status };
+      expect(resolveEditorVersionAccess({ ...base, latestSubmission })).toMatchObject(locked);
+      expect(resolveEditorVersionAccess({ ...posted, latestSubmission })).toMatchObject(locked);
     }
-    expect(
-      resolveEditorVersionAccess({
-        ...base,
-        submittedVersionId: "ver-1",
-      }),
-    ).toMatchObject({ underReview: true, lazyForkEligible: false, readOnly: true });
 
     // Without author permission
     expect(

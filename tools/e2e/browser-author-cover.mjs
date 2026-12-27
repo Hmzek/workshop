@@ -1,12 +1,7 @@
+import { holdNextRequest, openEditorTab as openTab, selectJsonFile } from "./browser-workbench-ux.mjs";
 import { assert, tokens } from "./harness.mjs";
 
-async function openTab(editor, name) {
-  await editor
-    .getByRole("tab", { name: new RegExp(`^${name}`) })
-    .first()
-    .click();
-}
-
+const coverUpload = (url) => url.pathname.endsWith("/files/cover") && url.searchParams.has("coverZoom");
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
   "base64",
@@ -21,16 +16,8 @@ export async function createWithPendingCover(page, create) {
     .getByText(/start\.png/)
     .first()
     .waitFor();
-  const release = Promise.withResolvers();
   const cover = (url) => url.pathname.endsWith("/files/cover");
-  await page.route(
-    cover,
-    async (route) => {
-      await release.promise;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  const release = await holdNextRequest(page, cover);
   const row = page.locator(".workspace-project-row").filter({ hasText: title });
   let response;
   try {
@@ -46,7 +33,7 @@ export async function createWithPendingCover(page, create) {
     await page.getByRole("button", { name: "放弃并离开", exact: true }).click();
     assert(await row.isDisabled(), "wait for the first cover before reopening the newly created draft");
   } finally {
-    release.resolve();
+    release();
   }
   await row.click();
   return response.json();
@@ -56,7 +43,7 @@ export async function checkImageReplacement(page, editor) {
   await openTab(editor, "封面与展示图");
   const other = await page.context().newPage();
   try {
-    await checkVersionRefresh(other, new URL(page.url()).origin, png);
+    await checkVersionRefresh(other, new URL(page.url()).origin);
   } finally {
     await other.close();
   }
@@ -78,7 +65,7 @@ export async function checkImageReplacement(page, editor) {
 
   await checkGalleryRecovery(page, editor);
   const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" });
-  await checkDetachedGallery(page, editor, row, png);
+  await checkDetachedGallery(page, editor, row);
   const cover = editor.locator(".image-picker-cover");
   const pick = async (name) => {
     await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
@@ -90,18 +77,16 @@ export async function checkImageReplacement(page, editor) {
   const originalZoom = await zoom.inputValue();
   const committed = Promise.withResolvers();
   const release = Promise.withResolvers();
-  let coverHandled = false;
   await page.route(
-    (url) => url.pathname.endsWith("/files/cover") && url.searchParams.has("coverZoom"),
+    coverUpload,
     async (route) => {
-      if (coverHandled) return route.continue();
-      coverHandled = true;
       const response = await route.fetch();
       committed.resolve();
       await release.promise;
       if (page.isClosed()) return;
       await route.fulfill({ response });
     },
+    { times: 1 },
   );
   const upload = page.waitForResponse(
     (res) => new URL(res.url()).pathname.endsWith("/files/cover") && res.request().method() === "PUT",
@@ -134,7 +119,7 @@ export async function checkImageReplacement(page, editor) {
   return checkUncertainCover(page, editor, row, cover, zoom, pick);
 }
 
-async function checkVersionRefresh(page, base, png) {
+async function checkVersionRefresh(page, base) {
   // A withdrawn submission provides a frozen source without publishing a test
   // project in the catalogue shared by the rest of the browser suite.
   async function write(path, method, data, before) {
@@ -159,9 +144,12 @@ async function checkVersionRefresh(page, base, png) {
   const review = await write(version + "/submit", "POST", { gate: "missing", acknowledged: true }, file.rowVersion);
   await write(project + "/submissions/" + review.submissionId + "/withdraw", "POST", undefined, review.rowVersion);
 
-  await page.goto(base);
-  await page.getByRole("button", { name: "我的项目", exact: true }).click();
-  await page.locator(".workspace-project-row").filter({ hasText: initial }).click();
+  async function openProject(title) {
+    await page.goto(base);
+    await page.getByRole("button", { name: "我的项目", exact: true }).click();
+    await page.locator(".workspace-project-row").filter({ hasText: title }).click();
+  }
+  await openProject(initial);
   const editor = page.getByRole("region", { name: / · 编辑项目$/ });
   const title = editor.getByRole("textbox", { name: "标题", exact: true });
   const save = editor.getByRole("button", { name: "保存草稿", exact: true });
@@ -200,11 +188,7 @@ async function checkVersionRefresh(page, base, png) {
   const stageDraft = async () => {
     await title.fill("冲突时保留改动");
     await openTab(editor, "版本更新与文件");
-    await editor.locator("#worldbook-file").setInputFiles({
-      name: "staged.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(book)),
-    });
+    await selectJsonFile(editor, "worldbook", "staged.json", book);
     await editor
       .getByText(/staged.json/)
       .first()
@@ -236,9 +220,7 @@ async function checkVersionRefresh(page, base, png) {
   assert(await save.isDisabled(), "a cover read must not unlock overwriting someone else's staged file");
   await editor.getByRole("button", { name: "返回我的项目" }).click();
   await page.getByRole("button", { name: "放弃并返回" }).click();
-  await page.goto(base);
-  await page.getByRole("button", { name: "我的项目", exact: true }).click();
-  await page.locator(".workspace-project-row").filter({ hasText: "保留封面以外的改动" }).click();
+  await openProject("保留封面以外的改动");
   await stageDraft();
   const newer = await write(project + "/versions", "POST", { title: "另一窗口的新版本" }, other.rowVersion);
   await editor.locator("#gallery-file-0").setInputFiles(candidate);
@@ -278,9 +260,7 @@ async function checkVersionRefresh(page, base, png) {
   const slot = project + "/gallery/0";
   const original = await write(slot, "PUT", png, newer.rowVersion);
   await write("collections", "POST", { title: "E2E 展示图核对" });
-  await page.goto(base);
-  await page.getByRole("button", { name: "我的项目", exact: true }).click();
-  await page.locator(".workspace-project-row").filter({ hasText: "另一窗口的新版本" }).click();
+  await openProject("另一窗口的新版本");
   await openTab(editor, "封面与展示图");
   const current = editor.getByAltText("当前展示图 1");
   await current.waitFor();
@@ -360,36 +340,24 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   await pick("times-out.png");
   await zoom.press("Home");
   const newZoom = Number(await zoom.inputValue());
-  const received = Promise.withResolvers();
-  let uncertainHandled = false;
+  const update = cover.getByRole("button", { name: "更新封面" });
   await page.route(
-    (url) => url.pathname.endsWith("/files/cover") && url.searchParams.has("coverZoom"),
-    async (route) => {
-      if (uncertainHandled) return route.continue();
-      uncertainHandled = true;
-      const request = route.request();
-      received.resolve({
-        url: request.url(),
-        method: request.method(),
-        headers: await request.allHeaders(),
-        body: request.postDataBuffer(),
-      });
-      await route.fulfill({ status: 504, json: { error: { code: "internal", message: "Gateway timed out" } } });
-    },
+    coverUpload,
+    (route) => route.fulfill({ status: 504, json: { error: { code: "internal", message: "Gateway timed out" } } }),
+    { times: 1 },
   );
-  const firstRead = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/api/v1/me/projects" && response.request().method() === "GET",
-  );
-  await cover.getByRole("button", { name: "更新封面" }).click();
-  const request = await received.promise;
-  assert((await firstRead).ok(), "the first list read can succeed before the timed-out upload commits");
-  assert(
-    await cover.getByRole("button", { name: "更新封面" }).isDisabled(),
-    "verify the pending cover before retrying",
-  );
+  const [request, firstRead] = await Promise.all([
+    page.waitForRequest((req) => req.method() === "PUT" && coverUpload(new URL(req.url()))),
+    page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/v1/me/projects" && response.request().method() === "GET",
+    ),
+    update.click(),
+  ]);
+  assert(firstRead.ok(), "the first list read can succeed before the timed-out upload commits");
+  assert(await update.isDisabled(), "verify the pending cover before retrying");
   await pick("another.png");
   assert(
-    (await cover.getByRole("button", { name: "更新封面" }).isDisabled()) &&
+    (await update.isDisabled()) &&
       (await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled()) &&
       (await editor.getByRole("button", { name: "核对送审", exact: true }).isDisabled()),
     "changing the pick cannot retry an uncertain upload through direct upload, save or submission",
@@ -398,27 +366,11 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   const confirmBack = page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true });
   await confirmBack.getByRole("button", { name: "放弃并返回", exact: true }).click();
   await row.getByText("核对封面状态并打开").waitFor();
-  const { url, method, headers, body } = request;
-  const committed = await fetch(url, {
-    method,
-    body,
-    headers: {
-      authorization: headers.authorization,
-      "content-type": headers["content-type"],
-      "if-match": headers["if-match"],
-    },
-  });
-  assert(committed.ok, `the original upload eventually commits (HTTP ${committed.status})`);
+  // The Worker receives the original bytes and revision only after the author leaves.
+  const committed = await page.request.fetch(request);
+  assert(committed.ok(), `the original upload eventually commits (HTTP ${committed.status()})`);
   // A newer collection edit takes precedence over opening the project, not over its cover receipt.
-  const release = Promise.withResolvers();
-  await page.route(
-    "**/me/projects",
-    async (route) => {
-      await release.promise;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  const release = await holdNextRequest(page, "**/me/projects");
   const dialog = page.getByRole("dialog", { name: "新建作品合集" });
   const name = dialog.getByRole("textbox", { name: /合集名称/ });
   try {
@@ -426,7 +378,7 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
     await page.getByRole("button", { name: "新建合集", exact: true }).click();
     await name.fill("留在当前合集");
   } finally {
-    release.resolve();
+    release();
   }
   await row.getByText("核对封面状态并打开").waitFor({ state: "hidden" });
   assert(
@@ -441,18 +393,10 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   return newZoom;
 }
 
-async function checkDetachedGallery(page, editor, row, png) {
+async function checkDetachedGallery(page, editor, row) {
   const slot = editor.locator("#gallery-file-1");
   await slot.setInputFiles({ name: "late.png", mimeType: "image/png", buffer: png });
-  const release = Promise.withResolvers();
-  await page.route(
-    "**/gallery/1",
-    async (route) => {
-      await release.promise;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  const release = await holdNextRequest(page, "**/gallery/1");
   try {
     const started = page.waitForRequest("**/gallery/1");
     await editor.getByRole("button", { name: "上传展示图 2" }).click();
@@ -463,7 +407,7 @@ async function checkDetachedGallery(page, editor, row, png) {
     await openTab(editor, "封面与展示图");
     await editor.locator("#gallery-file-1:enabled").waitFor({ state: "attached" });
   } finally {
-    release.resolve();
+    release();
   }
   // Reopening before commit read an empty slot. Do not silently replace the image with a fresh write lock.
   await editor.getByAltText("当前展示图 2").waitFor();

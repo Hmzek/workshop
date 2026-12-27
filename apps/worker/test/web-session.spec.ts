@@ -355,10 +355,18 @@ describe("web session persistence", () => {
     };
   }
 
+  function signIn() {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    expect(setSessionToken("first")).toBe(true);
+    return storage;
+  }
+
+  function blocked() {
+    throw new DOMException("Storage blocked", "SecurityError");
+  }
+
   it("only reports a saved login if the new session can be read back", () => {
-    const blocked = () => {
-      throw new Error("storage blocked");
-    };
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: blocked });
     expect(setSessionToken("new-session")).toBe(false);
 
@@ -371,8 +379,7 @@ describe("web session persistence", () => {
 
   it("does not retry an acquisition under a different account", async () => {
     vi.stubGlobal("location", { search: "" });
-    vi.stubGlobal("localStorage", createMemoryStorage().storage);
-    setSessionToken("first");
+    signIn();
     const fetch = vi.fn(async () => {
       setSessionToken("second");
       throw new TypeError("connection lost");
@@ -383,13 +390,12 @@ describe("web session persistence", () => {
   });
 
   it("does not download a previous acquisition after signing back into the same account", async () => {
-    vi.stubGlobal("localStorage", createMemoryStorage().storage);
-    setSessionToken("first");
+    signIn();
     const session = getSessionGeneration();
     const fetch = vi.fn().mockResolvedValue(new Response("file"));
     vi.stubGlobal("fetch", fetch);
     setSessionToken(null);
-    setSessionToken("first");
+    expect(setSessionToken("first")).toBe(true);
     await expect(api.downloadFile("/file", session)).rejects.toThrow("登录状态已变化");
     expect(fetch).not.toHaveBeenCalled();
     await expect(api.downloadFile("/file", getSessionGeneration())).resolves.toHaveProperty("byteLength", 4);
@@ -417,14 +423,9 @@ describe("web session persistence", () => {
   });
 
   it("does not report a successful logout if browser storage becomes inaccessible", async () => {
-    const { storage } = createMemoryStorage();
-    vi.stubGlobal("localStorage", storage);
-    setSessionToken("first");
-    const blocked = () => {
-      throw new DOMException("Storage blocked", "SecurityError");
-    };
+    const storage = signIn();
     vi.stubGlobal("localStorage", { getItem: blocked, removeItem: blocked });
-    const fetch = vi.fn(() => Response.json({ error: { code: "unauthorized" } }, { status: 401 }));
+    const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     await expect(api.logout()).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
@@ -435,18 +436,11 @@ describe("web session persistence", () => {
   it.each(["getItem", "removeItem"])(
     "ends the revoked session in this tab even if %s fails at receipt",
     async (method) => {
-      const { storage } = createMemoryStorage();
-      vi.stubGlobal("localStorage", storage);
-      setSessionToken("first");
+      const storage = signIn();
       const generation = getSessionGeneration();
       vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
       const pending = api.logout();
-      vi.stubGlobal("localStorage", {
-        ...storage,
-        [method]: () => {
-          throw new DOMException("Storage blocked", "SecurityError");
-        },
-      });
+      vi.stubGlobal("localStorage", { ...storage, [method]: blocked });
       await expect(pending).resolves.toBe("storage-unverified");
       vi.stubGlobal("localStorage", storage);
       expect(getSessionGeneration()).not.toBe(generation);
@@ -457,14 +451,12 @@ describe("web session persistence", () => {
   );
 
   it("finishes an explicit logout for an already revoked session without clearing a newer login", async () => {
-    const { storage } = createMemoryStorage();
-    vi.stubGlobal("localStorage", storage);
+    const storage = signIn();
     const revoked = () => Response.json({ error: { code: "unauthorized" } }, { status: 401 });
     vi.stubGlobal(
       "fetch",
       vi.fn(revoked).mockImplementationOnce(() => new Response(null, { status: 401 })),
     );
-    setSessionToken("first");
     await expect(api.logout()).rejects.toMatchObject({ status: 401 });
     expect(api.hasSession("first")).toBe(true);
     const delayed = api.logout();

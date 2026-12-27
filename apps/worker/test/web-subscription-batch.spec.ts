@@ -19,32 +19,40 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
-it("keeps a new book out of the picker until the host lists its exact name", () => {
-  const source = "远洋 航线";
-  const target = "远洋  航线";
-  const literal = "远洋〔2个空格〕航线";
-  const books = buildWorldbookGroups({ available: [source] });
-  expect(books.available).toEqual([source]);
-  expect(resolveWorldbookTarget(target, true, books, null, "batch").options.targetWorldbook).toBe(target);
-  const next = buildWorldbookGroups({ available: [source, target, literal] });
-  expect(next.optionGroups.flatMap((group) => group.options)).toEqual([
-    { name: source, label: "远洋 航线（未绑定）" },
-    { name: target, label: "远洋〔2个空格〕航线（未绑定）" },
-    { name: literal, label: "远洋〔原文·2个空格〕航线（未绑定）" },
-  ]);
+it("keeps stale scan names out of the picker while distinguishing them in receipts", () => {
+  const stale = "远洋  航线";
+  const available = ["远洋 航线", "孤岛", "港湾", " 港湾"];
+  const books = buildWorldbookGroups({ available, additional: ["远洋 航线"] }, [stale]);
+  expect(books.available).toEqual(available);
+  expect(books.optionGroups.flatMap((group) => group.options.map(({ name }) => name))).toEqual(books.available);
+  expect(books.receiptTitle("灯塔", stale)).toContain("远洋〔2个空格〕航线");
+  expect(books.receiptTitle("灯塔", "远洋 航线")).toContain("远洋 航线");
+  expect(books.receiptTitle("灯塔", " 港湾")).toContain("〔空格〕港湾");
+  expect(books.receiptTitle("灯塔", "孤岛")).toBe("灯塔");
+  expect(resolveWorldbookTarget(stale, true, books, null, "batch").options.targetWorldbook).toBe(stale);
 });
 
-it("distinguishes collapsed book names without changing selectable identities or unrelated labels", () => {
-  const available = [" Other", "Other", "  Other", "Other ", "Other  ", "A B", "A  B", "〔空格〕Other", " Solo "];
-  const options = buildWorldbookGroups({ available }).optionGroups.flatMap((group) => group.options);
-  expect(options.map(({ name }) => name)).toEqual(available);
-  const labels = options.map(({ label }) => label.trim().replace(/ +/g, " "));
-  expect(new Set(labels).size).toBe(available.length);
-  for (const name of ["Other", "A B"]) {
-    expect(options.find((option) => option.name === name)?.label).toBe(`${name}（未绑定）`);
+it("keeps selectable names distinct when spaces collapse or the name contains a literal marker", () => {
+  const cases = [
+    [" Other", "〔空格〕Other"],
+    ["Other", "Other"],
+    ["  Other", "〔2个空格〕Other"],
+    ["Other ", "Other〔空格〕"],
+    ["Other  ", "Other〔2个空格〕"],
+    ["〔空格〕Other", "〔原文·空格〕Other"],
+    [" Solo ", "〔空格〕Solo〔空格〕"],
+    ["远洋 航线", "远洋 航线"],
+    ["远洋  航线", "远洋〔2个空格〕航线"],
+    ["远洋〔2个空格〕航线", "远洋〔原文·2个空格〕航线"],
+  ] as const;
+  const available = cases.map(([name]) => name);
+  for (const additional of [[], available]) {
+    const groups = buildWorldbookGroups({ available, additional }).optionGroups;
+    const options = groups.flatMap((group) => group.options);
+    expect(options).toEqual(cases.map(([name, label]) => ({ name, label: expect.stringContaining(label) })));
+    const visible = options.map(({ label }) => label.trim().replace(/ +/g, " "));
+    expect(new Set(visible).size).toBe(available.length);
   }
-  expect(labels).toContain("〔空格〕Solo〔空格〕（未绑定）");
-  expect(labels).toContain("〔原文·空格〕Other（未绑定）");
 });
 
 it("uses the exact selected book for binding and writes, trimming only new names", () => {
