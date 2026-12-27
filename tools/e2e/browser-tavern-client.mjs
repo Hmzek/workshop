@@ -644,7 +644,11 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
           await site.getByRole("button", { name: /安装到角色卡/ }).click();
           await site.getByRole("button", { name: "安装", exact: true }).click();
           await site.getByRole("button", { name: "确认安装", exact: true }).click();
-          await site.getByRole("button", { name: "完成", exact: true }).click();
+          // Activate the success action before auto-close, without waiting for pointer stability.
+          const done = site.getByRole("button", { name: "完成", exact: true });
+          await done.waitFor();
+          await done.press("Enter");
+          await done.waitFor({ state: "hidden" });
           await site
             .getByRole("dialog", { name: proj.title, exact: true })
             .getByRole("button", { name: "关闭", exact: true })
@@ -684,10 +688,42 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         const bookAfterV2 = await page.evaluate(() => localStorage.getItem("book") ?? "");
         assert.ok(bookAfterV2.includes("alpha-v2") && bookAfterV2.includes("beta-v2"), "both projects updated to v2");
 
-        // Install a third project (v1), clear comparison storage to simulate cleared browser/legacy install,
-        // publish v2 for it, and verify the explicit baselineUnknown opt-in path.
+        // Hold just the initial scan's book snapshot across the third install.
         await loadAuthenticatedClient();
+        const installed = site.getByRole("banner").getByRole("button", { name: "已安装", exact: true });
+        await installed.click();
+        await page.evaluate(() => {
+          const read = window.getWorldbook;
+          window.getWorldbook = async (name) => {
+            window.getWorldbook = read;
+            const snapshot = await read(name);
+            await new Promise((resolve) => {
+              window.resumeScan = resolve;
+            });
+            return snapshot;
+          };
+        });
+        await site.getByRole("button", { name: "开始扫描" }).click();
+        await page.waitForFunction(() => !!window.resumeScan);
+        await site.getByRole("banner").getByRole("button", { name: "浏览工坊", exact: true }).click();
         await installFromBrowse(legacy);
+
+        // Observe the actual late reply before checking the final installed list.
+        const workshop = page.frame({ url: /^https:\/\/site\.test\// });
+        await workshop.evaluate(() => {
+          window.addEventListener("message", ({ data }) => {
+            if (data?.type === "cw:scan-result") window.lateScan = data;
+          });
+        });
+        await page.evaluate(() => window.resumeScan());
+        await workshop.waitForFunction(() => !!window.lateScan);
+        assert.equal(await workshop.evaluate(() => window.lateScan.result.instances.length), 2);
+        await installed.click();
+        await site.getByRole("heading", { name: first.title, exact: true }).waitFor();
+        const confirmed = site.getByRole("heading", { name: legacy.title, exact: true });
+        assert.ok(await confirmed.isVisible(), "a late scan must not hide a confirmed install");
+
+        // Clear comparison storage and publish v2 to verify the explicit baselineUnknown opt-in path.
         await page.evaluate(() => {
           for (const key of Object.keys(localStorage)) {
             if (key.startsWith("cw_install_baselines_v1")) localStorage.removeItem(key);
