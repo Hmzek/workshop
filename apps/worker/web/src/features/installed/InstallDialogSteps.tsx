@@ -232,11 +232,12 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
 
 function previewSummary(
   risk: ReturnType<typeof localChangeRisk>,
-  isUninstall: boolean,
+  action: InstallIntent["action"],
   anomalyCount: number,
   overwriteCount: number,
   addCount: number,
 ) {
+  const isUninstall = action === "uninstall";
   if (risk) {
     const warning = risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。";
     return (
@@ -250,6 +251,7 @@ function previewSummary(
   }
   if (isUninstall) return `将移除 ${overwriteCount + addCount} 项内容`;
   if (overwriteCount) return `将覆盖或移除 ${overwriteCount} 项已有内容`;
+  if (action === "migrate" && !addCount) return "将迁移世界书条目";
   return addCount ? `仅新增 ${addCount} 项内容` : "无条目变更";
 }
 
@@ -316,7 +318,7 @@ export function InstallPreviewStep({
   const showsWorldbookSwitchReset =
     (intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook")) ||
     hasWorldbookDuplicateOverwrite;
-  const baseBannerText = previewSummary(risk, isUninstall, anomalies.length, overwriteCount, addCount);
+  const baseBannerText = previewSummary(risk, intent.action, anomalies.length, overwriteCount, addCount);
   const selectedDuplicateCount = duplicateCollisions.filter((collision) =>
     selectedDuplicateTokens?.has(collision.token),
   ).length;
@@ -515,11 +517,17 @@ export function InstallPreviewStep({
         </>
       ) : null}
       <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">
-        {intent.action === "uninstall"
-          ? `将移除的条目（${visibleChanges.length} 项）`
-          : `将变更的条目（${visibleChanges.length} 项）`}
+        {isUninstall ? "将移除的条目" : intent.action === "migrate" ? "条目内容变化" : "将变更的条目"}（
+        {visibleChanges.length} 项）
       </h4>
-      <DiffList changes={visibleChanges} empty="条目无变化，仅核对绑定设置。" />
+      <DiffList
+        changes={visibleChanges}
+        empty={
+          intent.action === "migrate"
+            ? "条目内容不变。确认后，本作品的条目会从原世界书移至目标世界书。"
+            : "条目无变化，仅核对绑定设置。"
+        }
+      />
     </section>
   );
 }
