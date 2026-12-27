@@ -1,5 +1,6 @@
 const TOKEN_KEY = "cw_session_token";
 let sessionGeneration = 0;
+let ignoreRevokedSession = false;
 type SessionChangeSource = "local" | "storage";
 type SessionListener = (source: SessionChangeSource) => void;
 const sessionListeners = new Set<SessionListener>();
@@ -19,6 +20,7 @@ function handleStorageEvent(event: StorageEvent): void {
   }
   if (event.key !== TOKEN_KEY && event.key !== null) return;
   removeLegacySessionToken();
+  ignoreRevokedSession = false;
   notifySessionChange("storage");
 }
 
@@ -62,6 +64,7 @@ function removeLegacySessionToken(): void {
 }
 
 function token(): string | null {
+  if (ignoreRevokedSession) return null;
   try {
     const current = localStorage.getItem(TOKEN_KEY);
     if (current) {
@@ -100,6 +103,7 @@ export function setSessionToken(value: string | null): boolean {
     return false;
   }
   removeLegacySessionToken();
+  ignoreRevokedSession = false;
   const current = token();
   if (previous !== current) {
     notifySessionChange("local");
@@ -110,4 +114,18 @@ export function setSessionToken(value: string | null): boolean {
 export function authHeaders(): Record<string, string> {
   const value = token();
   return value ? { authorization: `Bearer ${value}` } : {};
+}
+
+export type LogoutResult = "cleared" | "superseded" | "storage-unverified";
+
+export function finishRevokedSession(authorization: string): LogoutResult {
+  const current = authHeaders().authorization;
+  if (current && current !== authorization) return "superseded";
+  if (current && setSessionToken(null)) return "cleared";
+
+  // The server revoked this session. Invalidate private views and late responses even
+  // if storage is blocked. Never delete a credential we could not compare.
+  ignoreRevokedSession = true;
+  notifySessionChange("local");
+  return "storage-unverified";
 }

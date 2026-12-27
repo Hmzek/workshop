@@ -330,10 +330,14 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
     logoutController.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 8_000);
     try {
-      if (!(await api.logout(controller.signal))) return false;
+      const result = await api.logout(controller.signal);
+      if (result === "superseded") return false;
       if (controller.signal.aborted || (generation !== getSessionGeneration() && api.hasSession())) return false;
       setAccount(null);
       setSessionError(null);
+      if (result === "storage-unverified") {
+        setNotice("原会话已注销，无法确认本机登录信息是否已清除。请检查浏览器的网站存储权限。");
+      }
       return true;
     } catch (reason) {
       if (generation === getSessionGeneration()) {

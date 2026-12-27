@@ -432,6 +432,30 @@ describe("web session persistence", () => {
     expect(api.hasSession("first")).toBe(true);
   });
 
+  it.each(["getItem", "removeItem"])(
+    "ends the revoked session in this tab even if %s fails at receipt",
+    async (method) => {
+      const { storage } = createMemoryStorage();
+      vi.stubGlobal("localStorage", storage);
+      setSessionToken("first");
+      const generation = getSessionGeneration();
+      vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+      const pending = api.logout();
+      vi.stubGlobal("localStorage", {
+        ...storage,
+        [method]: () => {
+          throw new DOMException("Storage blocked", "SecurityError");
+        },
+      });
+      await expect(pending).resolves.toBe("storage-unverified");
+      vi.stubGlobal("localStorage", storage);
+      expect(getSessionGeneration()).not.toBe(generation);
+      expect(api.hasSession()).toBe(false);
+      expect(setSessionToken("second")).toBe(true);
+      expect(api.hasSession("second")).toBe(true);
+    },
+  );
+
   it("finishes an explicit logout for an already revoked session without clearing a newer login", async () => {
     const { storage } = createMemoryStorage();
     vi.stubGlobal("localStorage", storage);
