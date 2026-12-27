@@ -11,7 +11,7 @@ import {
   subscribeSessionChange,
 } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
-import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { type InstallBridge, type InstallCompletion, InstallNotStartedError } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
   type BatchInstallTarget,
@@ -87,24 +87,13 @@ function finishBatchNotice(host: HostMutationOptions, actionLabel: string, summa
 }
 
 export function useHostMutations(host: HostMutationOptions) {
-  const {
-    instances,
-    getInstallBlock,
-    getClientAuth,
-    bridge,
-    me,
-    login,
-    setError,
-    pushToast,
-    dismissToastByKey,
-    requestHostContext,
-    onCompleted,
-  } = host;
+  const { instances, getInstallBlock, getClientAuth, bridge, me, login, setError, pushToast, dismissToastByKey } = host;
   const [installing, setInstalling] = useState(false);
   const hostMutationPending = useRef(false);
   const [installTarget, setInstallTarget] = useState<{
     title: string;
     intent: InstallIntent;
+    session: number;
     requirements?: ConflictProjectRequirements | null;
   } | null>(null);
   const [instanceChoice, setInstanceChoice] = useState<{
@@ -271,6 +260,7 @@ export function useHostMutations(host: HostMutationOptions) {
       setInstanceChoice(null);
       setInstallTarget({
         title: project.title,
+        session: getSessionGeneration(),
         intent: {
           action,
           instanceId,
@@ -307,11 +297,31 @@ export function useHostMutations(host: HostMutationOptions) {
     setInstanceChoice(null);
     setInstallTarget({
       title: item.project?.title ?? "本地已装项目",
+      session: getSessionGeneration(),
       intent: { action, instanceId: item.instance.instanceId },
     });
   }
-  function completeInstall(result: InstallCompletion): void {
-    onCompleted(result);
+  // A confirmed host write belongs to the connection even if the initiating
+  // dialog closes during a session change. Only that dialog owns its toast.
+  const confirmInstall: InstallBridge["confirm"] = async (previewId, options) => {
+    if (!bridge || !me || installTarget?.session !== getSessionGeneration() || latest.current?.bridge !== bridge) {
+      throw new InstallNotStartedError("登录或连接状态已变化，请重新预览。");
+    }
+    if (hostMutationPending.current) throw new InstallNotStartedError("当前已有安装或更新任务在进行中，请稍候。");
+    setBusy(true);
+    try {
+      const result = await bridge.confirm(previewId, options);
+      if (latest.current?.bridge === bridge) {
+        latest.current.onCompleted(result);
+        latest.current.requestHostContext("cw:request-context");
+      }
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  function finishInstall(result: InstallCompletion): void {
     setInstallTarget(null);
     const toast = formatConflictCompletionToast(completionNotices[result.action], result.conflictReport);
     pushToast({
@@ -319,7 +329,6 @@ export function useHostMutations(host: HostMutationOptions) {
       message: toast.message,
       dedupeKey: COMPLETION_TOAST_KEY,
     });
-    requestHostContext("cw:request-context");
   }
   return {
     installing,
@@ -333,6 +342,7 @@ export function useHostMutations(host: HostMutationOptions) {
     requestUpdate: (project: ProjectSummary) => chooseCopy(project, "update"),
     requestUninstall: (project: ProjectSummary) => chooseCopy(project, "uninstall"),
     instanceOperation,
-    completeInstall,
+    confirmInstall,
+    finishInstall,
   };
 }

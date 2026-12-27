@@ -32,14 +32,14 @@ interface InstallDialogContentProps {
   projectTitle: string;
   intent: InstallIntent;
   scan: InstallScan | null;
-  bridge: InstallBridge;
+  bridge: Pick<InstallBridge, "preview" | "cancel">;
   projectRequirements?: ConflictProjectRequirements | null;
   projectTitleMap?: ReadonlyMap<string, string>;
   installBlock: string | null;
   worldbooks?: InstallDialogWorldbooks | null;
   characterName?: string | null;
-  onCompleted: (result: InstallCompletion) => void;
-  onHostMutated?: () => void;
+  onConfirm: InstallBridge["confirm"];
+  onFinish: (result: InstallCompletion) => void;
   onOpenWorldbookManager?: () => void;
   onClose: () => void;
   onInspect: () => void;
@@ -268,8 +268,8 @@ function InstallSession({
   installBlock,
   worldbooks,
   characterName,
-  onCompleted,
-  onHostMutated,
+  onConfirm,
+  onFinish,
   onOpenWorldbookManager,
   onClose,
   onInspect,
@@ -349,12 +349,12 @@ function InstallSession({
     (result: InstallCompletion) => {
       if (completedDispatched.current) return;
       completedDispatched.current = true;
-      onCompleted(result);
+      onFinish(result);
     },
-    [onCompleted],
+    [onFinish],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
@@ -384,6 +384,7 @@ function InstallSession({
     try {
       if (previewId.current) {
         await bridge.cancel(previewId.current);
+        if (!active.current) return;
         previewId.current = null;
       }
       setPreview(null);
@@ -427,6 +428,7 @@ function InstallSession({
     setError(null);
     try {
       if (previewId.current) await bridge.cancel(previewId.current);
+      if (!active.current) return;
       previewId.current = null;
       onClose();
     } catch (reason) {
@@ -449,10 +451,7 @@ function InstallSession({
     // The host consumes a preview on every confirm attempt, including stale failures.
     previewId.current = null;
     try {
-      const result = await bridge.confirm(id, confirmOptions);
-      if (result.conflictReport?.some((item) => item.status === "disabled")) {
-        onHostMutated?.();
-      }
+      const result = await onConfirm(id, confirmOptions);
       if (active.current) setCompleted(result);
     } catch (reason) {
       if (active.current) {
@@ -483,6 +482,7 @@ function InstallSession({
     setBusy(true);
     try {
       if (previewId.current) await bridge.cancel(previewId.current);
+      if (!active.current) return;
       previewId.current = null;
       setPreview(null);
       setConflictSelectionState(null);
@@ -516,9 +516,9 @@ function InstallSession({
   const prepareRef = useRef(prepare);
   prepareRef.current = prepare;
   useEffect(() => {
-    if (worldbookTarget || installBlock || uncertain) return;
+    if (worldbookTarget || installBlock || uncertain || completed) return;
     void prepareRef.current();
-  }, [worldbookTarget, installBlock, uncertain]);
+  }, [worldbookTarget, installBlock, uncertain, completed]);
 
   const handleToggleConflict = useCallback(
     (selection: InstallConflictSelection) => {

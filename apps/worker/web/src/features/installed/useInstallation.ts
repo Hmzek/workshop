@@ -260,8 +260,8 @@ export function useInstallation({
               bridge,
               projectRequirements: installTarget.requirements,
               projectTitleMap,
-              onCompleted: host.completeInstall,
-              onHostMutated,
+              onConfirm: host.confirmInstall,
+              onFinish: host.finishInstall,
               onOpenWorldbookManager: worldbookManagerSupported ? openWorldbookManager : undefined,
               onClose: () => host.setInstallTarget(null),
             }
