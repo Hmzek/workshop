@@ -6,7 +6,7 @@ import {
   discoveryFreshUntil,
   discoveryNextPeriodicRefreshAt,
   needsFreshDiscovery,
-} from "../web/src/shell/discoveryReturnRefresh";
+} from "../web/src/features/catalogue/discoveryReturnRefresh";
 
 describe("Discovery refresh on return", () => {
   it("honors the response deadline and coalesces focus/visibility while a read is pending", () => {

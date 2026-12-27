@@ -22,6 +22,10 @@ export function hasEditorialPlacement(item: EditorialCandidate, now: number): bo
   );
 }
 
+export function visibleDiscoveryPool(item: EditorialCandidate, now: number): EditorialCandidate["pool"] | null {
+  return item.pool === "recommended" && !hasEditorialPlacement(item, now) ? null : item.pool;
+}
+
 export function nextEditorialExpiry(items: ReadonlyArray<EditorialCandidate>, now: number): number {
   let next = Number.POSITIVE_INFINITY;
   for (const item of items) {

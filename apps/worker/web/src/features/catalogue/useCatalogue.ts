@@ -20,12 +20,12 @@ import {
   type UserFacingError,
   withErrorPrefix,
 } from "../../api";
-import type { HomeLoadState, PublicRefresh } from "../../shell/useWorkshopHome";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
 import type { CatalogueQuery } from "./catalogueQuery";
 import { type CatalogueReady, catalogueHeaderBottom } from "./catalogueViewport";
 import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 import { type CatalogueFirstPage, cataloguePublicationKey, useCatalogueUpdates } from "./useCatalogueUpdates";
+import type { HomeLoadState, PublicRefresh } from "./useWorkshopHome";
 
 type CatalogueRequest = { queryKey: string; retry: number; refresh: PublicRefresh };
 type SettledCatalogue = CatalogueRequest & { firstPage: CatalogueFirstPage | null };

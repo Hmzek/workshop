@@ -16,15 +16,16 @@ import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { nextTabIndex } from "../../components/ui/tabNavigation";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
-import type { HomeLoadState, useWorkshopHome } from "../../shell/useWorkshopHome";
+import { projectCoverStyle } from "../projects/projectCoverStyle";
+import { projectDate } from "../projects/projectDate";
 import {
   hasEditorialPlacement,
   isLiveEditorial,
   orderDiscoveryItems,
   refreshDiscoveryOrder,
+  visibleDiscoveryPool,
 } from "./discoveryPresentation";
-import { projectCoverStyle } from "./projectCoverStyle";
-import { projectDate } from "./projectDate";
+import type { DiscoverySnapshot, HomeLoadState } from "./useWorkshopHome";
 
 type DiscoveryProject = DiscoveryResponse["items"][number];
 
@@ -508,7 +509,7 @@ function DiscoveryBrowser({
   const project = orderedItems[selectedIndex]!;
   const updatedDate = projectDate(project.updatedAt).full;
   const hasRecommendations = project.recommendations.length > 0;
-  const showPool = project.pool !== "recommended" || hasEditorialPlacement(project, now);
+  const pool = visibleDiscoveryPool(project, now);
   const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
 
   function cancelEnterRaf(): void {
@@ -779,15 +780,15 @@ function DiscoveryBrowser({
                   <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} now={now} />
                   <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-2.5">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                      {showPool ? (
+                      {pool ? (
                         <span
                           className={clsx(
                             "whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium",
-                            POOL_CLASSES[project.pool],
+                            POOL_CLASSES[pool],
                           )}
-                          data-pool={project.pool}
+                          data-pool={pool}
                         >
-                          {POOL_LABELS[project.pool]}
+                          {POOL_LABELS[pool]}
                         </span>
                       ) : null}
                       <span
@@ -863,7 +864,7 @@ export function Discovery({
   onAuthor,
 }: {
   homeStatus: HomeLoadState["status"];
-  snapshot: ReturnType<typeof useWorkshopHome>["discoverySnapshot"];
+  snapshot: DiscoverySnapshot;
   now: number;
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onAuthor?: (author: { id: string; name: string }) => void;

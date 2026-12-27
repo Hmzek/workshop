@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { nextEditorialExpiry } from "./discoveryPresentation";
+import type { HomeResponse } from "../../api";
+import { nextEditorialExpiry, visibleDiscoveryPool } from "./discoveryPresentation";
 
-export function useDiscoveryPresentationTime(items: Parameters<typeof nextEditorialExpiry>[0]): number {
+export function useDiscoveryPresentation(discovery: HomeResponse["discovery"] | undefined) {
+  const items = discovery?.ok ? discovery.data.items : [];
   const [, setExpiryTick] = useState(0);
   const now = Date.now();
   const nextExpiry = nextEditorialExpiry(items, now);
@@ -16,5 +18,8 @@ export function useDiscoveryPresentationTime(items: Parameters<typeof nextEditor
     schedule();
     return () => window.clearTimeout(timer);
   }, [nextExpiry]);
-  return now;
+  return {
+    discoveryNow: now,
+    discoveryPoolById: new Map(items.map((item) => [item.id, visibleDiscoveryPool(item, now)] as const)),
+  };
 }

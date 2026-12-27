@@ -1,13 +1,15 @@
 import { clsx } from "clsx";
 import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type HomeResponse, subscribeSessionChange } from "./api";
+import { ApiError, subscribeSessionChange } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport } from "./components/ui/toast";
+import { Discovery } from "./features/catalogue/Discovery";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
+import { type HomeLoadState, useWorkshopHome } from "./features/catalogue/useWorkshopHome";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
@@ -16,11 +18,7 @@ import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
 import type { EditorTabId } from "./features/projects/authoring/editorState";
-import { Discovery } from "./features/projects/Discovery";
-import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
-import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { useDetailExitState } from "./features/projects/useDetailExitState";
-import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { useSubscribedProjects } from "./features/subscriptions/subscriptionUpdates";
@@ -31,7 +29,6 @@ import { useAgentToolControls } from "./shell/useAgentToolControls";
 import { useInboxNavigation } from "./shell/useInboxNavigation";
 import { useProjectNavigation } from "./shell/useProjectNavigation";
 import { useHomeErrorSync, useWorkshopFeedback } from "./shell/useWorkshopFeedback";
-import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
 import { useWorkshopSession } from "./shell/useWorkshopSession";
 import { WorkshopGlobalDialogs } from "./shell/WorkshopGlobalDialogs";
@@ -91,18 +88,6 @@ function useAvatarFailure(avatarUrl: string | null | undefined) {
     }
   }, [avatarUrl]);
   return [avatarFailed, setAvatarFailed] as const;
-}
-
-function useDiscoveryPoolById(discovery: HomeResponse["discovery"] | undefined) {
-  const items = discovery?.ok ? discovery.data.items : null;
-  const now = useDiscoveryPresentationTime(items ?? []);
-  const discoveryPoolById = new Map<string, DiscoveryPool | null>(
-    items?.map((item) => [
-      item.id,
-      item.pool === "recommended" && !hasEditorialPlacement(item, now) ? null : item.pool,
-    ]),
-  );
-  return { discoveryPoolById, discoveryNow: now };
 }
 
 function useExternalUrlOpener(setNotice: (message: string) => void) {
@@ -248,7 +233,8 @@ function WorkshopApp() {
   const isBanned = Boolean(me?.banned);
   const agentTools = useAgentToolControls(me, view, setView);
   const enabled = view === "browse" && !isBanned && !direct;
-  const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
+  const { home, discoverySnapshot, discoveryNow, discoveryPoolById, site, communityInviteUrl, refresh, onPublication } =
+    useWorkshopHome(enabled);
   const catalogue = useCatalogue({
     query: nav.query,
     setQuery: nav.setQuery,
@@ -290,7 +276,6 @@ function WorkshopApp() {
     published.detail ?? selected?.summary ?? null,
   );
   useHomeErrorSync(home, setError);
-  const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     void setView("browse", () => {

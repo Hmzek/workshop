@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type HomeResponse } from "../api";
-import { parseSiteContent } from "../lib/siteContent";
+import { api, type HomeResponse } from "../../api";
+import { parseSiteContent } from "../../lib/siteContent";
 import {
   canRefreshDiscoveryOnReturn,
   canRefreshDiscoveryPeriodically,
@@ -8,6 +8,14 @@ import {
   discoveryNextPeriodicRefreshAt,
   needsFreshDiscovery,
 } from "./discoveryReturnRefresh";
+
+import { useDiscoveryPresentation } from "./useDiscoveryPresentation";
+
+export type DiscoverySnapshot = {
+  discovery: HomeResponse["discovery"] | undefined;
+  deadline: number;
+  refresh: () => void;
+};
 
 export type HomeLoadState =
   { status: "loading" } | { status: "ready"; data: HomeResponse } | { status: "error"; error: unknown };
@@ -213,8 +221,11 @@ export function useWorkshopHome(browsing: boolean) {
   const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
   const { communityInviteUrl } = parseSiteContent(site);
   const discovery = discoveryOnReturn ?? (home.status === "ready" ? home.data.discovery : undefined);
+  const { discoveryNow, discoveryPoolById } = useDiscoveryPresentation(discovery);
   return {
     home,
+    discoveryNow,
+    discoveryPoolById,
     discoverySnapshot: { discovery, deadline: discoveryReadDeadline, refresh: requestDiscoveryRefresh },
     site,
     communityInviteUrl,

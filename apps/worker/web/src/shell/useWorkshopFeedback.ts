@@ -7,7 +7,7 @@ import {
   type UserFacingError,
 } from "../api";
 import { useToastQueue } from "../components/ui/toast";
-import type { HomeLoadState } from "./useWorkshopHome";
+import type { HomeLoadState } from "../features/catalogue/useWorkshopHome";
 
 export function useHomeErrorSync(home: HomeLoadState, setError: ReportError) {
   useEffect(() => {
