@@ -1,6 +1,6 @@
 export const INSTALL_HEADER_CLASS = "flex-none border-b border-border px-5 pt-4 pb-3";
 
-export const INSTALL_BODY_CLASS = "flex flex-col gap-3 px-5 pt-4 pb-7";
+export const INSTALL_BODY_CLASS = "flex flex-col gap-3 px-5 pt-4 pb-7 [overflow-wrap:anywhere]";
 
 export const INSTALL_ACTIONS_CLASS = "max-sm:flex-col-reverse max-sm:[&>button]:min-h-10.5 max-sm:[&>button]:w-full";
 

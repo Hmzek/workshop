@@ -95,11 +95,11 @@ function BatchResults({
                 {labels[outcome.status]}
               </Badge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="font-medium text-ink [overflow-wrap:anywhere]">{outcome.title}</span>
+                <span className="font-medium text-ink">{outcome.title}</span>
                 {outcome.detail ? (
                   <span
                     className={clsx(
-                      "text-xs [overflow-wrap:anywhere]",
+                      "text-xs",
                       outcome.status === "succeeded"
                         ? "mt-0.5 rounded-md border border-warning/35 bg-warning/8 px-2 py-1 leading-relaxed text-amber-200/95"
                         : "text-muted",

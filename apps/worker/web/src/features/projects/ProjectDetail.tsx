@@ -80,7 +80,7 @@ const installLabels: Record<InstallState, string> = {
 const DESCRIPTION_COLLAPSE_HEIGHT = 380;
 const CHANGELOG_COLLAPSE_HEIGHT = 240;
 const INSTALLED_STATUS_CLASS =
-  "m-0 border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-[#ddcfb9]";
+  "m-0 border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-[#ddcfb9] [overflow-wrap:anywhere]";
 
 function CollapsibleMarkdown({
   text,
