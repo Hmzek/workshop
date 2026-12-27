@@ -1,7 +1,15 @@
 import type { InstallInstance, InstallIntent } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, formatUserErrorDetail, type MeResponse, type ProjectDetail, type ProjectSummary } from "../../api";
+import {
+  api,
+  formatUserErrorDetail,
+  getSessionGeneration,
+  type MeResponse,
+  type ProjectDetail,
+  type ProjectSummary,
+  subscribeSessionChange,
+} from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
@@ -46,8 +54,9 @@ async function fetchProjectFiles(
   clientAuth: { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string },
 ) {
   if (!project.publishedVersionId) throw new Error("未找到所选版本，请刷新后重试。");
+  const session = getSessionGeneration();
   const payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
-  const files = await downloadRelease(project, payload, api.downloadFile);
+  const files = await downloadRelease(project, payload, (url) => api.downloadFile(url, session));
   const authorTokenEstimate =
     payload.project.authorTokenEstimate === undefined
       ? (project.authorTokenEstimate ?? null)
@@ -69,8 +78,6 @@ async function fetchProjectFiles(
 }
 
 function finishBatchNotice(host: HostMutationOptions, actionLabel: string, summary: BatchOperationSummary): void {
-  if (summary.succeeded.length === 0) return;
-  host.requestHostContext("cw:request-context");
   const skippedPart = summary.skipped.length ? `，跳过 ${summary.skipped.length} 项` : "";
   const failedPart = summary.failed.length ? `，失败 ${summary.failed.length} 项` : "";
   host.pushToast({
@@ -115,14 +122,18 @@ export function useHostMutations(host: HostMutationOptions) {
   }, [host, installTarget]);
 
   useEffect(() => {
-    if (!me) {
+    const clearDialogs = () => {
       setInstallTarget(null);
       setInstanceChoice(null);
-    }
+    };
+    if (!me) clearDialogs();
+    return subscribeSessionChange(clearDialogs);
   }, [me]);
 
-  function isCurrent(userId: string, activeBridge: InstallBridge | null): boolean {
-    return latest.current?.me?.id === userId && latest.current.bridge === activeBridge;
+  function captureOperation(userId: string, activeBridge: InstallBridge | null) {
+    const session = getSessionGeneration();
+    return () =>
+      session === getSessionGeneration() && latest.current?.me?.id === userId && latest.current.bridge === activeBridge;
   }
 
   function setBusy(busy: boolean) {
@@ -160,18 +171,24 @@ export function useHostMutations(host: HostMutationOptions) {
       current.login();
       throw new Error(`请先登录后再执行${actionLabel}。`);
     }
-    const isCancelled = () => Boolean(options.signal?.aborted) || !isCurrent(me.id, bridge);
+    const isCurrent = captureOperation(me.id, bridge);
+    const isCancelled = () => Boolean(options.signal?.aborted) || !isCurrent();
     setBusy(true);
     try {
       current.setError(null);
       const summary = await runBatchQueue(jobs(bridge, isCancelled), {
         isCancelled,
         getInstallBlock: () => latest.current?.getInstallBlock() ?? null,
-        onCompleted: (result) => latest.current?.onCompleted(result),
+        onCompleted: (result) => {
+          if (latest.current?.bridge === bridge) latest.current.onCompleted(result);
+        },
         onProgress: options.onProgress,
       });
       // A partial result has its own receipt, not a success toast.
-      if (!summary.uncertain && latest.current) finishBatchNotice(latest.current, actionLabel, summary);
+      if (!summary.uncertain && summary.succeeded.length && latest.current?.bridge === bridge) {
+        latest.current.requestHostContext("cw:request-context");
+        if (isCurrent()) finishBatchNotice(latest.current, actionLabel, summary);
+      }
       return summary;
     } finally {
       setBusy(false);
@@ -234,7 +251,7 @@ export function useHostMutations(host: HostMutationOptions) {
   ): Promise<void> {
     const user = operationUser();
     if (!user) return;
-    const activeBridge = bridge;
+    const isCurrent = captureOperation(user.id, bridge);
     setBusy(true);
     try {
       setError(null);
@@ -244,7 +261,7 @@ export function useHostMutations(host: HostMutationOptions) {
         return;
       }
       const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth);
-      if (!isCurrent(user.id, activeBridge)) return;
+      if (!isCurrent()) return;
       const blocked = getInstallBlock();
       if (blocked) {
         setError(blocked);
@@ -263,7 +280,7 @@ export function useHostMutations(host: HostMutationOptions) {
         ...(maybeDetail.requirements !== undefined ? { requirements: maybeDetail.requirements } : {}),
       });
     } catch (reason) {
-      if (isCurrent(user.id, activeBridge)) {
+      if (isCurrent()) {
         const formatted = formatUserErrorDetail(reason);
         setError(formatted.message, formatted.detail);
       }

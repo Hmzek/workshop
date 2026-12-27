@@ -372,6 +372,19 @@ describe("web session persistence", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("does not download a previous acquisition after signing back into the same account", async () => {
+    vi.stubGlobal("localStorage", createMemoryStorage().storage);
+    setSessionToken("first");
+    const session = getSessionGeneration();
+    const fetch = vi.fn().mockResolvedValue(new Response("file"));
+    vi.stubGlobal("fetch", fetch);
+    setSessionToken(null);
+    setSessionToken("first");
+    await expect(api.downloadFile("/file", session)).rejects.toThrow("登录状态已变化");
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(api.downloadFile("/file", getSessionGeneration())).resolves.toHaveProperty("byteLength", 4);
+  });
+
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
     const local = createMemoryStorage();
     vi.stubGlobal("localStorage", local.storage);

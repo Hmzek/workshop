@@ -9,7 +9,7 @@ type BatchTask =
   | { phase: "finished"; summary: BatchOperationSummary };
 
 type Event =
-  | { type: "show" | "close" }
+  | { type: "show" | "close" | "session" }
   | { type: "start" | "progress"; progress: BatchOperationProgress }
   | { type: "error"; error: UserFacingError }
   | { type: "finish"; summary: BatchOperationSummary };
@@ -17,6 +17,9 @@ type Event =
 // Stop signals the queue. Only its final receipt can tell us which writes completed.
 export function batchTask(state: BatchTask, event: Event): BatchTask {
   switch (event.type) {
+    case "session":
+      // An unstarted plan cannot reuse another login's overwrite choices. Keep in-flight receipts.
+      return state.phase === "ready" || state.phase === "failed" ? { phase: "closed" } : state;
     case "show":
       return state.phase === "running" ? state : { phase: "ready" };
     case "close":

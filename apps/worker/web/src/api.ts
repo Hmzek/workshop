@@ -148,6 +148,10 @@ export type AdminSubmissionListItem = AdminSubmissionListResponse["items"][numbe
 
 const encode = encodeURIComponent;
 
+function assertAcquisitionSession(session: number): void {
+  if (session !== getSessionGeneration()) throw new Error("登录状态已变化，请重新获取。");
+}
+
 async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, string>) => Promise<T>): Promise<T> {
   try {
     return await run({});
@@ -515,7 +519,7 @@ export const api = {
     if (client?.buildToken) headers["x-client-build-token"] = client.buildToken;
     const generation = getSessionGeneration();
     const send = (turnstileHeaders: Record<string, string>) => {
-      if (generation !== getSessionGeneration()) throw new Error("登录状态已变化，请重新获取。");
+      assertAcquisitionSession(generation);
       return requestJson<AcquisitionPayload>(
         `/api/v1/projects/${encode(projectId)}/acquisitions?versionId=${encode(versionId)}`,
         {
@@ -540,7 +544,12 @@ export const api = {
       }
     });
   },
-  downloadFile: (url: string) => withTurnstileHeader((headers) => requestReleaseFile(url, headers)),
+  downloadFile: (url: string, session: number) =>
+    withTurnstileHeader((headers) => {
+      // A delayed acquisition or challenge must not fetch a file as the next signed-in user.
+      assertAcquisitionSession(session);
+      return requestReleaseFile(url, headers);
+    }),
   adminProjects: (search?: string, cursor?: string, includeDeleted?: boolean) =>
     requestJson<AdminProjectList>(
       `/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}${cursor ? `&cursor=${encode(cursor)}` : ""}${includeDeleted ? "&includeDeleted=true" : ""}`,

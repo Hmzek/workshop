@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { type ReactNode, useEffect, useReducer, useRef } from "react";
-import { formatUserErrorDetail, type UserFacingError } from "../../api";
+import { formatUserErrorDetail, subscribeSessionChange, type UserFacingError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
@@ -127,6 +127,7 @@ type BatchRunOptions = { signal: AbortSignal; onProgress: (value: BatchOperation
 export function useBatchTask() {
   const [state, dispatch] = useReducer(batchTask, { phase: "closed" });
   const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => subscribeSessionChange(() => dispatch({ type: "session" })), []);
   useEffect(
     () => () => {
       const controller = abortRef.current;
