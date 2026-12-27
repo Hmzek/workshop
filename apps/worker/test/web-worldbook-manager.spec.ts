@@ -31,6 +31,7 @@ import {
   toggleSaveFeedback,
   worldbookEntryKey,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
+import { filterNamedOptions, whitespaceLabels } from "../web/src/lib/whitespaceLabels";
 
 function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): WorldbookManagerEntrySummary {
   return {
@@ -225,6 +226,27 @@ describe("worldbookManagerModel pure logic", () => {
       name: "[DLC][玩法]既有方案B",
       enabled: false,
     });
+  });
+
+  it("distinguishes a saved book from its similarly named failed copy and searches by label or exact name", () => {
+    const names = ["远洋 航线", "远洋  航线"];
+    const labels = whitespaceLabels(names);
+    for (const query of ["远洋  航线", "远洋〔2个空格〕航线"]) {
+      expect(filterNamedOptions(names, query, labels.display)).toEqual(["远洋  航线"]);
+    }
+    const result = toggleSaveFeedback(
+      {
+        updated: [{ bookName: "远洋  航线", uid: 1, name: "归港信号", enabled: false }],
+        skipped: [],
+        failures: [{ bookName: "远洋 航线", reason: "写入失败" }],
+        booksSaved: ["远洋  航线"],
+      },
+      undefined,
+      labels,
+    );
+    expect(result.notice).toContain("远洋〔2个空格〕航线");
+    expect(result.error?.message).toContain("「远洋 航线」写入失败");
+    expect(result.error?.message).not.toContain("〔2个空格〕");
   });
 
   it("keeps the failed book and save reason alongside a later refresh error without reporting success", () => {

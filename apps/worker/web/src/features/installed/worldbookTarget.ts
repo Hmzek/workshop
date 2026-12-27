@@ -1,35 +1,10 @@
+import { whitespaceLabels } from "../../lib/whitespaceLabels";
 import type { HostWorldbooks } from "./scanScope";
 
-const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "\n": "换行", "\r": "回车", "\f": "换页" };
-
-// Native options collapse HTML whitespace. Mark only the variants that would look alike.
 function bookLabels(names: ReadonlySet<string>) {
-  const groups = new Map<string, string[]>();
-  for (const name of names) {
-    const key = name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
-    const group = groups.get(key);
-    if (group) group.push(name);
-    else groups.set(key, [name]);
-  }
-  const labels = new Map<string, string>();
-  const reserved = new Set(groups.keys());
-  for (const [key, group] of groups) {
-    if (group.length === 1) continue;
-    for (const name of group) {
-      if (name === key) {
-        labels.set(name, name);
-        continue;
-      }
-      let label = name.replace(/^ +| +$| {2,}|[\t\n\r\f]/g, (run) => `〔${whitespace[run] ?? `${run.length}个空格`}〕`);
-      // A real book can itself be called “〔空格〕Other”.
-      while (reserved.has(label)) label = `空白已标 · ${label}`;
-      reserved.add(label);
-      labels.set(name, label);
-    }
-  }
-  const displayBook = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
+  const { display: displayBook, ambiguous } = whitespaceLabels(names);
   const receiptTitle = (title: string, name: string | null) =>
-    name && labels.has(name) ? `${title} · 世界书「${displayBook(name)}」` : title;
+    name && ambiguous(name) ? `${title} · 世界书「${displayBook(name)}」` : title;
   return { displayBook, receiptTitle };
 }
 

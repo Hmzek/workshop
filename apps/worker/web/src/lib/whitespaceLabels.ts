@@ -1,0 +1,40 @@
+const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "\n": "换行", "\r": "回车", "\f": "换页" };
+
+// HTML collapses whitespace in both option labels and normal text. Reserve all
+// literal names before marking collisions. Only use the result for display.
+export function whitespaceLabels(names: Iterable<string>) {
+  const groups = new Map<string, string[]>();
+  for (const name of new Set(names)) {
+    const key = name.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
+    const group = groups.get(key);
+    if (group) group.push(name);
+    else groups.set(key, [name]);
+  }
+  const labels = new Map<string, string>();
+  const reserved = new Set(groups.keys());
+  for (const [key, group] of groups) {
+    if (group.length === 1) continue;
+    for (const name of group) {
+      if (name === key) {
+        labels.set(name, name);
+        continue;
+      }
+      let label = name.replace(/^ +| +$| {2,}|[\t\n\r\f]/g, (run) => `〔${whitespace[run] ?? `${run.length}个空格`}〕`);
+      // A literal name can itself be called “〔空格〕Other”.
+      while (reserved.has(label)) label = `空白已标 · ${label}`;
+      reserved.add(label);
+      labels.set(name, label);
+    }
+  }
+  const display = (name?: string | null) => (name ? (labels.get(name) ?? name) : "");
+  return { display, ambiguous: (name: string) => labels.has(name) };
+}
+
+export type NameLabels = ReturnType<typeof whitespaceLabels>;
+
+export function filterNamedOptions(names: string[], search: string, display: (name: string) => string) {
+  const query = search.trim().toLowerCase();
+  return query
+    ? names.filter((name) => name.toLowerCase().includes(query) || display(name).toLowerCase().includes(query))
+    : names;
+}

@@ -6,11 +6,13 @@ import { useMemo, useState } from "react";
 import type { UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { filterNamedOptions, type NameLabels } from "../../lib/whitespaceLabels";
 import type { HostWorldbooks } from "../installed/scanScope";
 import { BINDING_ROLE_LABELS, getWorldbookBindingRoles } from "./worldbookManagerModel";
 
 export function WorldbookScopeSection({
   snapshot,
+  bookLabels,
   effectiveBindings,
   availableBooks,
   effectiveBooks,
@@ -23,6 +25,7 @@ export function WorldbookScopeSection({
   onLoad,
 }: {
   snapshot: WorldbookManagerSnapshot | null;
+  bookLabels: NameLabels;
   effectiveBindings: HostWorldbooks | null | undefined;
   availableBooks: string[];
   effectiveBooks: string[];
@@ -35,10 +38,10 @@ export function WorldbookScopeSection({
   onLoad: () => void;
 }) {
   const [bookSearch, setBookSearch] = useState("");
-  const filteredBookPicker = useMemo(() => {
-    const q = bookSearch.trim().toLowerCase();
-    return q ? availableBooks.filter((name) => name.toLowerCase().includes(q)) : availableBooks;
-  }, [availableBooks, bookSearch]);
+  const filteredBookPicker = useMemo(
+    () => filterNamedOptions(availableBooks, bookSearch, bookLabels.display),
+    [availableBooks, bookSearch, bookLabels],
+  );
 
   return (
     <section className="rounded-[10px] border border-border bg-surface p-4 text-compact" aria-label="世界书选择范围">
@@ -119,7 +122,14 @@ export function WorldbookScopeSection({
                       disabled={loading || saving}
                       onChange={() => onToggleBook(name)}
                     />
-                    <span className="min-w-0 flex-1 truncate text-xs">{name}</span>
+                    <span
+                      className={clsx(
+                        "min-w-0 flex-1 text-xs",
+                        bookLabels.ambiguous(name) ? "[overflow-wrap:anywhere]" : "truncate",
+                      )}
+                    >
+                      {bookLabels.display(name)}
+                    </span>
                     <span className="flex shrink-0 flex-wrap gap-1">
                       {roles.map((role) => (
                         <span
@@ -152,12 +162,14 @@ export function WorldbookStatusBanners({
   error,
   saveNotice,
   snapshot,
+  bookLabels,
   multiCoreWarnings,
   indentWarnings,
 }: {
   error: UserFacingError | null;
   saveNotice: string | null;
   snapshot: WorldbookManagerSnapshot | null;
+  bookLabels: NameLabels;
   multiCoreWarnings: readonly WorldbookManagerEntrySummary[];
   indentWarnings: readonly IndentAttachWarning[];
 }) {
@@ -188,7 +200,7 @@ export function WorldbookStatusBanners({
           <ul className="mt-1 mb-0 list-disc pl-4">
             {snapshot.failures.map((item) => (
               <li key={`${item.location}\0${item.reason}`}>
-                {item.location}：{item.reason}
+                {bookLabels.display(item.location)}：{item.reason}
               </li>
             ))}
           </ul>
@@ -205,7 +217,7 @@ export function WorldbookStatusBanners({
             <strong>检测到 {multiCoreWarnings.length} 个系统核心条目同时启用</strong>
             <p className="mt-0.5 mb-0 text-ink/90">
               通常仅建议启用一个核心系统条目，避免规则互相冲突：
-              {multiCoreWarnings.map((item) => `「${item.name}」(${item.bookName})`).join("、")}
+              {multiCoreWarnings.map((item) => `「${item.name}」(${bookLabels.display(item.bookName)})`).join("、")}
             </p>
           </div>
         </div>
@@ -220,7 +232,7 @@ export function WorldbookStatusBanners({
           <ul className="mt-2 mb-0 list-disc space-y-1 pl-5 text-ink/90">
             {indentWarnings.map((warn) => (
               <li key={`${warn.bookName}-${warn.childUid}-${warn.parentUid}`}>
-                「{warn.childName}」（{warn.bookName}）挂靠在已关闭的「{warn.parentName}」之下
+                「{warn.childName}」（{bookLabels.display(warn.bookName)}）挂靠在已关闭的「{warn.parentName}」之下
               </li>
             ))}
           </ul>

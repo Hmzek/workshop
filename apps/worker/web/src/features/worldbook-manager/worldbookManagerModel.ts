@@ -24,6 +24,7 @@ import {
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
 import type { UserFacingError } from "../../api";
+import type { NameLabels } from "../../lib/whitespaceLabels";
 import type { HostWorldbooks } from "../installed/scanScope";
 
 export type WorldbookOriginFilter = "all" | WorldbookEntryOriginKind;
@@ -561,13 +562,24 @@ export function reconcilePendingAfterSnapshotRefresh(
   return reconcilePendingToggle(refreshedEntries, new Map(), updates);
 }
 
-export function toggleSaveFeedback(result: WorldbookToggleResult | RegexToggleResult, refreshError?: UserFacingError) {
+export function toggleSaveFeedback(
+  result: WorldbookToggleResult | RegexToggleResult,
+  refreshError?: UserFacingError,
+  bookLabels?: NameLabels,
+) {
   const regex = "character" in result;
   const confirmed = result.updated.length;
   const skipped = result.skipped.length;
   const clean = (reason: string) => reason.trim().replace(/[。.!?！？]+$/u, "");
   const summary: string[] = [];
   if (confirmed) summary.push(`已确认 ${confirmed} 项${regex ? "角色正则" : "世界书条目"}的启用状态`);
+  if (!regex && bookLabels && result.booksSaved.some(bookLabels.ambiguous)) {
+    summary.push("已保存世界书「" + result.booksSaved.map(bookLabels.display).join("」、「") + "」");
+  }
+  if (!regex && bookLabels && result.skipped.length) {
+    const names = [...new Set(result.skipped.map((item) => item.bookName).filter(bookLabels.ambiguous))];
+    if (names.length) summary.push("同名书中有跳过项：「" + names.map(bookLabels.display).join("」、「") + "」");
+  }
   if (skipped) {
     const reasons = [...new Set(result.skipped.map((item) => clean(item.reason)).filter(Boolean))].join("、");
     const brief = reasons.length > 60 ? `${reasons.slice(0, 59)}…` : reasons;
@@ -577,7 +589,9 @@ export function toggleSaveFeedback(result: WorldbookToggleResult | RegexToggleRe
   const problems: string[] = [];
   if (result.failures.length) {
     // A worldbook failure can cover several entries, so report its reason without guessing an item count.
-    const failures = result.failures.map((f) => ("bookName" in f ? `「${f.bookName}」` : "") + clean(f.reason));
+    const failures = result.failures.map(
+      (f) => ("bookName" in f ? `「${bookLabels?.display(f.bookName) ?? f.bookName}」` : "") + clean(f.reason),
+    );
     const reasons = [...new Set(failures.filter(Boolean))].join("，");
     problems.push(`未能确认${confirmed ? "部分改动" : "本次改动"}的保存结果${reasons ? `，${reasons}` : ""}。`);
   } else if (!confirmed && !skipped) {

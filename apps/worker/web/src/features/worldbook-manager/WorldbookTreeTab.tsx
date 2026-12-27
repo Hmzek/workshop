@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
+import { whitespaceLabels } from "../../lib/whitespaceLabels";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
@@ -80,6 +81,10 @@ export function WorldbookTreeTab({
 
   const effectiveBindings = snapshot?.worldbooks ?? worldbooks;
   const availableBooks = useMemo(() => resolveAvailableWorldbooks(effectiveBindings), [effectiveBindings]);
+  const bookLabels = useMemo(
+    () => whitespaceLabels([...availableBooks, ...(snapshot?.books.map((book) => book.name) ?? [])]),
+    [availableBooks, snapshot?.books],
+  );
   const effectiveBooks = useMemo(() => resolveEffectiveWorldbooks(effectiveBindings), [effectiveBindings]);
 
   const [selectedBooks, setSelectedBooks] = useState<string[]>(() => resolveEffectiveWorldbooks(worldbooks));
@@ -213,6 +218,12 @@ export function WorldbookTreeTab({
   const relationCountMap = useMemo(() => buildWorldbookRelationCountMap(baseEntries), [baseEntries]);
   const fullHiddenCounts = useMemo(() => countHiddenWorldbookEntries(baseEntries, parsedMap), [baseEntries, parsedMap]);
 
+  const pendingChanges = useMemo(
+    () => (pending.size ? buildWorldbookPendingChanges(baseEntries, pending) : []),
+    [baseEntries, pending],
+  );
+  // The picker can already point at a different book. Name the actual pending targets.
+  const pendingBooks = [...new Set(pendingChanges.map((change) => change.bookName).filter(bookLabels.ambiguous))];
   const effectiveEntries = useMemo(() => applyPendingWorldbookToggles(baseEntries, pending), [baseEntries, pending]);
   const filteredEntries = useMemo(
     () =>
@@ -254,7 +265,9 @@ export function WorldbookTreeTab({
   }, [effectiveEntries, selectedEntryRef]);
 
   const hasActiveSearchOrProject = Boolean(search.trim() || projectFilter);
-  const showBookBadge = treeMode === "merged" && (snapshot?.books.length ?? 0) > 1;
+  const showBookBadge =
+    treeMode === "merged" &&
+    Boolean(snapshot && (snapshot.books.length > 1 || snapshot.books.some((book) => bookLabels.ambiguous(book.name))));
   const selectedEntryKey = selectedEntryRef ? worldbookEntryKey(selectedEntryRef.bookName, selectedEntryRef.uid) : null;
 
   const toggleBookChoice = useCallback((name: string) => {
@@ -318,7 +331,7 @@ export function WorldbookTreeTab({
       const result = await bridge.toggleWorldbooks(changes);
       const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, result);
       if (seq === loadSeqRef.current) {
-        const feedback = toggleSaveFeedback(result);
+        const feedback = toggleSaveFeedback(result, undefined, bookLabels);
         setSaveNotice(feedback.notice);
         setError(feedback.error);
         setSnapshot(reconciled.nextSnapshot);
@@ -341,7 +354,7 @@ export function WorldbookTreeTab({
           );
         } catch (refreshReason) {
           if (seq !== loadSeqRef.current) return;
-          setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);
+          setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason), bookLabels).error);
         }
       }
     } catch (reason) {
@@ -356,7 +369,6 @@ export function WorldbookTreeTab({
   }
 
   function handleRequestSave(): void {
-    const pendingChanges = buildWorldbookPendingChanges(baseEntries, pending);
     if (pendingChanges.length === 0) return;
     setError(null);
     const impact = evaluateWorldbookToggleImpact(baseEntries, pendingChanges);
@@ -389,6 +401,7 @@ export function WorldbookTreeTab({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <WorldbookScopeSection
+        bookLabels={bookLabels}
         snapshot={snapshot}
         effectiveBindings={effectiveBindings}
         availableBooks={availableBooks}
@@ -409,6 +422,7 @@ export function WorldbookTreeTab({
       />
 
       <WorldbookStatusBanners
+        bookLabels={bookLabels}
         error={error}
         saveNotice={saveNotice}
         snapshot={snapshot}
@@ -443,6 +457,11 @@ export function WorldbookTreeTab({
             >
               <span className="text-compact font-medium text-accent-strong">
                 待保存 {pending.size} 项开关改动（确认后写入酒馆）
+                {pendingBooks.length > 0 ? (
+                  <span className="block max-h-16 overflow-y-auto [overflow-wrap:anywhere]">
+                    涉及同名世界书：{pendingBooks.map(bookLabels.display).join("、")}
+                  </span>
+                ) : null}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
@@ -486,6 +505,7 @@ export function WorldbookTreeTab({
               ) : (
                 tree.roots.map((root) => (
                   <WorldbookTreeBranch
+                    bookLabels={bookLabels}
                     key={root.id}
                     node={root}
                     expandedIds={expandedIds}
@@ -506,6 +526,7 @@ export function WorldbookTreeTab({
             </div>
 
             <WorldbookEntryInspector
+              bookLabels={bookLabels}
               entry={selectedEntry}
               effectiveEnabled={selectedEntry?.enabled ?? false}
               bridge={bridge}
@@ -518,6 +539,7 @@ export function WorldbookTreeTab({
       )}
 
       <WorldbookImpactDialog
+        bookLabels={bookLabels}
         impactModal={impactModal}
         checkedSuggestions={checkedSuggestions}
         saving={busy}

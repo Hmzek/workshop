@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { filterNamedOptions } from "../../lib/whitespaceLabels";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationSummary, BatchUpdateOptions } from "./batchQueue";
@@ -99,14 +100,10 @@ function ScanScopePicker({
 }) {
   const [bookFilter, setBookFilter] = useState("");
   const additionalSet = useMemo(() => new Set(worldbooks.additional ?? []), [worldbooks]);
-  const filteredBooks = useMemo(() => {
-    const query = bookFilter.trim().toLowerCase();
-    return query
-      ? availableBooks.filter(
-          (name) => name.toLowerCase().includes(query) || displayBook(name).toLowerCase().includes(query),
-        )
-      : availableBooks;
-  }, [availableBooks, bookFilter, displayBook]);
+  const filteredBooks = useMemo(
+    () => filterNamedOptions(availableBooks, bookFilter, displayBook),
+    [availableBooks, bookFilter, displayBook],
+  );
   const isAllSelected = customSelection !== null && selectedWorldbooks.length === availableBooks.length;
   const isNoneSelected = customSelection !== null && selectedWorldbooks.length === 0;
 

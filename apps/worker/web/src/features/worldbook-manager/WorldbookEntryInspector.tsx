@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
+import type { NameLabels } from "../../lib/whitespaceLabels";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import {
   formatPositionLabel,
@@ -28,6 +29,7 @@ import {
 export interface EntryInspectorProps {
   entry: WorldbookManagerEntrySummary | null;
   effectiveEnabled: boolean;
+  bookLabels: NameLabels;
   bridge: WorldbookBridge | null;
   projectTitleMap: ReadonlyMap<string, string>;
   mobile: boolean;
@@ -47,6 +49,7 @@ function EntryDetailBody({
   summary,
   detail,
   effectiveEnabled,
+  bookLabels,
   loading,
   error,
   projectTitleMap,
@@ -55,6 +58,7 @@ function EntryDetailBody({
   summary: WorldbookManagerEntrySummary;
   detail: WorldbookManagerEntryDetail | null;
   effectiveEnabled: boolean;
+  bookLabels: NameLabels;
   loading: boolean;
   error: string | null;
   projectTitleMap: ReadonlyMap<string, string>;
@@ -86,7 +90,7 @@ function EntryDetailBody({
           {ORIGIN_LABELS[parsed.originKind]}
         </Badge>
         <Badge tone="muted" size="xs">
-          世界书：{item.bookName}
+          世界书：{bookLabels.display(item.bookName)}
         </Badge>
         {parsed.isProtectedCore ? (
           <Badge tone="warning" size="xs">
@@ -261,6 +265,7 @@ function EntryDetailBody({
 export function WorldbookEntryInspector({
   entry,
   effectiveEnabled,
+  bookLabels,
   bridge,
   projectTitleMap,
   mobile,
@@ -315,6 +320,7 @@ export function WorldbookEntryInspector({
               </DialogHeader>
               <DialogBody className="px-5 py-4">
                 <EntryDetailBody
+                  bookLabels={bookLabels}
                   summary={entry}
                   detail={detail}
                   effectiveEnabled={effectiveEnabled}
@@ -354,6 +360,7 @@ export function WorldbookEntryInspector({
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <EntryDetailBody
+              bookLabels={bookLabels}
               summary={entry}
               detail={detail}
               effectiveEnabled={effectiveEnabled}
