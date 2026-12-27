@@ -1,6 +1,6 @@
 import type { InstallScan } from "@workshop/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserErrorDetail, type MeResponse } from "../../api";
+import { api, formatUserErrorDetail, type MeResponse, type UserFacingError } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import {
   createInstallBridge,
@@ -112,6 +112,41 @@ function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string
   return { bridge, worldbookBridge };
 }
 
+function matchesCharacter(next: HostContext, previous: HostContext | null, avatar = previous?.characterAvatar) {
+  return next.characterAvatar === undefined
+    ? previous?.characterName === next.characterName
+    : avatar === next.characterAvatar;
+}
+
+function useInstallationScans(bridge: InstallBridge | null, onScan: (scan: InstallScan) => void) {
+  const [scanning, setScanning] = useState(false);
+  // Host reads can span several books. A newer write or character must retire
+  // the whole older read, including its error and its busy-state cleanup.
+  const scanGeneration = useRef(0);
+  const invalidateScan = useCallback(() => {
+    scanGeneration.current += 1;
+    setScanning(false);
+  }, []);
+
+  // Conversion and repair reserve their follow-up read before starting the write.
+  function prepareScan(worldbooks?: string[]) {
+    const generation = ++scanGeneration.current;
+    return async (onError: (error: UserFacingError) => void) => {
+      if (!bridge || generation !== scanGeneration.current) return;
+      setScanning(true);
+      try {
+        const scan = await bridge.scan(worldbooks);
+        if (generation === scanGeneration.current) onScan(scan);
+      } catch (reason) {
+        if (generation === scanGeneration.current) onError(formatUserErrorDetail(reason));
+      } finally {
+        if (generation === scanGeneration.current) setScanning(false);
+      }
+    };
+  }
+  return { scanning, invalidateScan, prepareScan };
+}
+
 type HostConnectionOptions = Feedback & {
   hasUnsavedChanges: () => boolean;
   embedded: boolean;
@@ -138,7 +173,6 @@ export function useHostConnection({
   latestHostContext.current = context;
   const getInstallBlock = useCallback(() => installBlockReason(latestHostContext.current, embedded), [embedded]);
   const getClientAuth = useCallback(() => extractClientAuth(latestHostContext.current), []);
-  const [scanning, setScanning] = useState(false);
   const [converting, setConverting] = useState(false);
   const [conversionReceipt, setConversionReceipt] = useState<LegacyConversionReceipt | null>(null);
   const [repairing, setRepairing] = useState(false);
@@ -164,10 +198,17 @@ export function useHostConnection({
     },
     [hostOrigin, postToHost, tracker],
   );
+  const { scanning, invalidateScan, prepareScan } = useInstallationScans(bridge, (scan) => {
+    setContext((previous) => (previous?.connected ? { ...previous, installationScan: scan } : previous));
+    const avatar = latestHostContext.current?.characterAvatar;
+    if (avatar !== undefined && avatar !== scan.scope.character) requestHostContext();
+  });
   const markHostMutated = useCallback((): void => {
+    invalidateScan();
     requestHostContext("cw:request-context");
-  }, [requestHostContext]);
+  }, [invalidateScan, requestHostContext]);
   function prepareInstallInspection(): void {
+    invalidateScan();
     setConversionReceipt(null);
     setRepairReceipt(null);
     // The previous scan predates a possible write. Reopen scope selection and refresh
@@ -176,8 +217,9 @@ export function useHostConnection({
     requestHostContext();
   }
   function updateInstallationScan(result: InstallCompletion): void {
+    invalidateScan();
     setContext((previous) =>
-      previous
+      previous?.connected
         ? { ...previous, installationScan: mergeInstallationScan(previous.installationScan, result.scan) }
         : previous,
     );
@@ -197,19 +239,11 @@ export function useHostConnection({
   });
   async function rescanInstalls(worldbooks?: string[]): Promise<void> {
     if (!bridge || scanning) return;
-    setScanning(true);
+    const scan = prepareScan(worldbooks);
     setConversionReceipt(null);
     setRepairReceipt(null);
     setError(null);
-    try {
-      const scan = await bridge.scan(worldbooks);
-      setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
-    } catch (reason) {
-      const formatted = formatUserErrorDetail(reason);
-      setError(`扫描失败：${formatted.message}`, formatted.detail);
-    } finally {
-      setScanning(false);
-    }
+    await scan((error) => setError(`扫描失败：${error.message}`, error.detail));
   }
   function convertLegacy(worldbooks: string[]): Promise<void> {
     return writeAndRescan(worldbooks, "转换", "旧格式转换", setConverting, setConversionReceipt, (host) =>
@@ -253,6 +287,7 @@ export function useHostConnection({
     setError(null);
     dismissToastByKey("host-install-completion");
     const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
+    const rescan = prepareScan(rescanBooks);
     const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
     let writeError: { message: string; detail: string | null } | null = null;
     try {
@@ -267,15 +302,11 @@ export function useHostConnection({
       writeError = { message: primary, detail: formatted.detail };
       setError(primary, formatted.detail);
     } finally {
-      try {
-        const scan = await bridge.scan(rescanBooks);
-        setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
-      } catch (reason) {
-        const rescanError = formatUserErrorDetail(reason);
+      await rescan((rescanError) => {
         const prefix = writeError ? `${writeError.message.replace(/[。；]+$/, "")}；` : "";
         const combinedDetail = [writeError?.detail, rescanError.detail].filter(Boolean).join("\n") || null;
         setError(`${prefix}${label}后重新扫描失败，请手动重新扫描并检查世界书：${rescanError.message}`, combinedDetail);
-      }
+      });
       setBusy(false);
     }
   }
@@ -307,15 +338,16 @@ export function useHostConnection({
     hostOrigin,
     hasContext: context !== null,
     onContext: (next) => {
+      if (!next.connected || next.installationScan || !matchesCharacter(next, latestHostContext.current)) {
+        invalidateScan();
+      }
       setContext((previous) => {
         const merged =
           next.connected &&
           next.installationScan === null &&
           previous?.connected &&
           previous.installationScan &&
-          (next.characterAvatar === undefined
-            ? previous.characterName === next.characterName
-            : previous.installationScan.scope.character === next.characterAvatar)
+          matchesCharacter(next, previous, previous.installationScan.scope.character)
             ? { ...next, installationScan: previous.installationScan }
             : next;
         latestHostContext.current = merged;
