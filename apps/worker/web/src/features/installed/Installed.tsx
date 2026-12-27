@@ -498,7 +498,10 @@ export function Installed({
   const [filter, setFilter] = useState<InstalledFilterKey>("all");
   const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
-  const batch = useBatchTask();
+  // Project metadata arrives in pages. A late page cannot inherit the user's
+  // permission to replace the copies already listed in a confirmation.
+  const reviewable = !loading && !scanning && !installBlock;
+  const batch = useBatchTask(reviewable ? items : null);
   const [includeBaselineUnknown, setIncludeBaselineUnknown] = useState(false);
   const [includeLocalChanged, setIncludeLocalChanged] = useState(false);
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
@@ -574,6 +577,7 @@ export function Installed({
   }
 
   function openBatchUpdateDialog(): void {
+    if (!reviewable || mutating || converting || !updateItems.length) return;
     if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) return;
     setIncludeBaselineUnknown(false);
     setIncludeLocalChanged(false);
@@ -581,7 +585,7 @@ export function Installed({
   }
 
   function startBatchUpdate(): void {
-    if (!onBatchUpdate || selectedUpdateItems.length === 0) return;
+    if (!reviewable || !onBatchUpdate || selectedUpdateItems.length === 0) return;
     if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) {
       batch.close();
       return;
@@ -610,7 +614,7 @@ export function Installed({
             <Button
               type="button"
               size="sm"
-              disabled={scanning || mutating || converting || batch.running}
+              disabled={!reviewable || mutating || converting || batch.running}
               onClick={openBatchUpdateDialog}
             >
               一键更新全部（{updateItems.length}）

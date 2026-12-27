@@ -42,6 +42,7 @@ export function Subscriptions({
   installBlock = null,
   worldbooks = null,
   characterName = null,
+  batchCharacter = null,
   installing = false,
   onInspect,
   onBatchInstall,
@@ -53,6 +54,7 @@ export function Subscriptions({
   installBlock?: string | null;
   worldbooks?: HostWorldbooks | null;
   characterName?: string | null;
+  batchCharacter?: string | null;
   installing?: boolean;
   onInspect: () => void;
   onBatchInstall?: (projects: ProjectSummary[], options: BatchInstallOptions) => Promise<BatchOperationSummary>;
@@ -75,7 +77,6 @@ export function Subscriptions({
   const loading = readStatus === "loading";
   const error = readError?.message;
 
-  const batch = useBatchTask();
   const [form, dispatch] = useReducer(subscriptionBatch, emptyBatch);
   const [allowOverwriteAnomalies, setAllowOverwriteAnomalies] = useState(false);
   // Request a fresh view before displaying a snapshot left by an earlier visit.
@@ -88,6 +89,8 @@ export function Subscriptions({
     [items, pendingWrites, loading, error],
   );
   const sortedSubscribedItems = useMemo(() => sortSubscriptions(subscribedItems, sort), [subscribedItems, sort]);
+  const source = useMemo(() => ({ sortedSubscribedItems, batchCharacter }), [sortedSubscribedItems, batchCharacter]);
+  const batch = useBatchTask(installBlock ? null : source);
   const typeOptions = useMemo(() => summarizeSubscriptionTypes(subscribedItems), [subscribedItems]);
   const visibleTypeOptions = useMemo(() => {
     if (!selectedType || typeOptions.some((option) => option.type === selectedType)) return typeOptions;
@@ -126,7 +129,7 @@ export function Subscriptions({
   }
 
   function startBatchInstall(): void {
-    if (!onBatchInstall || batch.running || selectedProjects.length === 0) return;
+    if (installBlock || !onBatchInstall || batch.running || selectedProjects.length === 0) return;
     void batch.start(selectedProjects.length, selectedProjects[0]?.title ?? "", (options) =>
       onBatchInstall(selectedProjects, {
         ...options,

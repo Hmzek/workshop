@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { type ReactNode, useEffect, useReducer, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import { formatUserErrorDetail, subscribeSessionChange, type UserFacingError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -124,9 +124,18 @@ function BatchResults({
 
 type BatchRunOptions = { signal: AbortSignal; onProgress: (value: BatchOperationProgress) => void };
 
-export function useBatchTask() {
+// Only unstarted plans depend on the list and host target shown at opening.
+// A write in flight keeps its progress and final receipt across later refreshes.
+export function useBatchTask(source: object | null) {
   const [state, dispatch] = useReducer(batchTask, { phase: "closed" });
   const abortRef = useRef<AbortController | null>(null);
+  const openedFor = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    if (state.phase === "closed") openedFor.current = null;
+    if ((state.phase === "ready" || state.phase === "failed") && source !== openedFor.current) {
+      dispatch({ type: "close" });
+    }
+  }, [source, state.phase]);
   useEffect(() => subscribeSessionChange(() => dispatch({ type: "session" })), []);
   useEffect(
     () => () => {
@@ -143,6 +152,7 @@ export function useBatchTask() {
     run: (options: BatchRunOptions) => Promise<BatchOperationSummary>,
   ) {
     // Lock synchronously before React commits the disabled button.
+    if (!source || source !== openedFor.current) return;
     if (abortRef.current || total === 0 || (state.phase !== "ready" && state.phase !== "failed")) return;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -170,7 +180,11 @@ export function useBatchTask() {
     error: state.phase === "failed" ? state.error : null,
     setError: (error: string | UserFacingError) =>
       dispatch({ type: "error", error: typeof error === "string" ? { message: error, detail: null } : error }),
-    show: () => dispatch({ type: "show" }),
+    show: () => {
+      if (!source || abortRef.current) return;
+      openedFor.current = source;
+      dispatch({ type: "show" });
+    },
     close: () => dispatch({ type: "close" }),
     start,
     stop: () => abortRef.current?.abort(),

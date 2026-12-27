@@ -184,6 +184,9 @@ export function useInstallation({
     installBlock,
     onInspect: inspectInstall,
   };
+  const batchCharacter = context?.characterName ? (context.characterAvatar ?? null) : null;
+  const changingCharacter =
+    scan && context?.characterAvatar !== undefined && context.characterAvatar !== scan.scope.character;
   const installedAvailable = embedded || Boolean(context?.connected);
   const installing = host.installing || installTarget !== null;
   const mutating = installing || host.converting || host.repairing;
@@ -202,12 +205,14 @@ export function useInstallation({
     },
     subscriptions: {
       ...selection,
+      batchCharacter,
+      installBlock: installBlock ?? (changingCharacter ? "角色卡已变化，请等待酒馆同步或重新打开工坊。" : null),
       installedAvailable,
       installing: mutating,
       onBatchInstall: (projects: ProjectSummary[], options: BatchInstallOptions) =>
         runBatchInstall(projects, {
           ...options,
-          targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
+          targetCharacter: batchCharacter,
         }),
     },
     workspace: {
