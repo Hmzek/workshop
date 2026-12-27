@@ -1,11 +1,16 @@
 import { clsx } from "clsx";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { TabButton, useTabs } from "../../components/ui/tabs";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import { FAQ_ANSWER_CLASS, FAQ_DIALOG_BODY_CLASS, FAQ_ITEM_CLASS, FAQ_SUMMARY_CLASS } from "./WorkshopFaqDialog";
 
-type GuideAudience = "player" | "author";
+const GUIDE_TABS = [
+  { id: "player", label: "玩家指南" },
+  { id: "author", label: "作者指南" },
+] as const;
+type GuideAudience = (typeof GUIDE_TABS)[number]["id"];
 
 const GUIDE_CALLOUT_CLASS =
   "rounded-lg border border-accent/35 bg-accent/8 px-3.5 py-2.5 text-compact leading-relaxed text-ink [&_code]:rounded [&_code]:bg-white/7 [&_code]:px-1.25 [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-accent-strong";
@@ -20,11 +25,7 @@ export function WorkshopMigrationGuideDialogContent({
   onOpenFaq: () => void;
 }) {
   const [audience, setAudience] = useState<GuideAudience>("player");
-  const baseId = useId();
-  const playerTabId = `${baseId}-player-tab`;
-  const authorTabId = `${baseId}-author-tab`;
-  const playerPanelId = `${baseId}-player-panel`;
-  const authorPanelId = `${baseId}-author-panel`;
+  const { tabProps, panelProps } = useTabs(GUIDE_TABS, audience, setAudience);
 
   return (
     <>
@@ -39,43 +40,25 @@ export function WorkshopMigrationGuideDialogContent({
           role="tablist"
           aria-label="选择指南对象"
         >
-          <button
-            id={playerTabId}
-            type="button"
-            role="tab"
-            aria-selected={audience === "player"}
-            aria-controls={playerPanelId}
-            className={clsx(
-              "min-h-8 cursor-pointer rounded-full border px-4 py-1 text-sm font-medium transition-colors",
-              audience === "player"
-                ? "border-accent/45 bg-accent/16 text-accent-strong"
-                : "border-transparent bg-transparent text-muted hover:text-ink",
-            )}
-            onClick={() => setAudience("player")}
-          >
-            玩家指南
-          </button>
-          <button
-            id={authorTabId}
-            type="button"
-            role="tab"
-            aria-selected={audience === "author"}
-            aria-controls={authorPanelId}
-            className={clsx(
-              "min-h-8 cursor-pointer rounded-full border px-4 py-1 text-sm font-medium transition-colors",
-              audience === "author"
-                ? "border-accent/45 bg-accent/16 text-accent-strong"
-                : "border-transparent bg-transparent text-muted hover:text-ink",
-            )}
-            onClick={() => setAudience("author")}
-          >
-            作者指南
-          </button>
+          {GUIDE_TABS.map(({ id, label }) => (
+            <TabButton
+              key={id}
+              {...tabProps(id)}
+              className={clsx(
+                "min-h-8 cursor-pointer rounded-full border px-4 py-1 text-sm font-medium transition-colors",
+                audience === id
+                  ? "border-accent/45 bg-accent/16 text-accent-strong"
+                  : "border-transparent bg-transparent text-muted hover:text-ink",
+              )}
+            >
+              {label}
+            </TabButton>
+          ))}
         </div>
       </div>
 
       {audience === "player" ? (
-        <div id={playerPanelId} role="tabpanel" aria-labelledby={playerTabId} className={FAQ_DIALOG_BODY_CLASS}>
+        <div {...panelProps()} className={FAQ_DIALOG_BODY_CLASS}>
           <div className={GUIDE_CALLOUT_CLASS}>
             <strong>核心提示：</strong>用原 Discord 账号登录即可，<strong>无需</strong>
             为换站卸载或重装已装模组；当前为 v4.3 兼容过渡期，v4.4 发布后将平滑切换至正式入口。
@@ -169,7 +152,7 @@ export function WorkshopMigrationGuideDialogContent({
           </details>
         </div>
       ) : (
-        <div id={authorPanelId} role="tabpanel" aria-labelledby={authorTabId} className={FAQ_DIALOG_BODY_CLASS}>
+        <div {...panelProps()} className={FAQ_DIALOG_BODY_CLASS}>
           <div className={GUIDE_CALLOUT_CLASS}>
             <strong>核心提示：</strong>已迁入作品<strong>无需重发</strong>。请直接按新版六分类填写，
             <strong>

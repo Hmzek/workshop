@@ -2,10 +2,15 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { TabButton, useTabs } from "../../components/ui/tabs";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import { SITE_CHANGELOG, SITE_CHANGELOG_KIND_LABELS, type SiteChangelogItemKind } from "./siteChangelog";
 
-type HelpTab = "faq" | "changelog";
+const HELP_TABS = [
+  { id: "faq", label: "常见问题" },
+  { id: "changelog", label: "更新日志" },
+] as const;
+type HelpTab = (typeof HELP_TABS)[number]["id"];
 
 const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
   feature: "border-accent/35 bg-accent/12 text-accent",
@@ -34,6 +39,7 @@ export function WorkshopFaqDialogContent({
   onReadChangelog: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<HelpTab>("faq");
+  const { tabProps, panelProps } = useTabs(HELP_TABS, activeTab, setActiveTab, "separate");
 
   useEffect(() => {
     if (activeTab === "changelog" && hasUnreadChangelog) {
@@ -54,53 +60,29 @@ export function WorkshopFaqDialogContent({
           aria-label="帮助与更新日志分类"
           className="flex shrink-0 items-center gap-1.5 border-b border-white/[0.1] px-5 py-2.5"
         >
-          <button
-            type="button"
-            role="tab"
-            id="help-tab-faq"
-            aria-selected={activeTab === "faq"}
-            aria-controls="help-panel-faq"
-            onClick={() => setActiveTab("faq")}
-            className={clsx(
-              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
-              activeTab === "faq"
-                ? "!border-accent/45 !bg-accent/14 !text-ink"
-                : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
-            )}
-          >
-            常见问题
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="help-tab-changelog"
-            aria-selected={activeTab === "changelog"}
-            aria-controls="help-panel-changelog"
-            onClick={() => setActiveTab("changelog")}
-            className={clsx(
-              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
-              activeTab === "changelog"
-                ? "!border-accent/45 !bg-accent/14 !text-ink"
-                : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
-            )}
-          >
-            <span>更新日志</span>
-            {hasUnreadChangelog ? (
-              <>
-                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                <span className="sr-only">（有未读更新）</span>
-              </>
-            ) : null}
-          </button>
+          {HELP_TABS.map(({ id, label }) => (
+            <TabButton
+              key={id}
+              {...tabProps(id)}
+              className={clsx(
+                "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
+                activeTab === id
+                  ? "!border-accent/45 !bg-accent/14 !text-ink"
+                  : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
+              )}
+            >
+              <span>{label}</span>
+              {id === "changelog" && hasUnreadChangelog ? (
+                <>
+                  <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                  <span className="sr-only">（有未读更新）</span>
+                </>
+              ) : null}
+            </TabButton>
+          ))}
         </div>
 
-        <div
-          id="help-panel-faq"
-          role="tabpanel"
-          aria-labelledby="help-tab-faq"
-          hidden={activeTab !== "faq"}
-          className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "faq" && "hidden")}
-        >
+        <div {...panelProps("faq")} className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "faq" && "hidden")}>
           <details className={FAQ_ITEM_CLASS}>
             <summary className={FAQ_SUMMARY_CLASS}>为什么 Discord 登录提示不在允许的服务器或缺少身份组？</summary>
             <div className={FAQ_ANSWER_CLASS}>
@@ -190,10 +172,7 @@ export function WorkshopFaqDialogContent({
         </div>
 
         <div
-          id="help-panel-changelog"
-          role="tabpanel"
-          aria-labelledby="help-tab-changelog"
-          hidden={activeTab !== "changelog"}
+          {...panelProps("changelog")}
           className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "changelog" && "hidden")}
         >
           <ol className="m-0 flex list-none flex-col gap-3 p-0">

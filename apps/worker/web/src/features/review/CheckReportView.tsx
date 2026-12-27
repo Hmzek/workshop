@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { memo, useState } from "react";
+import { TabButton, useTabs } from "../../components/ui/tabs";
 import { keyedItems } from "../../lib/keyedItems";
 import {
   bookLabel,
@@ -289,6 +290,10 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
     { id: "advisory", label: "警告与提示", count: advisoryFindings.length, tone: "warning" },
     { id: "all", label: "全部", count: report.findings.length, tone: "neutral" },
   ];
+  const { tabProps, panelProps } = useTabs(tabs, filter, (id) => {
+    setFilter(id);
+    setSource(null);
+  });
 
   return (
     <div className="grid gap-3">
@@ -297,15 +302,9 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
           {tabs.map((tab) => {
             const active = filter === tab.id;
             return (
-              <button
+              <TabButton
                 key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setFilter(tab.id);
-                  setSource(null);
-                }}
+                {...tabProps(tab.id)}
                 className={clsx(
                   "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
                   active
@@ -319,7 +318,7 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
               >
                 <span>{tab.label}</span>
                 <span className="tabular-nums opacity-85">{tab.count}</span>
-              </button>
+              </TabButton>
             );
           })}
         </div>
@@ -329,7 +328,7 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
       </div>
 
       {groups.length > 0 ? (
-        <div className="grid gap-2.5">
+        <div {...panelProps()} className="grid gap-2.5">
           {groups.map((group) => (
             <FindingGroupBlock
               key={`${filter}:${group.key}`}
@@ -342,13 +341,13 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
           ))}
         </div>
       ) : (
-        <p className={REVIEW_MUTED_CLASS}>
+        <div {...panelProps()} className={REVIEW_MUTED_CLASS}>
           {filter === "blocking"
             ? "当前没有阻断项。"
             : filter === "advisory"
               ? "当前没有警告或提示项。"
               : "当前没有自动检查项。"}
-        </p>
+        </div>
       )}
 
       {links.length > 0 ? (

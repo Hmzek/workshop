@@ -2,7 +2,7 @@ import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { type ProjectType, summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type HTMLAttributes, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import {
@@ -13,6 +13,7 @@ import {
   DialogTitle,
   useSheetScrollBodyRef,
 } from "../../components/ui/dialog";
+import { TabButton, type TabButtonProps, useTabs } from "../../components/ui/tabs";
 import { useMediaQuery } from "../../components/ui/use-sheet-pull-dismiss";
 import {
   DETAIL_SECTION_BADGE_CLASS,
@@ -44,6 +45,7 @@ import {
   VERSION_DRIFT_ERROR,
 } from "./worldbookPreview";
 
+const PREVIEW_TABS = ([...PREVIEW_KINDS, "links", "variables"] as const).map((id) => ({ id }));
 const TAB_ACTIVE: Record<PreviewTab, string> = {
   worldbook: "border-b-kind-worldbook text-kind-worldbook",
   regex: "border-b-kind-regex text-kind-regex",
@@ -59,13 +61,9 @@ type PreviewProps = {
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
 
-function PreviewSheetBody({ children }: { children: ReactNode }) {
+function PreviewSheetBody(props: HTMLAttributes<HTMLDivElement>) {
   const registerScrollBody = useSheetScrollBodyRef();
-  return (
-    <div ref={registerScrollBody} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {children}
-    </div>
-  );
+  return <div {...props} ref={registerScrollBody} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />;
 }
 
 export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { loggedIn: boolean }) {
@@ -102,10 +100,10 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
 
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
 
-  const handleTabChange = (kind: PreviewTab) => {
+  const { tabProps, panelProps } = useTabs(PREVIEW_TABS, selectedTab, (kind) => {
     setTab(kind);
     setMobileReading(false);
-  };
+  });
 
   const handleOpenChange = (open: boolean) => {
     setModalOpen(open);
@@ -249,11 +247,11 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
               linksScanning={linksScanning}
               selectedTab={selectedTab}
               mobileReading={mobileReading}
-              handleTabChange={handleTabChange}
+              tabProps={tabProps}
             />
           </DialogHeader>
 
-          <PreviewSheetBody>
+          <PreviewSheetBody {...panelProps()}>
             {variables && <ProjectVariableUsage value={variables.variableUsage} />}
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
@@ -388,7 +386,7 @@ function PreviewTabs({
   linksScanning,
   selectedTab,
   mobileReading,
-  handleTabChange,
+  tabProps,
 }: {
   entries: ProjectDetail["entries"];
   variableSummary: VariableUsageSummary | null;
@@ -396,9 +394,8 @@ function PreviewTabs({
   linksScanning: boolean;
   selectedTab: PreviewTab;
   mobileReading: boolean;
-  handleTabChange: (tab: PreviewTab) => void;
+  tabProps: (tab: PreviewTab) => TabButtonProps;
 }) {
-  const tabs: PreviewTab[] = [...PREVIEW_KINDS, "links", "variables"];
   const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
   const linksRiskBadge = linksSummary ? externalLinkHighestRiskBadge(linksSummary.highestRisk) : null;
   const variableTabTitle = variableSummary
@@ -418,19 +415,16 @@ function PreviewTabs({
       role="tablist"
       aria-label="内容类型"
     >
-      {tabs.map((kind) => (
-        <button
+      {PREVIEW_TABS.map(({ id: kind }) => (
+        <TabButton
           key={kind}
-          type="button"
-          role="tab"
+          {...tabProps(kind)}
           data-kind={kind}
-          aria-selected={selectedTab === kind}
           title={kind === "variables" ? variableTabTitle : kind === "links" ? linksTabTitle : undefined}
           className={clsx(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-auto max-preview:gap-1 max-preview:px-1 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
+            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink focus-visible:-outline-offset-2 max-preview:flex-auto max-preview:gap-1 max-preview:px-1 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
             selectedTab === kind && TAB_ACTIVE[kind],
           )}
-          onClick={() => handleTabChange(kind)}
         >
           {kind === "variables" ? (
             <>
@@ -476,7 +470,7 @@ function PreviewTabs({
               </span>
             </>
           )}
-        </button>
+        </TabButton>
       ))}
     </div>
   );
