@@ -154,7 +154,7 @@ export function InstallTargetStep({
       {intent.action === "update" ? (
         <p className="m-0 text-sm text-ink">应用整个新版还需要新增世界书条目，请选择要写入的书，或取消。</p>
       ) : null}
-      <WorldbookTargetFields {...fields} showMissingTarget />
+      <WorldbookTargetFields {...fields} />
       <p className="m-0 text-sm leading-[1.55] text-muted">
         {intent.action === "migrate"
           ? "迁移将从原世界书移除本项目条目并写入新世界书；角色卡正则与开局设定保留在当前角色卡，不会跨角色卡迁移。"

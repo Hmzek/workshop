@@ -1,71 +1,42 @@
 import { Input } from "../../components/ui/input";
 import { INSTALL_OPTION_CLASS } from "./installDialogStyles";
-import type { HostWorldbooks } from "./scanScope";
+import type { WorldbookGroups, WorldbookTarget } from "./worldbookTarget";
 
 const INSTALL_SELECT_CLASS = "w-full rounded-md border border-border bg-surface p-2 text-ink pointer-coarse:text-base";
 
 const INSTALL_BOUND_NOTE_CLASS =
   "-mt-1 mb-0 rounded-md border border-[#6ab57e]/34 bg-[#6ab57e]/8 px-2.5 py-1.5 text-xs text-[#a8d8b5]";
 
-export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefined) {
-  const primary = worldbooks?.primary ?? null;
-  const additional = new Set(worldbooks?.additional ?? []);
-  const chat = worldbooks?.chat ?? null;
-  const available = [...new Set(worldbooks?.available ?? [])];
-  const bound: Array<{ name: string; label: string }> = [];
-  const unbound: Array<{ name: string; label: string }> = [];
-
-  for (const name of available) {
-    const tags: string[] = [];
-    if (name === primary) tags.push("主世界书");
-    if (additional.has(name)) tags.push("附加世界书");
-    if (chat && name === chat) tags.push("聊天世界书");
-    if (tags.length > 0) {
-      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
-    } else {
-      unbound.push({ name, label: `${name}（未绑定）` });
-    }
-  }
-  const optionGroups = [
-    { label: "当前角色卡 / 聊天世界书", options: bound },
-    { label: "未绑定世界书", options: unbound },
-  ].filter((group) => group.options.length > 0);
-  return { primary, additional, available, optionGroups };
-}
-
-export type WorldbookGroups = ReturnType<typeof buildWorldbookGroups>;
-
 export type WorldbookTargetProps = {
-  create: boolean;
+  choice: WorldbookTarget;
   onCreateChange: (value: boolean) => void;
-  target: string;
   onTargetChange: (value: string) => void;
   bookGroups: WorldbookGroups;
   activeCharacter: string | null;
-  isTargetAlreadyBound: boolean;
 };
 
 export function WorldbookTargetFields({
-  create,
+  choice,
   onCreateChange,
-  target,
   onTargetChange,
   bookGroups,
   activeCharacter,
-  isTargetAlreadyBound,
-  showMissingTarget,
-}: WorldbookTargetProps & { showMissingTarget: boolean }) {
-  const trimmedTarget = target.trim();
+}: WorldbookTargetProps) {
+  const { value, alreadyBound, options } = choice;
   return (
     <>
       <label className={INSTALL_OPTION_CLASS}>
-        <input type="checkbox" checked={create} onChange={(event) => onCreateChange(event.target.checked)} />
+        <input
+          type="checkbox"
+          checked={options.createWorldbook}
+          onChange={(event) => onCreateChange(event.target.checked)}
+        />
         新建世界书（名称不能与现有世界书重复）
       </label>
-      {create ? (
+      {options.createWorldbook ? (
         <Input
           aria-label="新世界书名称"
-          value={target}
+          value={value}
           onChange={(event) => onTargetChange(event.target.value)}
           placeholder="输入新世界书名称"
         />
@@ -73,7 +44,7 @@ export function WorldbookTargetFields({
         <select
           className={INSTALL_SELECT_CLASS}
           aria-label="目标世界书"
-          value={target}
+          value={value}
           onChange={(event) => onTargetChange(event.target.value)}
         >
           <option value="">请选择世界书</option>
@@ -86,12 +57,10 @@ export function WorldbookTargetFields({
               ))}
             </optgroup>
           ))}
-          {showMissingTarget && trimmedTarget && !bookGroups.available.includes(trimmedTarget) ? (
-            <option value={trimmedTarget}>{trimmedTarget}</option>
-          ) : null}
+          {value && !bookGroups.available.includes(value) ? <option value={value}>{value}</option> : null}
         </select>
       )}
-      {isTargetAlreadyBound ? (
+      {alreadyBound ? (
         <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
       ) : (
         <p className={INSTALL_BOUND_NOTE_CLASS}>

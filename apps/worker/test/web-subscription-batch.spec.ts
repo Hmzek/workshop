@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
+import { resolveWorldbookTarget } from "../web/src/features/installed/worldbookTarget";
 import {
   emptyBatch,
   selectedSubscriptions,
   subscriptionBatch,
-  subscriptionTarget,
 } from "../web/src/features/subscriptions/subscriptionBatch";
 
 const books = { primary: "main", additional: new Set(["extra"]), available: ["other", "main", "extra"] };
@@ -19,13 +19,33 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
-it("trims the selected book name and reports existing bindings", () => {
+it("uses the exact selected book for binding and writes, trimming only new names", () => {
   for (const name of ["main", "extra", "other"]) {
-    const state = subscriptionBatch(emptyBatch, { type: "target", name: " " + name + " " });
-    const target = subscriptionTarget(state, books, "Alice");
-    expect(target.alreadyBound).toBe(name !== "other");
-    expect(target.options.targetWorldbook).toBe(name);
-    expect(target.options.createWorldbook).not.toBe(true);
-    expect(subscriptionTarget(state, books, null).alreadyBound).toBe(false);
+    const choice = resolveWorldbookTarget(name, false, books, "Alice", "batch");
+    expect(choice.alreadyBound).toBe(name !== "other");
+    expect(choice.options).toEqual({ targetWorldbook: name, createWorldbook: false });
+    expect(resolveWorldbookTarget(name, false, books, null, "batch").alreadyBound).toBe(false);
   }
+  for (const mode of ["batch", "single"] as const) {
+    const input = " main ";
+    const padded = { ...books, available: [...books.available, input] };
+    const existing = resolveWorldbookTarget(input, false, padded, "Alice", mode);
+    expect(existing.options.targetWorldbook).toBe(input);
+    expect(existing.value).toBe(input);
+    expect(existing.alreadyBound).toBe(false);
+    const fresh = resolveWorldbookTarget(input, true, padded, "Alice", mode);
+    expect(fresh.options).toEqual({ targetWorldbook: "main", createWorldbook: true });
+    expect(fresh.value).toBe(input);
+  }
+});
+
+it("never sends a hidden target when a typed name is absent from the batch picker", () => {
+  let state = subscriptionBatch(emptyBatch, { type: "create", checked: true });
+  state = subscriptionBatch(state, { type: "target", name: " extra " });
+  state = subscriptionBatch(state, { type: "create", checked: false });
+  const target = resolveWorldbookTarget(state.targetWorldbook, state.createWorldbook, books, "Alice", "batch");
+  expect(target.value).toBe("");
+  expect(target.options).toEqual({ targetWorldbook: "", createWorldbook: false });
+  expect(target.alreadyBound).toBe(false);
+  expect(resolveWorldbookTarget("missing", false, books, "Alice", "single").value).toBe("missing");
 });

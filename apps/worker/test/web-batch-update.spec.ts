@@ -374,6 +374,18 @@ describe("batch write boundary", () => {
     expect(c.onCompleted).not.toHaveBeenCalled();
   });
 
+  it("preserves leading spaces in existing book identifiers all the way to preview", async () => {
+    const c = controls();
+    const bridge = host({ ...newBookEntry, target: { worldbook: " B", character: null } });
+    const items = pair().slice(0, 1);
+    const result = await runBatchQueue(
+      installJobs(items, { ...target, targetWorldbook: " B" }, bridge, c.isCancelled),
+      c,
+    );
+    expect(bridge.preview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ targetWorldbook: " B" }));
+    expect(result.succeeded.map((x) => x.id)).toEqual(["P"]);
+  });
+
   it("creates the book only once and never requests a binding", async () => {
     const c = controls();
     const bridge = host(newBookEntry);

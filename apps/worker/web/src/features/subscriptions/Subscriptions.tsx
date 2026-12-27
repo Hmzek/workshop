@@ -20,11 +20,11 @@ import {
 import { useBatchTask } from "../installed/BatchResults";
 import type { BatchInstallOptions, BatchOperationSummary } from "../installed/batchQueue";
 import type { HostWorldbooks } from "../installed/scanScope";
-import { buildWorldbookGroups } from "../installed/WorldbookTargetFields";
+import { buildWorldbookGroups, resolveWorldbookTarget } from "../installed/worldbookTarget";
 import { projectCoverStyle } from "../projects/projectCoverStyle";
 import { projectDate } from "../projects/projectDate";
 import { BatchInstallDialog } from "./BatchInstallDialog";
-import { emptyBatch, selectedSubscriptions, subscriptionBatch, subscriptionTarget } from "./subscriptionBatch";
+import { emptyBatch, selectedSubscriptions, subscriptionBatch } from "./subscriptionBatch";
 import {
   filterAndSortSubscriptions,
   SUBSCRIPTION_SORT_OPTIONS,
@@ -113,7 +113,7 @@ export function Subscriptions({
   }
 
   const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
-  const target = subscriptionTarget(form, bookGroups, characterName);
+  const target = resolveWorldbookTarget(form.targetWorldbook, form.createWorldbook, bookGroups, characterName, "batch");
   const selectedProjects = useMemo(
     () => selectedSubscriptions(sortedSubscribedItems, form.selectedIds),
     [sortedSubscribedItems, form.selectedIds],
@@ -403,12 +403,12 @@ export function Subscriptions({
       {batch.open ? (
         <BatchInstallDialog
           subscribedItems={sortedSubscribedItems}
-          form={form}
+          selectedIds={form.selectedIds}
           dispatch={dispatch}
           selectedCount={selectedProjects.length}
           bookGroups={bookGroups}
           characterName={characterName}
-          isTargetAlreadyBound={target.alreadyBound}
+          choice={target}
           allowOverwriteAnomalies={allowOverwriteAnomalies}
           onAllowOverwriteAnomaliesChange={setAllowOverwriteAnomalies}
           installBlock={installBlock}

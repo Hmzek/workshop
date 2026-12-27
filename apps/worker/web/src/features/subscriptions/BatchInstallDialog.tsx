@@ -10,17 +10,18 @@ import {
   INSTALL_OPTION_CLASS,
   INSTALL_TARGETS_CLASS,
 } from "../installed/installDialogStyles";
-import { type WorldbookGroups, WorldbookTargetFields } from "../installed/WorldbookTargetFields";
-import type { BatchAction, SubscriptionBatch } from "./subscriptionBatch";
+import { WorldbookTargetFields } from "../installed/WorldbookTargetFields";
+import type { WorldbookGroups, WorldbookTarget } from "../installed/worldbookTarget";
+import type { BatchAction } from "./subscriptionBatch";
 
 export function BatchInstallDialog({
   subscribedItems,
-  form,
+  selectedIds,
   dispatch,
   selectedCount,
   bookGroups,
   characterName,
-  isTargetAlreadyBound,
+  choice,
   allowOverwriteAnomalies,
   onAllowOverwriteAnomaliesChange,
   installBlock,
@@ -29,12 +30,12 @@ export function BatchInstallDialog({
   onStart,
 }: {
   subscribedItems: ProjectSummary[];
-  form: SubscriptionBatch;
+  selectedIds: ReadonlySet<string>;
   dispatch: Dispatch<BatchAction>;
   selectedCount: number;
   bookGroups: WorldbookGroups;
   characterName: string | null;
-  isTargetAlreadyBound: boolean;
+  choice: WorldbookTarget;
   allowOverwriteAnomalies: boolean;
   onAllowOverwriteAnomaliesChange: (checked: boolean) => void;
   installBlock: string | null;
@@ -42,7 +43,6 @@ export function BatchInstallDialog({
   onInspect: () => void;
   onStart: () => void;
 }) {
-  const { selectedIds, targetWorldbook, createWorldbook } = form;
   return (
     <BatchTaskDialog
       task={task}
@@ -58,14 +58,11 @@ export function BatchInstallDialog({
       <fieldset className={INSTALL_TARGETS_CLASS}>
         <legend className={INSTALL_LEGEND_CLASS}>目标世界书（用于包含世界书条目的项目）</legend>
         <WorldbookTargetFields
-          showMissingTarget={false}
-          create={createWorldbook}
+          choice={choice}
           onCreateChange={(checked) => dispatch({ type: "create", checked })}
-          target={targetWorldbook}
           onTargetChange={(name) => dispatch({ type: "target", name })}
           bookGroups={bookGroups}
           activeCharacter={characterName}
-          isTargetAlreadyBound={isTargetAlreadyBound}
         />
       </fieldset>
 

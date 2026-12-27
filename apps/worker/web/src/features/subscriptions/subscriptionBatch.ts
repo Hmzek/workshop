@@ -1,7 +1,6 @@
 type Project = { id: string };
 type Books = {
   primary: string | null;
-  additional: ReadonlySet<string>;
   available: readonly string[];
 };
 
@@ -51,19 +50,4 @@ export function subscriptionBatch(state: SubscriptionBatch, action: BatchAction)
 
 export function selectedSubscriptions<T extends Project>(subscribed: readonly T[], selectedIds: ReadonlySet<string>) {
   return subscribed.filter((project) => selectedIds.has(project.id));
-}
-
-export function subscriptionTarget(state: SubscriptionBatch, books: Books, characterName: string | null) {
-  const targetWorldbook = state.targetWorldbook.trim();
-  const alreadyBound =
-    !state.createWorldbook &&
-    Boolean(targetWorldbook && characterName) &&
-    (targetWorldbook === books.primary || books.additional.has(targetWorldbook));
-  return {
-    alreadyBound,
-    options: {
-      targetWorldbook,
-      createWorldbook: state.createWorldbook,
-    },
-  };
 }

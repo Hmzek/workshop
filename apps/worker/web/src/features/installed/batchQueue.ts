@@ -209,8 +209,7 @@ export function installJobs(
   isCancelled: () => boolean,
 ): Job[] {
   let worldbookCreated = false;
-  const { targetCharacter, createWorldbook: create, allowOverwriteAnomalies } = options;
-  const targetWorldbook = options.targetWorldbook.trim();
+  const { targetCharacter, targetWorldbook, createWorldbook: create, allowOverwriteAnomalies } = options;
   return projects.map(({ id, title, load }) => ({
     id,
     title,
@@ -218,7 +217,7 @@ export function installJobs(
       const { project, files } = await load();
       if (isCancelled()) return { status: "cancelled" };
       const hasWorldbook = Boolean(files.worldbook);
-      if (hasWorldbook && !targetWorldbook)
+      if (hasWorldbook && !targetWorldbook.trim())
         return { status: "skipped", detail: "该项目包含世界书条目，未指定目标世界书，已跳过。" };
       const createWorldbook = hasWorldbook && Boolean(create) && !worldbookCreated;
       if ((files.regex || files.start) && !targetCharacter)

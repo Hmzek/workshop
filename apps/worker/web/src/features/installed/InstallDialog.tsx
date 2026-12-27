@@ -26,7 +26,7 @@ import {
 } from "./installDialogStyles";
 import { localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
 import type { HostWorldbooks as InstallDialogWorldbooks } from "./scanScope";
-import { buildWorldbookGroups } from "./WorldbookTargetFields";
+import { buildWorldbookGroups, resolveWorldbookTarget } from "./worldbookTarget";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -220,7 +220,7 @@ function renderReviewButton({
   error,
   busy,
   installBlock,
-  trimmedTarget,
+  targetName,
   label,
   onRevise,
   onPrepare,
@@ -233,7 +233,7 @@ function renderReviewButton({
   error: UserFacingError | null;
   busy: boolean;
   installBlock: string | null;
-  trimmedTarget: string;
+  targetName: string;
   label: string;
   onRevise: () => void;
   onPrepare: () => void;
@@ -250,7 +250,7 @@ function renderReviewButton({
   return (
     <Button
       type="button"
-      disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
+      disabled={busy || Boolean(installBlock) || (worldbookTarget && !targetName)}
       onClick={onPrepare}
     >
       {worldbookTarget ? label : "重试"}
@@ -338,12 +338,7 @@ function InstallSession({
     [completed?.conflictReport],
   );
 
-  const trimmedTarget = target.trim();
-  const isTargetAlreadyBound =
-    !create &&
-    Boolean(trimmedTarget) &&
-    Boolean(activeCharacter) &&
-    (trimmedTarget === bookGroups.primary || bookGroups.additional.has(trimmedTarget));
+  const choice = resolveWorldbookTarget(target, create, bookGroups, activeCharacter, "single");
 
   const finishCompleted = useCallback(
     (result: InstallCompletion) => {
@@ -394,8 +389,7 @@ function InstallSession({
         worldbookTarget
           ? {
               ...intent,
-              targetWorldbook: trimmedTarget,
-              createWorldbook: create,
+              ...choice.options,
               bindWorldbook: false,
             }
           : intent,
@@ -573,13 +567,11 @@ function InstallSession({
       <InstallTargetStep
         busy={busy}
         installBlock={installBlock}
-        create={create}
+        choice={choice}
         onCreateChange={setCreate}
-        target={target}
         onTargetChange={setTarget}
         bookGroups={bookGroups}
         activeCharacter={activeCharacter}
-        isTargetAlreadyBound={isTargetAlreadyBound}
         intent={intent}
         instance={instance}
       />
@@ -594,7 +586,7 @@ function InstallSession({
       intent={intent}
       worldbookTarget={worldbookTarget}
       create={create}
-      isTargetAlreadyBound={isTargetAlreadyBound}
+      isTargetAlreadyBound={choice.alreadyBound}
       conflictSelection={activeConflictSelection}
       onToggleConflict={handleToggleConflict}
       onSetAllAutoConflicts={handleSetAllAutoConflicts}
@@ -613,7 +605,7 @@ function InstallSession({
     error,
     busy,
     installBlock,
-    trimmedTarget,
+    targetName: choice.options.targetWorldbook,
     label,
     onRevise: () => void revise(),
     onPrepare: () => void prepare(),
