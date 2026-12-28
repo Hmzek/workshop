@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { formatUserError } from "../api";
-import { type RequestGuardToken, useSessionRequestGuard } from "./useSessionRequestGuard";
+import { useSessionRequestGuard } from "./useSessionRequestGuard";
 
 type Read<A> =
   | { stage: "idle" }
@@ -15,14 +15,12 @@ export function useLatestRead<A, T>(
   failed?: (cause: unknown, input: A) => void,
 ) {
   const guard = useSessionRequestGuard();
-  const pending = useRef<RequestGuardToken | null>(null);
   const [state, setState] = useState<Read<A>>(
     first ? { stage: "busy", input: first.input, initial: true } : { stage: "idle" },
   );
 
   async function run(input: A, initial = false) {
     const token = guard.begin();
-    pending.current = token;
     setState({ stage: "busy", input, initial });
     try {
       const value = await read(input);
@@ -34,12 +32,11 @@ export function useLatestRead<A, T>(
       setState({ stage: "failed", input, initial, cause });
       failed?.(cause, input);
     } finally {
-      if (pending.current === token) pending.current = null;
+      if (token.isCurrent()) guard.invalidate();
     }
   }
   function cancel(clearError = false) {
     guard.invalidate();
-    pending.current = null;
     setState((current) => (clearError || current.stage === "busy" ? { stage: "idle" } : current));
   }
   const reload = () => first && run(first.input, true);
@@ -51,7 +48,7 @@ export function useLatestRead<A, T>(
     state,
     run,
     cancel,
-    active: () => !!pending.current?.isCurrent(),
+    active: guard.active,
     load: {
       busy: state.stage === "busy" && state.initial,
       error: state.stage === "failed" && state.initial ? formatUserError(state.cause) : null,

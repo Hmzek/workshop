@@ -552,23 +552,16 @@ export function applyOptimisticReadIds(
   items: readonly NotificationItem[],
   unreadCount: number,
   unreadByKind: UnreadNotificationsByKind | undefined,
-  targetIds: readonly string[],
+  targetIds: ReadonlySet<string>,
   filter: NotificationFilter,
-  readAtIso: string,
-): {
-  items: NotificationItem[];
-  unreadCount: number;
-  unreadByKind: UnreadNotificationsByKind | undefined;
-  changedIds: string[];
-  changedKinds: NotificationKind[];
-} {
-  const targetSet = new Set(targetIds);
-  const changedItems = items.filter((item) => targetSet.has(item.id) && !item.readAt);
-  const changedIds = changedItems.map((item) => item.id);
-  const changedKinds = [...new Set(changedItems.map((item) => item.kind))];
-  const nextItems = reconcileNotificationPage(items, filter, [
-    { ids: new Set(changedIds), kinds: changedKinds, readAt: readAtIso },
-  ]);
+  readAt: string,
+) {
+  const changedItems = items.filter((item) => targetIds.has(item.id) && !item.readAt);
+  const read = {
+    ids: new Set(changedItems.map((item) => item.id)),
+    kinds: [...new Set(changedItems.map((item) => item.kind))],
+    readAt,
+  };
 
   let nextByKind: UnreadNotificationsByKind | undefined;
   if (unreadByKind) {
@@ -581,11 +574,10 @@ export function applyOptimisticReadIds(
   }
 
   return {
-    items: nextItems,
+    items: reconcileNotificationPage(items, filter, [read]),
     unreadCount: Math.max(0, unreadCount - changedItems.length),
     unreadByKind: nextByKind,
-    changedIds,
-    changedKinds,
+    read,
   };
 }
 

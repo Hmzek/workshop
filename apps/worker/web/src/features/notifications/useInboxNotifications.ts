@@ -123,19 +123,25 @@ export function useInboxNotifications({
   }, []);
   const requestedPolicy = useRef<symbol | undefined>(undefined);
   const listScope = useRef({ filter, category });
-  const activitySeqRef = useRef(0);
   const previousAccount = useRef<(() => boolean) | undefined>(undefined);
   const openRef = useRef(open);
   openRef.current = open;
+
+  const noteUnreadCheck = useCallback(
+    (now: number) => {
+      if (policyReceipt) requestedPolicy.current = policyReceipt;
+      lastUnreadCheckAtRef.current = now;
+    },
+    [policyReceipt],
+  );
 
   const refreshUnread = useCallback(
     async (force = false): Promise<void> => {
       if (!current?.() || [...actions.current.values()].includes("writing")) return;
       const now = Date.now();
       if (!force && now - lastUnreadCheckAtRef.current < UNREAD_REFRESH_THROTTLE_MS) return;
-      if (policyReceipt) requestedPolicy.current = policyReceipt;
+      noteUnreadCheck(now);
       const request = unreadRequest.begin();
-      lastUnreadCheckAtRef.current = now;
       try {
         const res = await api.unreadNotifications();
         if (request.isCurrent() && current()) {
@@ -146,7 +152,7 @@ export function useInboxNotifications({
         // Silent background check; never disrupt browsing.
       }
     },
-    [current, unreadRequest, policyReceipt],
+    [current, unreadRequest, noteUnreadCheck],
   );
 
   // The same user can sign in again while the previous session still has outstanding reads.
@@ -198,7 +204,6 @@ export function useInboxNotifications({
       readError: UserFacingError | null = null,
     ): Promise<void> => {
       if (!current?.()) return;
-      activitySeqRef.current++;
       const request = Symbol();
       replacePage(request);
       // A separate badge check can supersede just the totals while this page is in flight.
@@ -255,11 +260,10 @@ export function useInboxNotifications({
     async (read: NotificationRead) => {
       if (!current) return;
       const scope = listScope.current;
-      const sequence = ++activitySeqRef.current;
       const pending = actions.current;
       const concurrent = pending.size > 0 || page.current !== null;
       pending.set(read, "writing");
-      unreadRequest.invalidate();
+      const totals = unreadRequest.begin();
       let result: Awaited<ReturnType<typeof persistRead>>;
       try {
         result = await persistRead(read, current);
@@ -279,24 +283,21 @@ export function useInboxNotifications({
       }
       pending.delete(read);
       if (pending.size) return;
-      // A new notification may arrive between a write and a refresh. The last operation
-      // to finish checks the totals once, independent of response order.
-      if (concurrent || sequence !== activitySeqRef.current) {
-        void refreshUnread(true);
-      } else {
-        setUnreadCount(result.unreadCount);
-        setUnreadByKind(result.unreadByKind);
-      }
-      if (
+      const relist =
         !("ids" in read) &&
         scope === listScope.current &&
         openRef.current &&
-        countUnreadForCategory(result.unreadByKind, scope.category, result.unreadCount) > 0
-      ) {
-        void loadPage(scope.filter, scope.category);
-      }
+        countUnreadForCategory(result.unreadByKind, scope.category, result.unreadCount) > 0;
+      if (!concurrent && totals.isCurrent()) {
+        setUnreadCount(result.unreadCount);
+        setUnreadByKind(result.unreadByKind);
+      } else if (relist) {
+        // The page supplies the totals. Keep the same policy and throttle window.
+        noteUnreadCheck(Date.now());
+      } else void refreshUnread(true);
+      if (relist) void loadPage(scope.filter, scope.category);
     },
-    [current, unreadRequest, refreshUnread, loadPage],
+    [current, unreadRequest, refreshUnread, loadPage, noteUnreadCheck],
   );
 
   const markManyRead = useCallback(
@@ -308,12 +309,12 @@ export function useInboxNotifications({
         if (state !== "writing") continue;
         if ("ids" in read) for (const id of read.ids) candidates.delete(id);
       }
-      const optimistic = applyOptimisticReadIds(items, unreadCount, unreadByKind, [...candidates], filter, readAt);
-      if (!optimistic.changedIds.length) return;
+      const optimistic = applyOptimisticReadIds(items, unreadCount, unreadByKind, candidates, filter, readAt);
+      if (!optimistic.read.ids.size) return;
       setItems(optimistic.items);
       setUnreadCount(optimistic.unreadCount);
       if (optimistic.unreadByKind !== undefined) setUnreadByKind(optimistic.unreadByKind);
-      await commitRead({ ids: new Set(optimistic.changedIds), kinds: optimistic.changedKinds, readAt });
+      await commitRead(optimistic.read);
     },
     [current, items, unreadCount, unreadByKind, filter, commitRead],
   );

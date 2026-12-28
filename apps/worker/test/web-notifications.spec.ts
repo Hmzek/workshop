@@ -184,18 +184,20 @@ describe("notificationModel", () => {
     const merged = mergeNotificationPages([items[0]!], [items[0]!, items[1]!]);
     expect(merged.map((i) => i.id)).toEqual(["n-auto", "n-reject"]);
 
-    const readInAll = applyOptimisticReadIds(items, 2, undefined, ["n-auto"], "all", "2026-12-19T12:05:00.000Z");
-    expect(readInAll.changedIds).toEqual(["n-auto"]);
+    const ids = new Set(["n-auto"]);
+    const now = "2026-12-19T12:05:00.000Z";
+    const readInAll = applyOptimisticReadIds(items, 2, undefined, ids, "all", now);
+    expect([...readInAll.read.ids]).toEqual(["n-auto"]);
     expect(readInAll.unreadCount).toBe(1);
     expect(readInAll.items).toHaveLength(2);
-    expect(readInAll.items[0]!.readAt).toBe("2026-12-19T12:05:00.000Z");
+    expect(readInAll.items[0]!.readAt).toBe(now);
 
     // Re-marking an already-read item is a no-op.
-    const repeat = applyOptimisticReadIds(readInAll.items, 1, undefined, ["n-auto"], "all", "2026-12-19T12:06:00.000Z");
-    expect(repeat.changedIds).toEqual([]);
+    const repeat = applyOptimisticReadIds(readInAll.items, 1, undefined, ids, "all", "2026-12-19T12:06:00.000Z");
+    expect([...repeat.read.ids]).toEqual([]);
     expect(repeat.unreadCount).toBe(1);
 
-    const readInUnread = applyOptimisticReadIds(items, 2, undefined, ["n-auto"], "unread", "2026-12-19T12:05:00.000Z");
+    const readInUnread = applyOptimisticReadIds(items, 2, undefined, ids, "unread", now);
     expect(readInUnread.items.map((i) => i.id)).toEqual(["n-reject"]);
 
     const allInUnread = applyOptimisticReadAll(items, "unread", "2026-12-19T12:05:00.000Z");
@@ -348,12 +350,12 @@ describe("notificationModel", () => {
       items,
       3,
       byKind,
-      ["n-auto", "n-discovery"],
+      new Set(["n-auto", "n-discovery"]),
       "all",
       "2026-12-19T12:20:00.000Z",
     );
-    expect(multiRead.changedIds).toEqual(["n-auto", "n-discovery"]);
-    const read = { ids: new Set(multiRead.changedIds), kinds: multiRead.changedKinds, readAt: baseTime };
+    expect([...multiRead.read.ids]).toEqual(["n-auto", "n-discovery"]);
+    const { read } = multiRead;
     expect(readAffectsCategory(read, "account")).toBe(false);
     expect(readAffectsCategory(read, "discovery")).toBe(true);
     expect(readAffectsCategory(read, "review")).toBe(true);
