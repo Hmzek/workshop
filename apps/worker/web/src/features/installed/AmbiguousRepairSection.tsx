@@ -11,10 +11,6 @@ function cleanReason(reason: string): string {
   return reason.replace(/^Error:\s*/i, "").trim();
 }
 
-function requiresExplicitOptIn(kind: InstallAmbiguousRepair["kind"]): boolean {
-  return !isNonDestructiveRepair(kind);
-}
-
 function isNonDestructiveRepair(kind: InstallAmbiguousRepair["kind"]): boolean {
   return kind === "rebuild-index" || kind === "prune-records" || kind === "recover-record";
 }
@@ -72,7 +68,7 @@ export function collectUniqueRepairs(items: readonly InstallAmbiguousItem[]): In
 }
 
 function initialSelectedIds(repairs: readonly InstallAmbiguousRepair[]): string[] {
-  return repairs.filter((item) => !requiresExplicitOptIn(item.kind)).map((item) => item.id);
+  return repairs.filter((item) => isNonDestructiveRepair(item.kind)).map((item) => item.id);
 }
 
 export function ScanWriteReceipt({ receipt }: { receipt: AmbiguousRepairReceipt | LegacyConversionReceipt | null }) {
@@ -254,7 +250,7 @@ export function AmbiguousRepairDialog({
           <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
             {repairs.map((repair) => {
               const checked = selectedSet.has(repair.id);
-              const explicitOptIn = requiresExplicitOptIn(repair.kind);
+              const explicitOptIn = !isNonDestructiveRepair(repair.kind);
               return (
                 <li key={repair.id}>
                   <label

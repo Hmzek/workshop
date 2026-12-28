@@ -22,6 +22,7 @@ export function PolicyGateDialogContent({
   setDraft,
   pendingUser,
   policyState,
+  accountIsCurrent,
   onCompleted,
   onLogout,
 }: {
@@ -32,12 +33,13 @@ export function PolicyGateDialogContent({
   setDraft: Dispatch<SetStateAction<PolicyQuizDraft>>;
   pendingUser: MeResponse["user"] | null;
   policyState: UserPolicyState | null;
+  accountIsCurrent?: () => boolean;
   onCompleted: (policy: UserPolicyState) => void;
   onLogout: () => void;
 }) {
-  const requiresQuiz = Boolean(pendingUser && !policyState?.accepted);
+  const requiresQuiz = Boolean(pendingUser);
   const { agreed, answers, incorrectIds, submitError } = draft;
-  const { busy: submitting, run } = useAsyncAction();
+  const { busy: submitting, run } = useAsyncAction(undefined, accountIsCurrent);
 
   useLayoutEffect(() => {
     submittingRef.current = submitting;

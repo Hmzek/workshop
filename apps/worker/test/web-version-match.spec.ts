@@ -23,8 +23,6 @@ describe("installed version matching", () => {
     expect(isInstalledVersionCurrent({ version: "ver-1", source: "native" }, project)).toBe(false);
     expect(hasPublishedUpdate({ version: "ver-1", source: "native" }, project)).toBe(true);
 
-    // A native install whose version ID differs must not be masked when versionLabel is reused.
-    expect(hasPublishedUpdate({ version: "ver-1", source: "native" }, project)).toBe(true);
     // A locally converted legacy install keeps the legacy version label as version_id.
     expect(hasPublishedUpdate({ version: "1.0.0", source: "native" }, project)).toBe(false);
   });

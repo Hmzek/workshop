@@ -1,5 +1,4 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import { type ProjectType, summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
+import { summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
 import { type HTMLAttributes, useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +14,7 @@ import {
 } from "../../components/ui/dialog";
 import { TabButton, type TabButtonProps, useTabs } from "../../components/ui/tabs";
 import { useMediaQuery } from "../../components/ui/use-sheet-pull-dismiss";
+import type { ProjectExternalLinksSummary } from "../../lib/checkerWorkerProtocol";
 import {
   DETAIL_SECTION_BADGE_CLASS,
   DETAIL_SECTION_CLASS,
@@ -31,7 +31,7 @@ import {
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
-import type { ProjectExternalLinksSummary } from "./project-external-links";
+import { PREVIEW_KIND_META, PREVIEW_KINDS } from "./projectKinds";
 import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
 import { variableHighestRiskBadge } from "./variableRiskLabels";
 import {
@@ -40,8 +40,6 @@ import {
   filterWorldbookGroups,
   findWorldbookTokenEstimate,
   formatPreviewEntryName,
-  PREVIEW_KIND_META,
-  PREVIEW_KINDS,
   VERSION_DRIFT_ERROR,
 } from "./worldbookPreview";
 
@@ -53,14 +51,6 @@ const TAB_ACTIVE: Record<PreviewTab, string> = {
   links: "border-b-accent text-accent-strong",
   variables: "border-b-accent text-accent-strong",
 };
-type PreviewProps = {
-  project: ProjectDetail;
-  projectType?: ProjectType;
-  projectTitle?: string;
-  versionLabel: string | null;
-  authorTokenEstimate?: AuthorTokenEstimateContract | null;
-};
-
 function PreviewSheetBody(props: HTMLAttributes<HTMLDivElement>) {
   const registerScrollBody = useSheetScrollBodyRef();
   return (
@@ -72,18 +62,14 @@ function PreviewSheetBody(props: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { loggedIn: boolean }) {
+export function ProjectSourcePreview({ loggedIn, project }: { project: ProjectDetail; loggedIn: boolean }) {
   if (!loggedIn) return <p className="m-0 text-compact text-muted">登录后可查看条目内容预览。</p>;
-  return <MemberPreview {...props} />;
+  return <MemberPreview project={project} />;
 }
 
-function MemberPreview({ project, projectType, projectTitle, versionLabel, authorTokenEstimate }: PreviewProps) {
-  const resolvedProjectType = projectType ?? project.projectType;
-  const resolvedProjectTitle = projectTitle ?? project.title;
-  const formatContext = useMemo(
-    () => ({ projectType: resolvedProjectType, projectTitle: resolvedProjectTitle }),
-    [resolvedProjectType, resolvedProjectTitle],
-  );
+function MemberPreview({ project }: { project: ProjectDetail }) {
+  const { versionLabel, authorTokenEstimate, projectType, title: projectTitle } = project;
+  const formatContext = useMemo(() => ({ projectType, projectTitle }), [projectType, projectTitle]);
   const [modalOpen, setModalOpen] = useState(false);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
   const [selectedTab, setTab] = useState<PreviewTab>(() => defaultPreviewKind(project.entries));

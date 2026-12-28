@@ -12,35 +12,24 @@ import {
   ADMIN_SECTION_TITLE_CLASS,
   ADMIN_SELECT_CLASS,
 } from "./adminStyles";
-import { memberRoleLabel, type useAdminMembers } from "./useAdminMembers";
+import { type MemberAction, memberRoleLabel, type useAdminMembers } from "./useAdminMembers";
 
 export function AdminMembers({
-  canManageRoles,
   currentUserId,
   currentUserRole,
   visibleMembers,
   memberRoleFilter,
   setMemberRoleFilter,
   memberError,
-  requestRoleChange,
-  requestBanChange,
+  onAction,
   memberCursor,
   memberLoadingMore,
   loadMoreMembers,
 }: {
-  canManageRoles: boolean;
   currentUserId: string;
   currentUserRole: Role;
-  visibleMembers: ReturnType<typeof useAdminMembers>["visibleMembers"];
-  memberRoleFilter: ReturnType<typeof useAdminMembers>["memberRoleFilter"];
-  setMemberRoleFilter: ReturnType<typeof useAdminMembers>["setMemberRoleFilter"];
-  memberError: ReturnType<typeof useAdminMembers>["memberError"];
-  requestRoleChange: ReturnType<typeof useAdminMembers>["requestRoleChange"];
-  requestBanChange: ReturnType<typeof useAdminMembers>["requestBanChange"];
-  memberCursor: ReturnType<typeof useAdminMembers>["memberCursor"];
-  memberLoadingMore: ReturnType<typeof useAdminMembers>["memberLoadingMore"];
-  loadMoreMembers: ReturnType<typeof useAdminMembers>["loadMoreMembers"];
-}) {
+  onAction: (action: MemberAction) => void;
+} & ReturnType<typeof useAdminMembers>) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>
@@ -88,11 +77,14 @@ export function AdminMembers({
                   </small>
                 </span>
                 <div className="flex flex-none flex-nowrap items-center gap-2 max-sm:w-full max-sm:justify-between">
-                  {canManageRoles ? (
+                  {currentUserRole === "owner" ? (
                     <select
                       className={`${ADMIN_SELECT_CLASS} w-auto min-w-25 max-sm:min-w-0 max-sm:flex-1`}
                       value={member.role}
-                      onChange={(event) => requestRoleChange(member, event.target.value as Role)}
+                      onChange={(event) => {
+                        const role = event.target.value as Role;
+                        if (role !== member.role) onAction({ kind: "role", member, role });
+                      }}
                     >
                       <option value="member">成员</option>
                       <option value="reviewer">审核员</option>
@@ -105,25 +97,14 @@ export function AdminMembers({
                   )}
                   <span className="inline-flex min-w-14 justify-end empty:max-sm:hidden">
                     {canToggleBan ? (
-                      isBanned ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className={ADMIN_ROW_BTN_CLASS}
-                          onClick={() => requestBanChange(member, false)}
-                        >
-                          解封
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className={ADMIN_ROW_DANGER_BTN_CLASS}
-                          onClick={() => requestBanChange(member, true)}
-                        >
-                          封禁
-                        </Button>
-                      )
+                      <Button
+                        type="button"
+                        size="sm"
+                        className={isBanned ? ADMIN_ROW_BTN_CLASS : ADMIN_ROW_DANGER_BTN_CLASS}
+                        onClick={() => onAction({ kind: "ban", member, banned: !isBanned })}
+                      >
+                        {isBanned ? "解封" : "封禁"}
+                      </Button>
                     ) : null}
                   </span>
                 </div>

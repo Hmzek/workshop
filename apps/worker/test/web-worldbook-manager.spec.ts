@@ -9,14 +9,9 @@ import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/dom
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
 import {
-  applyPendingWorldbookToggles,
-  applyRegexToggleResultToLocalState,
-  applyWorldbookToggleResultToLocalState,
   buildParsedWorldbookEntryMap,
-  buildRegexTogglePayload,
   buildWorldbookLinkedSuggestions,
   buildWorldbookRelationCountMap,
-  buildWorldbookTogglePayload,
   collectSubtreeEntryKeys,
   countHiddenWorldbookEntries,
   detectActiveRegexConflicts,
@@ -27,9 +22,11 @@ import {
   formatEntryReadError,
   getWorldbookBindingRoles,
   mergeWorldbookLinkedSuggestions,
+  projectToggles,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
   resolveEffectiveWorldbooks,
+  settleToggles,
   toggleSaveFeedback,
   worldbookEntryKey,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
@@ -126,7 +123,7 @@ describe("worldbookManagerModel pure logic", () => {
     ];
     let pending = reconcilePendingToggle(entries, new Map(), [{ bookName: "主世界书", uid: 1, enabled: false }]);
     expect(pending.size).toBe(1);
-    expect(applyPendingWorldbookToggles(entries, pending)[0]!.enabled).toBe(false);
+    expect(projectToggles(entries, pending).rows[0]!.enabled).toBe(false);
 
     // Toggling back to original removes pending entry.
     pending = reconcilePendingToggle(entries, pending, [{ bookName: "主世界书", uid: 1, enabled: true }]);
@@ -141,7 +138,7 @@ describe("worldbookManagerModel pure logic", () => {
       new Map(),
       keys.map((k) => ({ ...k, enabled: true })),
     );
-    expect(buildWorldbookTogglePayload(entries, pending)).toEqual([
+    expect(projectToggles(entries, pending).changes).toEqual([
       { bookName: "主世界书", uid: 2, expectedName: "[DLC][玩法]条目B", enabled: true },
     ]);
   });
@@ -150,7 +147,7 @@ describe("worldbookManagerModel pure logic", () => {
     const first = makeEntry({ uid: 0, name: "甲" });
     const other = { ...first, bookName: "另一本" };
     const changes = new Map([first, other].map((row) => [worldbookEntryKey(row.bookName, row.uid), false]));
-    expect(buildWorldbookTogglePayload([first, { ...first, name: "乙" }, other], changes)).toEqual([
+    expect(projectToggles([first, { ...first, name: "乙" }, other], changes).changes).toEqual([
       { bookName: other.bookName, uid: 0, expectedName: "甲", enabled: false },
     ]);
     const rule: RegexManagerSummary = {
@@ -163,7 +160,7 @@ describe("worldbookManagerModel pure logic", () => {
       destination: [],
     };
     const rules = [rule, { ...rule, scriptName: "乙" }, { ...rule, id: " " }, { ...rule, id: "b" }];
-    expect(buildRegexTogglePayload(rules, new Map(rules.map((row) => [row.id, false])))).toEqual([
+    expect(projectToggles(rules, new Map(rules.map((row) => [row.id, false]))).changes).toEqual([
       { id: "b", expectedName: "甲", enabled: false },
     ]);
   });
@@ -216,9 +213,9 @@ describe("worldbookManagerModel pure logic", () => {
 
     const conflicts = detectActiveRegexConflicts(charRegexes, globalRegexes);
     expect(conflicts.length).toBeGreaterThanOrEqual(2);
-    expect(
-      filterRegexSummaries(charRegexes, { search: "状态栏", status: "enabled", workshopOnly: true, projectId: null }),
-    ).toHaveLength(1);
+    expect(filterRegexSummaries(charRegexes, { search: "状态栏", status: "enabled", workshopOnly: true })).toHaveLength(
+      1,
+    );
   });
 
   it("suggests disabling the existing conflicting entry on reverse conflicts rather than the newly enabled entry", () => {
@@ -326,11 +323,13 @@ describe("worldbookManagerModel pure logic", () => {
       [worldbookEntryKey("主世界书", 1), false],
       [worldbookEntryKey("主世界书", 2), true],
     ]);
-    const wbReconciled = applyWorldbookToggleResultToLocalState(wbSnapshot, wbPending, {
+    const wbReconciled = settleToggles(wbSnapshot, wbPending, {
+      booksSaved: [],
+      failures: [],
       updated: [{ bookName: "主世界书", uid: 1, name: "条目1", enabled: false }],
       skipped: [],
     });
-    expect(wbReconciled.nextPending.has(worldbookEntryKey("主世界书", 1))).toBe(false);
+    expect(wbReconciled.invalid).toBe(true);
     expect(wbReconciled.nextPending.has(worldbookEntryKey("主世界书", 2))).toBe(true);
     expect(wbReconciled.nextSnapshot?.entries[0]?.enabled).toBe(false);
     expect(wbReconciled.nextSnapshot?.entries[1]?.enabled).toBe(false);
@@ -365,10 +364,20 @@ describe("worldbookManagerModel pure logic", () => {
       ["r1", false],
       ["r2", true],
     ]);
-    const rxReconciled = applyRegexToggleResultToLocalState(rxSnapshot, rxPending, {
+    const rxReconciled = settleToggles(rxSnapshot, rxPending, {
+      character: "hero.png",
+      failures: [],
       updated: [{ id: "r1", scriptName: "正则1", enabled: false }],
       skipped: [{ id: "r2", expectedName: "正则2", reason: "已删除" }],
     });
+    const mismatch = {
+      character: "hero.png",
+      updated: [{ id: "r1", scriptName: "同号改名", enabled: false }],
+      skipped: [],
+      failures: [],
+    };
+    expect(settleToggles(rxSnapshot, rxPending, mismatch).nextPending).toEqual(rxPending);
+    expect(() => settleToggles(rxSnapshot, rxPending, { ...mismatch, character: "other.png" })).toThrow();
     expect(rxReconciled.nextPending.size).toBe(0);
     expect(rxReconciled.nextSnapshot?.characterRegexes[0]?.enabled).toBe(false);
   });
@@ -412,7 +421,9 @@ describe("worldbookManagerModel pure logic", () => {
     expect(effectivePending.get(worldbookEntryKey("书B", 2))).toBe(false);
 
     // 书A succeeds, 书B fails: reconcile against effectivePending must retain 书B's linked suggestion.
-    const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, {
+    const reconciled = settleToggles(snapshot, effectivePending, {
+      booksSaved: [],
+      failures: [{ bookName: "书B", reason: "未核验" }],
       updated: [{ bookName: "书A", uid: 1, name: newEntry.name, enabled: true }],
       skipped: [],
     });

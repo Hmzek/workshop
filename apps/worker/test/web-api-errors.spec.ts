@@ -1,14 +1,14 @@
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { requestJson } from "../web/src/lib/api-client";
 import {
   ApiError,
   formatApiErrorMessage,
   formatEmbeddedApiError,
   formatUserErrorDetail,
-  requestJson,
   type UserFacingError,
-} from "../web/src/lib/api-client";
+} from "../web/src/lib/api-errors";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
 const errorStatePath = "../web/src/components/ui/error-state.tsx";
@@ -293,26 +293,27 @@ describe("Shared error primitives and false-empty-state guards", () => {
         Dialog,
         { open: true },
         createElement(InboxDialogContent, {
-          items: [],
-          unreadCount: 0,
-          mutedDotCategories: [],
-          filter: "all",
-          category: "all",
-          onFilterChange: () => {},
-          onCategoryChange: () => {},
-          onToggleMutedDotCategory: () => {},
-          onResetMutedDotCategories: () => {},
-          loading: false,
-          loadingMore: false,
-          markingAll: false,
-          error: sampleError,
-          hasMore: false,
+          dialog: {
+            items: [],
+            unreadCount: 0,
+            mutedDotCategories: [],
+            filter: "all",
+            category: "all",
+            onFilterChange: () => {},
+            onCategoryChange: () => {},
+            onToggleMutedDotCategory: () => {},
+            onResetMutedDotCategories: () => {},
+            loading: false,
+            loadingMore: false,
+            markingAll: false,
+            error: sampleError,
+            hasMore: false,
+            onReload: () => {},
+            onLoadMore: () => {},
+            onMarkRead: () => {},
+            onMarkAllRead: () => {},
+          },
           isReviewer: false,
-          onReload: () => {},
-          onLoadMore: () => {},
-          onMarkRead: () => {},
-          onMarkManyRead: () => {},
-          onMarkAllRead: () => {},
           onNavigate: () => {},
           onClose: () => {},
         }),

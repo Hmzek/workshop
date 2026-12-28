@@ -129,3 +129,8 @@ export function finishRevokedSession(authorization: string): LogoutResult {
   notifySessionChange("local");
   return "storage-unverified";
 }
+
+// The storage event can arrive after another tab changed the credential.
+export function captureSession(generation = getSessionGeneration(), authorization = authHeaders().authorization) {
+  return () => generation === getSessionGeneration() && authorization === authHeaders().authorization;
+}

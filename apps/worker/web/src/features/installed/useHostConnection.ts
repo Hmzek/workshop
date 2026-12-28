@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { api, type MeResponse } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import {
   createInstallBridge,
   type InstallBridge,
   type InstallCompletion,
+  isTrustedHostSource,
   parseHostOrigin,
 } from "../../lib/install-bridge";
+import { isRecord } from "../../lib/isRecord";
 import { reportWebDiagnostic } from "../../lib/web-diagnostics";
 import { createWorldbookBridge, type WorldbookBridge } from "../../lib/worldbook-bridge";
 import {
@@ -18,8 +20,7 @@ import {
   mergeInstallationScan,
 } from "./hostConnectionStatus";
 import { createInstallationStateLookup } from "./projectInstallState";
-import { useHostMessages } from "./useHostMessages";
-import { useHostMutations } from "./useHostMutations";
+import { useHostMutations, useHostOperation } from "./useHostMutations";
 import { useInstallationScans } from "./useInstallationScans";
 
 export type { HostContext } from "./hostConnectionStatus";
@@ -153,7 +154,9 @@ export function useHostConnection({
     },
     [hostOrigin, postToHost, tracker],
   );
+  const operation = useHostOperation();
   const { invalidateScan, markManagerSave, clearReceipts, scanWriteBlock, ...scanActions } = useInstallationScans({
+    operation,
     bridge,
     currentScan: context?.installationScan,
     getInstallBlock,
@@ -165,10 +168,13 @@ export function useHostConnection({
       if (avatar !== undefined && avatar !== scan.scope.character) requestHostContext();
     },
   });
-  const markHostMutated = useCallback((): void => {
-    markManagerSave();
-    requestHostContext("cw:request-context");
-  }, [markManagerSave, requestHostContext]);
+  const markHostMutated = useCallback(
+    (uncertain: boolean): void => {
+      markManagerSave(uncertain);
+      requestHostContext("cw:request-context");
+    },
+    [markManagerSave, requestHostContext],
+  );
   function prepareInstallInspection(): void {
     invalidateScan();
     clearReceipts();
@@ -185,20 +191,77 @@ export function useHostConnection({
         : previous,
     );
   }
-  const mutations = useHostMutations({
-    instances: context?.installationScan?.instances,
-    getInstallBlock: () =>
-      getInstallBlock() ?? (scanActions.scanWritePending ? "正在转换或修复酒馆内容，请稍后重试。" : scanWriteBlock),
-    getClientAuth,
-    bridge,
-    me,
-    login,
-    setError,
-    pushToast,
-    dismissToastByKey,
-    requestHostContext,
-    onCompleted: updateInstallationScan,
+  const mutations = useHostMutations(
+    {
+      instances: context?.installationScan?.instances,
+      getInstallBlock: () => getInstallBlock() ?? scanWriteBlock(),
+      getClientAuth,
+      bridge,
+      me,
+      login,
+      setError,
+      pushToast,
+      dismissToastByKey,
+      requestHostContext,
+      onCompleted: updateInstallationScan,
+    },
+    operation,
+  );
+  const receiveMessage = useEffectEvent((event: MessageEvent) => {
+    if (!hostOrigin || window.parent === window || event.origin !== hostOrigin) return;
+    if (!isTrustedHostSource(event.source, window.parent)) return;
+    if (!isRecord(event.data)) return;
+    if (embedded && event.data.type === "cw:request-close-state") {
+      const { requestId } = event.data;
+      if (
+        Object.keys(event.data).length !== 2 ||
+        typeof requestId !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(requestId)
+      )
+        return;
+      postToHost({ type: "cw:close-state", requestId, dirty: hasUnsavedChanges() });
+      return;
+    }
+    if (event.data.type !== "cw:context") return;
+    const next = tracker.receiveContext(event.data);
+    if (!next) return;
+    if (!next.connected || next.installationScan || !matchesCharacter(next, latestHostContext.current)) {
+      invalidateScan();
+    }
+    setContext((previous) => {
+      const merged =
+        next.connected &&
+        next.installationScan === null &&
+        previous?.connected &&
+        previous.installationScan &&
+        matchesCharacter(next, previous, previous.installationScan.scope.character)
+          ? { ...next, installationScan: previous.installationScan }
+          : next;
+      latestHostContext.current = merged;
+      return merged;
+    });
+    if (!next.connected) {
+      // A lost context revokes previews. A dispatched write still needs its receipt.
+      mutations.disconnect();
+      if (next.duplicateHost && next.error) setError(next.error);
+    }
   });
+  useEffect(() => {
+    const onMessage = (event: MessageEvent): void => receiveMessage(event);
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+  useEffect(() => {
+    if (
+      embedded &&
+      hostOrigin &&
+      window.parent !== window &&
+      new URLSearchParams(location.search).get("hostToolbar") === "1"
+    )
+      postToHost({ type: "cw:toolbar-space", reserved: false });
+  }, [embedded, hostOrigin, postToHost]);
+
+  // Context probes stop after the handshake. The close-state listener must stay live.
   useEffect(() => {
     if (!embedded) return;
     if (window.parent === window || !hostOrigin) {
@@ -208,6 +271,12 @@ export function useHostConnection({
       return;
     }
     if (context !== null) return;
+    requestHostContext("cw:ready");
+    let remaining = 5;
+    const retries = window.setInterval(() => {
+      requestHostContext("cw:ready");
+      if (--remaining === 0) window.clearInterval(retries);
+    }, 1500);
     const timer = window.setTimeout(() => {
       setContext((current) => {
         if (current !== null) return current;
@@ -216,40 +285,11 @@ export function useHostConnection({
         return timedOut;
       });
     }, 10_000);
-    return () => window.clearTimeout(timer);
-  }, [embedded, hostOrigin, context]);
-  useHostMessages({
-    hasUnsavedChanges,
-    postToHost,
-    requestHostContext,
-    receiveHostContext: (data) => tracker.receiveContext(data),
-    embedded,
-    hostOrigin,
-    hasContext: context !== null,
-    onContext: (next) => {
-      if (!next.connected || next.installationScan || !matchesCharacter(next, latestHostContext.current)) {
-        invalidateScan();
-      }
-      setContext((previous) => {
-        const merged =
-          next.connected &&
-          next.installationScan === null &&
-          previous?.connected &&
-          previous.installationScan &&
-          matchesCharacter(next, previous, previous.installationScan.scope.character)
-            ? { ...next, installationScan: previous.installationScan }
-            : next;
-        latestHostContext.current = merged;
-        return merged;
-      });
-      if (!next.connected) {
-        // A lost context revokes previews. A dispatched write still needs its receipt.
-        mutations.setInstallTarget((target) => (target?.confirmation ? target : null));
-        mutations.setInstanceChoice(null);
-        if (next.duplicateHost && next.error) setError(next.error);
-      }
-    },
-  });
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(retries);
+    };
+  }, [embedded, hostOrigin, context, requestHostContext]);
   const unverifiedChannel =
     context?.connected &&
     context.installCompatibility?.state === "client_unverified" &&
@@ -308,7 +348,7 @@ export function useHostConnection({
     connectionStatus,
     connectionLabel,
     connectionTitle,
-    installBlock: installBlock ?? scanWriteBlock,
+    installBlock: installBlock ?? scanWriteBlock(),
     postToHost,
     requestHostContext,
     prepareInstallInspection,

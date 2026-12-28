@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   api,
+  captureSession,
   DiagnosticError,
   formatUserError,
   formatUserErrorDetail,
@@ -15,8 +16,7 @@ import {
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
 import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
-import { formatApiErrorMessage } from "../web/src/lib/api-client";
-import { formatExceptionDiagnostic } from "../web/src/lib/api-errors";
+import { formatApiErrorMessage, formatExceptionDiagnostic } from "../web/src/lib/api-errors";
 import {
   createInstallBridge,
   InstallNotStartedError,
@@ -391,14 +391,14 @@ describe("web session persistence", () => {
 
   it("does not download a previous acquisition after signing back into the same account", async () => {
     signIn();
-    const session = getSessionGeneration();
+    const session = captureSession();
     const fetch = vi.fn().mockResolvedValue(new Response("file"));
     vi.stubGlobal("fetch", fetch);
     setSessionToken(null);
     expect(setSessionToken("first")).toBe(true);
     await expect(api.downloadFile("/file", session)).rejects.toThrow("登录状态已变化");
     expect(fetch).not.toHaveBeenCalled();
-    await expect(api.downloadFile("/file", getSessionGeneration())).resolves.toHaveProperty("byteLength", 4);
+    await expect(api.downloadFile("/file", captureSession())).resolves.toHaveProperty("byteLength", 4);
   });
 
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
@@ -506,9 +506,10 @@ describe("web session persistence", () => {
     expect(getSessionGeneration()).toBe(before + 1);
   });
 
-  it("advances session generation and notifies listeners on cross-tab localStorage session changes", () => {
-    const local = createMemoryStorage();
-    const legacy = createMemoryStorage();
+  function installStorageListener(
+    local: ReturnType<typeof createMemoryStorage>,
+    legacy: ReturnType<typeof createMemoryStorage>,
+  ) {
     let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
     vi.stubGlobal("localStorage", local.storage);
     vi.stubGlobal("sessionStorage", legacy.storage);
@@ -518,21 +519,28 @@ describe("web session persistence", () => {
       },
       removeEventListener: vi.fn(),
     });
+    return (e: Partial<StorageEvent>) => onStorage?.(e);
+  }
+
+  it("advances session generation and notifies listeners on cross-tab localStorage session changes", () => {
+    const local = createMemoryStorage();
+    const legacy = createMemoryStorage();
+    const onStorage = installStorageListener(local, legacy);
 
     const listener = vi.fn();
     const unsubscribe = subscribeSessionChange(listener);
     try {
       const before = getSessionGeneration();
-      onStorage?.({ key: "other_key", storageArea: local.storage as unknown as Storage });
-      onStorage?.({ key: "cw_session_token", storageArea: legacy.storage as unknown as Storage });
+      onStorage({ key: "other_key", storageArea: local.storage as unknown as Storage });
+      onStorage({ key: "cw_session_token", storageArea: legacy.storage as unknown as Storage });
       expect(getSessionGeneration()).toBe(before);
       expect(listener).not.toHaveBeenCalled();
 
-      onStorage?.({ key: "cw_session_token", storageArea: local.storage as unknown as Storage });
+      onStorage({ key: "cw_session_token", storageArea: local.storage as unknown as Storage });
       expect(getSessionGeneration()).toBe(before + 1);
       expect(listener).toHaveBeenCalledTimes(1);
 
-      onStorage?.({ key: null, storageArea: local.storage as unknown as Storage });
+      onStorage({ key: null, storageArea: local.storage as unknown as Storage });
       expect(getSessionGeneration()).toBe(before + 2);
       expect(listener).toHaveBeenCalledTimes(2);
     } finally {
@@ -543,15 +551,7 @@ describe("web session persistence", () => {
   it("clears obsolete legacy sessionStorage tokens on shared read and cross-tab logout without resurrecting them", () => {
     const local = createMemoryStorage({ cw_session_token: "shared-token" });
     const legacy = createMemoryStorage({ cw_session_token: "tab-b-legacy-token" });
-    let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
-    vi.stubGlobal("localStorage", local.storage);
-    vi.stubGlobal("sessionStorage", legacy.storage);
-    vi.stubGlobal("window", {
-      addEventListener: (name: string, listener: (event: Partial<StorageEvent>) => void) => {
-        if (name === "storage") onStorage = listener;
-      },
-      removeEventListener: vi.fn(),
-    });
+    const onStorage = installStorageListener(local, legacy);
 
     // Adopting a shared localStorage token clears any obsolete legacy sessionStorage token in this tab.
     expect(api.hasSession("shared-token")).toBe(true);
@@ -566,7 +566,7 @@ describe("web session persistence", () => {
       sawSessionInListener = api.hasSession();
     });
     try {
-      onStorage?.({
+      onStorage({
         key: "cw_session_token",
         newValue: null,
         storageArea: local.storage as unknown as Storage,

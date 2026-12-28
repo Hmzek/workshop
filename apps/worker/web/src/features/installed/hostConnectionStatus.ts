@@ -1,5 +1,5 @@
 import type { InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
-import { formatUnverifiedClientMessage } from "../../lib/api-client";
+import { formatUnverifiedClientMessage } from "../../lib/api-errors";
 import { INSTALL_WRITE_PROTOCOL, isInstallScan } from "../../lib/install-bridge";
 import { isRecord } from "../../lib/isRecord";
 import { newId } from "../../lib/newId";
@@ -140,28 +140,17 @@ function parseHostContext(data: Record<string, unknown>): HostContext | null {
   const shared = parseSharedContextFields(data);
   if (!shared) return null;
 
-  if (!data.connected) {
-    const hasBooks = data.worldbooks !== undefined && data.worldbooks !== null;
-    const worldbooks = hasBooks ? parseWorldbooks(data.worldbooks) : null;
-    if (hasBooks && !worldbooks) return null;
-    const hasScan = data.installationScan !== undefined && data.installationScan !== null;
-    if (hasScan && !isInstallScan(data.installationScan)) return null;
-    return {
-      connected: false,
-      ...shared,
-      worldbooks,
-      installationScan: isInstallScan(data.installationScan) ? data.installationScan : null,
-    };
-  }
-
+  const installationScan = data.installationScan ?? null;
+  if (installationScan !== null && !isInstallScan(installationScan)) return null;
   const worldbooks = parseWorldbooks(data.worldbooks);
-  const hasScan = data.installationScan !== undefined && data.installationScan !== null;
-  if (!worldbooks || (hasScan && !isInstallScan(data.installationScan))) return null;
+  if (!worldbooks && data.worldbooks != null) return null;
+  if (!data.connected) return { connected: false, ...shared, worldbooks, installationScan };
+  if (!worldbooks) return null;
   return {
     connected: true,
     ...shared,
     worldbooks,
-    installationScan: isInstallScan(data.installationScan) ? data.installationScan : null,
+    installationScan,
     clientVersion: shared.clientVersion ?? "",
     clientBuildToken: shared.clientBuildToken ?? "",
   };

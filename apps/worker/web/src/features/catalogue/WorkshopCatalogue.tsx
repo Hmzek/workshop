@@ -222,6 +222,7 @@ export function WorkshopCatalogue({
   isMobile,
   onOpenMobileFilters,
   me,
+  accountIsCurrent,
   discoveryPoolById,
   subscriptions,
   installationState,
@@ -241,6 +242,7 @@ export function WorkshopCatalogue({
   isMobile: boolean;
   onOpenMobileFilters: () => void;
   me: MeResponse["user"] | null;
+  accountIsCurrent?: () => boolean;
   discoveryPoolById: ReadonlyMap<string, DiscoveryPool | null>;
   subscriptions: Pick<
     ReturnType<typeof useSubscribedProjects>,
@@ -323,7 +325,7 @@ export function WorkshopCatalogue({
     },
     [installGuidance, installHintScope, onInstall],
   );
-  const hide = useHideProject(me, setError, (project) => {
+  const hide = useHideProject(me, accountIsCurrent, setError, (project) => {
     setListRetry((value) => value + 1);
     pushToast({ tone: "success", message: `已将「${project.title}」设为私有并从公开目录隐藏。` });
   });
@@ -402,7 +404,6 @@ export function WorkshopCatalogue({
             tone: "success",
             message: label,
             description: project.title,
-            announcement: `${label}：${project.title}`,
             dedupeKey: `subscription:${project.id}`,
             returnFocus: trigger,
           });

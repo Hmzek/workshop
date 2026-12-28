@@ -77,16 +77,6 @@ function writeCacheStore(items: AuthorTokenEstimateCacheMap, storage?: Pick<Stor
   }
 }
 
-export function readCachedAuthorTokenEstimate(
-  projectId: string,
-  version: string,
-  storage?: Pick<Storage, "getItem"> | null,
-): AuthorTokenEstimateContract | null {
-  if (!projectId || !version || version === "unknown") return null;
-  const store = readAuthorTokenEstimateCache(storage);
-  return store[cacheKey(projectId, version)] ?? null;
-}
-
 export function writeCachedAuthorTokenEstimates(
   updates: ReadonlyArray<{
     projectId: string;
@@ -125,12 +115,6 @@ export function writeCachedAuthorTokenEstimate(
   writeCachedAuthorTokenEstimates([{ projectId, version, estimate }], storage);
 }
 
-function isStorageReader(
-  value: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null | undefined,
-): value is Pick<Storage, "getItem"> {
-  return Boolean(value && typeof (value as Pick<Storage, "getItem">).getItem === "function");
-}
-
 /**
  * Resolves the author-provided token estimate for a specific installed version:
  * 1. Host-persisted estimate on the installed instance record (exact version).
@@ -140,16 +124,14 @@ function isStorageReader(
 export function resolveInstanceAuthorTokenEstimate(
   instance: InstallInstance,
   project: ProjectSummary | null | undefined,
-  storageOrCache?: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null,
+  cache: AuthorTokenEstimateCacheMap,
 ): AuthorTokenEstimateContract | null {
   const fromHost = normalizeAuthorTokenEstimate(instance.authorTokenEstimate);
   if (fromHost) return fromHost;
   const cached =
-    storageOrCache && !isStorageReader(storageOrCache)
-      ? instance.projectId && instance.version && instance.version !== "unknown"
-        ? (storageOrCache[cacheKey(instance.projectId, instance.version)] ?? null)
-        : null
-      : readCachedAuthorTokenEstimate(instance.projectId, instance.version, storageOrCache);
+    instance.projectId && instance.version && instance.version !== "unknown"
+      ? cache[cacheKey(instance.projectId, instance.version)]
+      : null;
   if (cached) return cached;
   if (project && isInstalledVersionCurrent(instance, project)) {
     const fromProject = normalizeAuthorTokenEstimate(project.authorTokenEstimate);

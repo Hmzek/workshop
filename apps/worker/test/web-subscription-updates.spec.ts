@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  finishSubscriptionRead,
   reconcileSeenSubscriptionVersions,
   subscriptionFingerprint,
-  unrankedAfterRead,
 } from "../web/src/features/subscriptions/subscriptionUpdates";
 
 describe("subscription update tracking", () => {
@@ -62,11 +62,18 @@ it("keeps both additions unranked if the list can contain a previous subscriptio
   const first = { id: "a" };
   const second = { id: "b" };
   const both = new Set([first.id, second.id]);
-  const remove = { project: first, subscribed: false };
-  const add = { project: first, subscribed: true };
+  const newer = { id: "a", title: "current" };
+  const edits = {
+    removed: new Set(["a"]),
+    added: new Map([
+      ["b", second],
+      ["a", newer],
+    ]),
+  };
   const snapshot = [second, first];
-  expect(unrankedAfterRead(both, snapshot, [remove, add])).toEqual(both);
-  expect(unrankedAfterRead(both, snapshot, [add])).toEqual(new Set());
-  expect(unrankedAfterRead(both, [first], [add])).toEqual(new Set([second.id]));
-  expect(unrankedAfterRead(both, [], [])).toEqual(both);
+  expect(finishSubscriptionRead(snapshot, edits, both)).toEqual({ items: [newer, second], unranked: both });
+  edits.removed.clear();
+  expect(finishSubscriptionRead(snapshot, edits, both)).toEqual({ items: snapshot, unranked: new Set() });
+  expect(finishSubscriptionRead([first], edits, both).unranked).toEqual(new Set(["b"]));
+  expect(finishSubscriptionRead([], edits, both)).toEqual({ items: [newer, second], unranked: both });
 });

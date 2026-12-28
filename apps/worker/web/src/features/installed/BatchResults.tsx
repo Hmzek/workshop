@@ -178,8 +178,6 @@ export function useBatchTask(source: object | null) {
     progress: "progress" in state ? state.progress : null,
     summary: state.phase === "finished" ? state.summary : null,
     error: state.phase === "failed" ? state.error : null,
-    setError: (error: string | UserFacingError) =>
-      dispatch({ type: "error", error: typeof error === "string" ? { message: error, detail: null } : error }),
     show: () => {
       if (!source || abortRef.current) return;
       openedFor.current = source;

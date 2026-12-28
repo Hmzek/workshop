@@ -40,16 +40,7 @@ export function useWorkshopFeedback() {
     [clearToasts],
   );
 
-  const setNotice = useCallback(
-    (message: string | null) => {
-      if (message === null) {
-        clearToasts();
-        return;
-      }
-      pushToast({ message, tone: "info" });
-    },
-    [clearToasts, pushToast],
-  );
+  const setNotice = useCallback((message: string) => pushToast({ message }), [pushToast]);
   return {
     error: errorState,
     setError,

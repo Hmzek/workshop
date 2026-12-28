@@ -10,7 +10,7 @@ import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { displayWorldbookName } from "../../lib/worldbookNames";
-import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./conflictSelection";
+import { type ConflictSelection, countDistinctSelectedTargets } from "./conflictSelection";
 import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import { INSTALL_LEGEND_CLASS, INSTALL_TARGETS_CLASS, INSTALLED_META_CLASS } from "./installDialogStyles";
 import {
@@ -119,7 +119,7 @@ export function InstallSuccessView({ label, subtitle }: { label: string; subtitl
             strokeWidth="3"
           />
           <path
-            className="stroke-[#a8e6b8] [stroke-dasharray:42] [stroke-dashoffset:42] [animation:cw-install-check_0.3s_cubic-bezier(0.22,1,0.36,1)_0.26s_forwards] motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]"
+            className="stroke-[#a8e6b8] [stroke-dasharray:42] [stroke-dashoffset:42] [animation:cw-install-circle_0.3s_cubic-bezier(0.22,1,0.36,1)_0.26s_forwards] motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]"
             d="M20 33.5 L28.5 42 L45 24"
             strokeWidth="3.5"
             strokeLinecap="round"
@@ -283,7 +283,7 @@ export function InstallPreviewStep({
   worldbookTarget: boolean;
   create: boolean;
   isTargetAlreadyBound: boolean;
-  conflictSelection: ConflictSelectionMap;
+  conflictSelection: ConflictSelection;
   onToggleConflict: (target: InstallConflictSelection) => void;
   onSetAllAutoConflicts: (checked: boolean) => void;
   projectTitleMap?: ReadonlyMap<string, string>;

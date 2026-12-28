@@ -1,10 +1,9 @@
 import { BookOpen, Layers, Regex } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
-import { lazy, useCallback, useEffect, useId, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useId, useState } from "react";
 import type { ProjectSummary } from "../../api";
+import { DeferredView } from "../../components/DeferredView";
 import { handleTabListKeyDown, TabButton } from "../../components/ui/tabs";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
-import type { RegexInitialFilter, WorldbookInitialProjectFilter } from "../worldbook-manager/WorldbookManager";
 import { ManualContentWorkspace } from "./ManualContent";
 import type { InstalledWorkspaceCommand, InstalledWorkspaceTab, useInstallation } from "./useInstallation";
 
@@ -19,10 +18,7 @@ const INSTALLED_SUB_TABS: ReadonlyArray<{ id: InstalledWorkspaceTab; label: stri
   { id: "regexes", label: "角色正则" },
 ];
 
-const NOOP = () => undefined;
-
-function resolveInitialInstalledSubTab(command: InstalledWorkspaceCommand | null): InstalledWorkspaceTab {
-  if (command) return command.tab;
+function initialTab(): InstalledWorkspaceTab {
   if (import.meta.env.DEV) {
     const params = new URLSearchParams(location.search);
     const debugTab = params.get("debug-tab");
@@ -35,7 +31,6 @@ function resolveInitialInstalledSubTab(command: InstalledWorkspaceCommand | null
 export function InstalledWorkspace({
   state: { command, onClearCommand, manager, panel },
   onDirtyChange,
-  DeferredWrapper,
   onOpenProject,
   onSearchWorkshop,
   onReinstall,
@@ -43,52 +38,36 @@ export function InstalledWorkspace({
 }: {
   state: ReturnType<typeof useInstallation>["workspace"];
   onDirtyChange: (dirty: boolean) => void;
-  DeferredWrapper: ComponentType<{ title: string; children: ReactNode }>;
   onOpenProject: (project: ProjectSummary) => void;
   onSearchWorkshop: (query: string) => void;
   onReinstall: () => void;
   isMobile: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<InstalledWorkspaceTab>(() => resolveInitialInstalledSubTab(command));
-  const [hasVisitedWorldbooks, setHasVisitedWorldbooks] = useState(activeTab === "worldbooks");
-  const [hasVisitedRegexes, setHasVisitedRegexes] = useState(activeTab === "regexes");
-  const [pendingProjectFilter, setPendingProjectFilter] = useState<WorldbookInitialProjectFilter | null>(
-    () => command?.projectFilter ?? null,
+  const [target, setTarget] = useState<InstalledWorkspaceCommand | { tab: InstalledWorkspaceTab }>(
+    () => command ?? { tab: initialTab() },
   );
-  const [pendingRegexFilter, setPendingRegexFilter] = useState<RegexInitialFilter | null>(
-    () => command?.regexFilter ?? null,
-  );
+  const activeTab = target.tab;
+  const pending = "jump" in target && target.jump ? target : null;
+  const [visited, setVisited] = useState([activeTab]);
+  if (!visited.includes(activeTab)) setVisited([...visited, activeTab]);
   const [worldbookDirty, setWorldbookDirty] = useState(false);
   const [regexDirty, setRegexDirty] = useState(false);
-  const consumedNonceRef = useRef<number | null>(null);
   const tabIdPrefix = useId();
 
-  const selectTab = useCallback((next: InstalledWorkspaceTab) => {
-    setActiveTab(next);
-    if (next === "worldbooks") setHasVisitedWorldbooks(true);
-    else setPendingProjectFilter(null);
-    if (next === "regexes") setHasVisitedRegexes(true);
-    else setPendingRegexFilter(null);
-  }, []);
-
+  // Keep a lazy jump local to this visit. A late dismissal cannot consume a newer target.
   useEffect(() => {
-    if (!command || command.nonce === consumedNonceRef.current) return;
-    consumedNonceRef.current = command.nonce;
-    selectTab(command.tab);
-    if (command.tab === "worldbooks") setPendingProjectFilter(command.projectFilter ?? null);
-    if (command.tab === "regexes") setPendingRegexFilter(command.regexFilter ?? null);
+    if (!command) return;
+    if (command !== target) setTarget(command);
     onClearCommand();
-  }, [command, onClearCommand, selectTab]);
-
+  }, [command, onClearCommand, target]);
+  const clearJump = useCallback(
+    () => setTarget((current) => (current === pending ? { tab: current.tab } : current)),
+    [pending],
+  );
+  function selectTab(tab: InstalledWorkspaceTab) {
+    if (tab !== activeTab) setTarget({ tab });
+  }
   useReportDirtyState(worldbookDirty || regexDirty, onDirtyChange);
-
-  const clearPendingProjectFilter = useCallback(() => {
-    setPendingProjectFilter(null);
-  }, []);
-
-  const clearPendingRegexFilter = useCallback(() => {
-    setPendingRegexFilter(null);
-  }, []);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -131,7 +110,7 @@ export function InstalledWorkspace({
         aria-labelledby={`${tabIdPrefix}-mods`}
         hidden={activeTab !== "mods"}
       >
-        <DeferredWrapper title="已安装">
+        <DeferredView title="已安装">
           <Installed
             {...panel}
             onOpen={(item) => {
@@ -141,50 +120,34 @@ export function InstalledWorkspace({
             onReinstall={onReinstall}
           />
           {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
-        </DeferredWrapper>
+        </DeferredView>
       </div>
 
-      <div
-        role="tabpanel"
-        id={`${tabIdPrefix}-panel-worldbooks`}
-        aria-labelledby={`${tabIdPrefix}-worldbooks`}
-        hidden={activeTab !== "worldbooks"}
-      >
-        {hasVisitedWorldbooks ? (
-          <DeferredWrapper title="世界书条目管理">
-            <WorldbookManager
-              {...manager}
-              activeTab="worldbooks"
-              initialProjectFilter={pendingProjectFilter}
-              onClearInitialProjectFilter={clearPendingProjectFilter}
-              isMobile={isMobile}
-              onDirtyChange={setWorldbookDirty}
-            />
-          </DeferredWrapper>
-        ) : null}
-      </div>
-
-      <div
-        role="tabpanel"
-        id={`${tabIdPrefix}-panel-regexes`}
-        aria-labelledby={`${tabIdPrefix}-regexes`}
-        hidden={activeTab !== "regexes"}
-      >
-        {hasVisitedRegexes ? (
-          <DeferredWrapper title="角色正则管理">
-            <WorldbookManager
-              {...manager}
-              activeTab="regexes"
-              initialProjectFilter={null}
-              onClearInitialProjectFilter={NOOP}
-              initialRegexFilter={pendingRegexFilter}
-              onClearInitialRegexFilter={clearPendingRegexFilter}
-              isMobile={isMobile}
-              onDirtyChange={setRegexDirty}
-            />
-          </DeferredWrapper>
-        ) : null}
-      </div>
+      {(["worldbooks", "regexes"] as const).map((tab) => {
+        const books = tab === "worldbooks";
+        return (
+          <div
+            role="tabpanel"
+            key={tab}
+            id={`${tabIdPrefix}-panel-${tab}`}
+            aria-labelledby={`${tabIdPrefix}-${tab}`}
+            hidden={activeTab !== tab}
+          >
+            {visited.includes(tab) && (
+              <DeferredView title={books ? "世界书条目管理" : "角色正则管理"}>
+                <WorldbookManager
+                  {...manager}
+                  activeTab={tab}
+                  command={pending?.tab === tab ? pending : null}
+                  onClearCommand={clearJump}
+                  isMobile={isMobile}
+                  onDirtyChange={books ? setWorldbookDirty : setRegexDirty}
+                />
+              </DeferredView>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

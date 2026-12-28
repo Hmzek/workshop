@@ -243,6 +243,7 @@ export function usePageHistory(
     if (
       standalone &&
       visits.current.get(index)?.overlay &&
+      visits.current.get(index)?.session === session &&
       history.state?.cwIndex === index &&
       background?.session === session &&
       background.view === active.current?.view

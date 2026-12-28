@@ -12,20 +12,13 @@ export function discoveryNextPeriodicRefreshAt(now: number, freshUntil: number):
   return Math.max(freshUntil, now + DISCOVERY_PERIODIC_REFRESH_MS);
 }
 
-export function canRefreshDiscoveryOnReturn(
-  read: { pending: boolean; freshUntil: number },
+export function canRefreshDiscovery(
+  pending: boolean,
+  deadline: number,
   now: number,
   visibility: DocumentVisibilityState,
-): boolean {
-  return visibility === "visible" && !read.pending && now >= read.freshUntil;
-}
-
-export function canRefreshDiscoveryPeriodically(
-  read: { pending: boolean; nextPeriodicRefreshAt: number },
-  now: number,
-  visibility: DocumentVisibilityState,
-): boolean {
-  return visibility === "visible" && !read.pending && now >= read.nextPeriodicRefreshAt;
+) {
+  return visibility === "visible" && !pending && now >= deadline;
 }
 
 // A publication-triggered read can replace a pending return-triggered read. The

@@ -28,9 +28,9 @@ import type { CatalogueQuery } from "./catalogueQuery";
 import { type CatalogueReady, catalogueHeaderBottom } from "./catalogueViewport";
 import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 import { type CatalogueFirstPage, cataloguePublicationKey, useCatalogueUpdates } from "./useCatalogueUpdates";
-import type { HomeLoadState, PublicRefresh } from "./useWorkshopHome";
+import type { HomeLoadState, Publication, useWorkshopHome } from "./useWorkshopHome";
 
-type CatalogueRequest = { queryKey: string; retry: number; refresh: PublicRefresh };
+type CatalogueRequest = { queryKey: string; retry: number; refresh: Publication | undefined };
 type SettledCatalogue = CatalogueRequest & { firstPage: CatalogueFirstPage | null };
 
 export interface CatalogueState extends CatalogueFilters {
@@ -94,7 +94,7 @@ export function useCatalogue({
   enabled,
   setError,
   home,
-  refresh,
+  refresh: { publication: refresh, seed, wake, nextPeriodicRefreshAt },
 }: {
   query: CatalogueQuery;
   onReady: CatalogueReady;
@@ -102,7 +102,7 @@ export function useCatalogue({
   enabled: boolean;
   setError: ReportError;
   home: HomeLoadState;
-  refresh: PublicRefresh;
+  refresh: ReturnType<typeof useWorkshopHome>["refresh"];
 }): CatalogueState {
   const [listRetry, setListRetry] = useState(0);
   const filters = useCatalogueFilters(query, setQuery);
@@ -126,7 +126,6 @@ export function useCatalogue({
   const loadedCursors = useRef(new Set<string>());
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const initialHomeAvailable = useRef(true);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
@@ -147,6 +146,9 @@ export function useCatalogue({
   );
 
   const updates = useCatalogueUpdates({
+    enabled,
+    wake,
+    nextPeriodicRefreshAt,
     current: enabled && !listLoading && !refreshingPublications ? (settled?.firstPage ?? null) : null,
     read: (signal) =>
       api.projects(buildProjectRequest(filtersRef.current, effectivePeriod), { signal, revalidate: true }),
@@ -181,41 +183,41 @@ export function useCatalogue({
     setLoadMoreError(null);
     setListError(null);
     setError(null);
-    if (initialHome && initialHomeAvailable.current) {
+    if (initialHome && seed.current !== null) {
       if (initialHome.status === "loading") return cancel;
-      initialHomeAvailable.current = false;
-      if (initialHome.status === "ready") {
-        const snapshot = initialHome.data.projects;
+      const snapshot = seed.current;
+      seed.current = null;
+      if (snapshot) {
         if (snapshot.ok) {
           accept(request, snapshot.data, Date.now(), 0);
           return cancel;
         }
         reportListError(setError, setListError, formatEmbeddedApiError(snapshot.error));
-      } else {
+      } else if (initialHome.status === "error") {
         reportListError(setError, setListError, formatUserErrorDetail(initialHome.error));
       }
       setSettled({ ...request, firstPage: null });
       return cancel;
     }
-    initialHomeAvailable.current = false;
+    seed.current = null;
     timer = setTimeout(() => {
-      const reportFreshUntil = previous?.refresh === refresh ? undefined : refresh;
+      const publication = previous?.refresh === refresh ? undefined : refresh;
       api
-        .projects(buildProjectRequest(filtersRef.current, effectivePeriod), { revalidate: Boolean(reportFreshUntil) })
+        .projects(buildProjectRequest(filtersRef.current, effectivePeriod), { revalidate: Boolean(publication) })
         .then(({ data, freshUntil = 0 }) => {
           if (generation !== generationRef.current) return;
-          if (freshUntil) reportFreshUntil?.(freshUntil);
+          if (publication) publication.freshUntil = Math.max(publication.freshUntil, freshUntil);
           accept(request, data, Date.now(), freshUntil);
         })
         .catch((err: unknown) => {
           if (generation !== generationRef.current) return;
-          reportFreshUntil?.(Date.now());
+          if (publication) publication.freshUntil = Math.max(publication.freshUntil, Date.now());
           reportListError(setError, setListError, formatUserErrorDetail(err));
           setSettled({ ...request, firstPage: sameQuery ? { ...sameQuery } : null });
         });
     }, 50);
     return cancel;
-  }, [enabled, effectivePeriod, queryKey, listRetry, refresh, initialHome, setError, accept]);
+  }, [enabled, effectivePeriod, queryKey, listRetry, refresh, initialHome, seed, setError, accept]);
 
   const loadMore = useCallback(() => {
     if (!enabled || listLoading || refreshingPublications || loadingMoreRef.current || !loaded || !nextCursor) return;

@@ -6,7 +6,7 @@ import type {
 } from "@workshop/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  readCachedAuthorTokenEstimate,
+  readAuthorTokenEstimateCache,
   resolveInstanceAuthorTokenEstimate,
   writeCachedAuthorTokenEstimate,
 } from "../web/src/features/installed/authorTokenEstimateCache";
@@ -15,8 +15,8 @@ import {
   computeInstanceShare,
   countInstalledFilters,
   type InstalledItem,
+  installedFilters,
   isInstanceAllDisabled,
-  matchesInstalledFilter,
   resolveEffectiveTokenEstimate,
   resolveInstalledOverviewStats,
   resolveInstalledTokenSummary,
@@ -310,9 +310,7 @@ describe("installed token stats helpers", () => {
       legacy: 1,
       disabled: 1,
     });
-    expect(items.filter((item) => matchesInstalledFilter(item, "disabled")).map((i) => i.instance.projectId)).toEqual([
-      "proj-legacy-disabled",
-    ]);
+    expect(items.filter(installedFilters.disabled).map((i) => i.instance.projectId)).toEqual(["proj-legacy-disabled"]);
 
     expect(sortInstalledItems(items, "default").map((i) => i.instance.projectId)).toEqual([
       "proj-update-light",
@@ -360,7 +358,7 @@ describe("installed token stats helpers", () => {
     writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
     writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
     expect(setCalls).toBe(1);
-    expect(readCachedAuthorTokenEstimate("proj-a", "v1", storage)).toEqual(v1Estimate);
+    const cache = readAuthorTokenEstimateCache(storage);
 
     // Installed v1 should keep cached v1 estimate even when online project has moved to v2.
     const oldInstallWithNewRemote = makeItem("a", {
@@ -369,7 +367,7 @@ describe("installed token stats helpers", () => {
       projectAuthorEstimate: v2Estimate,
     });
     expect(
-      resolveInstanceAuthorTokenEstimate(oldInstallWithNewRemote.instance, oldInstallWithNewRemote.project, storage),
+      resolveInstanceAuthorTokenEstimate(oldInstallWithNewRemote.instance, oldInstallWithNewRemote.project, cache),
     ).toEqual(v1Estimate);
 
     // Installed v1 without cache must NOT inherit v2's online author estimate.
@@ -379,7 +377,7 @@ describe("installed token stats helpers", () => {
       projectAuthorEstimate: v2Estimate,
     });
     expect(
-      resolveInstanceAuthorTokenEstimate(uncachedOldInstall.instance, uncachedOldInstall.project, storage),
+      resolveInstanceAuthorTokenEstimate(uncachedOldInstall.instance, uncachedOldInstall.project, cache),
     ).toBeNull();
 
     // Installed v2 matching published v2 can resolve online author estimate.
@@ -388,7 +386,7 @@ describe("installed token stats helpers", () => {
       publishedVersionId: "v2",
       projectAuthorEstimate: v2Estimate,
     });
-    expect(resolveInstanceAuthorTokenEstimate(currentInstall.instance, currentInstall.project, storage)).toEqual(
+    expect(resolveInstanceAuthorTokenEstimate(currentInstall.instance, currentInstall.project, cache)).toEqual(
       v2Estimate,
     );
   });

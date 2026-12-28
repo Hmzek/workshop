@@ -49,13 +49,12 @@ export function useProjectInteractions(
   const refresh = useCallback(
     async (id: string) => {
       if (!account?.current()) return;
-      const request = api.meState([id]);
+      const request = api.meState(id);
       requests.current.set(id, request);
       const current = () => requests.current.get(id) === request && account.current();
       try {
-        const result = await request;
+        const item = await request;
         if (!current()) return;
-        const item = result.items.find((row) => row.projectId === id);
         if (item?.counts) updateCounts(id, item.counts);
         setState((previous) => {
           if (!matchesProject(previous, id, account)) return previous;

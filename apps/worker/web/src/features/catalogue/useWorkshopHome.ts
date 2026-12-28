@@ -2,13 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type HomeResponse } from "../../api";
 import { parseSiteContent } from "../../lib/siteContent";
 import {
-  canRefreshDiscoveryOnReturn,
-  canRefreshDiscoveryPeriodically,
+  canRefreshDiscovery,
   discoveryFreshUntil,
   discoveryNextPeriodicRefreshAt,
   needsFreshDiscovery,
 } from "./discoveryReturnRefresh";
-
 import { useDiscoveryPresentation } from "./useDiscoveryPresentation";
 
 export type DiscoverySnapshot = {
@@ -18,34 +16,16 @@ export type DiscoverySnapshot = {
 };
 
 export type HomeLoadState =
-  { status: "loading" } | { status: "ready"; data: HomeResponse } | { status: "error"; error: unknown };
+  { status: "loading" } | { status: "ready"; data: Pick<HomeResponse, "site"> } | { status: "error"; error: unknown };
 
-// A new callback represents a new publication snapshot read.
-export type PublicRefresh = ((time: number) => void) | undefined;
+export type Publication = { write: number; freshUntil: number };
 
-function usePublicationRefresh(browsing: boolean) {
-  const [write, setWrite] = useState(0);
-  const [refresh, setRefresh] = useState<PublicRefresh>();
-  const latest = useRef({ write: 0, freshUntil: Infinity });
-  const onPublication = useCallback(() => setWrite((value) => value + 1), []);
-
-  useEffect(() => {
-    if (!browsing) return;
-    const firstRead = latest.current.write !== write;
-    const expires = latest.current.freshUntil;
-    if (!firstRead && (!expires || Date.now() < expires)) return;
-
-    // On later Browse, allow one more read after the advertised cache lifetime;
-    // do not poll or let an older response update the current read's lifetime.
-    const current = { write, freshUntil: firstRead ? 0 : Infinity };
-    latest.current = current;
-    setRefresh(() => (time: number) => {
-      current.freshUntil = Math.max(current.freshUntil, time);
-    });
-  }, [browsing, write]);
-
-  return { refresh, onPublication };
-}
+type Snapshot = {
+  home: HomeLoadState;
+  discovery?: HomeResponse["discovery"];
+  freshUntil: number;
+  nextPeriodicRefreshAt: number;
+};
 
 // A failed refresh may retain the full cached discovery list, but cannot confirm editorial placement.
 function unconfirmedDiscovery(discovery: HomeResponse["discovery"] | undefined) {
@@ -65,169 +45,114 @@ function unconfirmedDiscovery(discovery: HomeResponse["discovery"] | undefined) 
 }
 
 export function useWorkshopHome(browsing: boolean) {
-  const [{ home, discoveryOnReturn, discoveryReadDeadline, discoveryPeriodicRefreshAt }, setSnapshot] = useState<{
-    home: HomeLoadState;
-    discoveryOnReturn?: HomeResponse["discovery"];
-    discoveryReadDeadline: number;
-    discoveryPeriodicRefreshAt: number;
-  }>({ home: { status: "loading" }, discoveryReadDeadline: Infinity, discoveryPeriodicRefreshAt: Infinity });
-  const { refresh, onPublication } = usePublicationRefresh(browsing);
-  const latestRead = useRef<{
-    refresh: PublicRefresh;
-    request: ReturnType<typeof api.home>;
-    discoveryOnly: boolean;
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    home: { status: "loading" },
+    freshUntil: Infinity,
+    nextPeriodicRefreshAt: Infinity,
+  });
+  const [write, setWrite] = useState(0);
+  const [publication, setPublication] = useState<Publication>();
+  const onPublication = useCallback(() => setWrite((value) => value + 1), []);
+  // undefined while booting, null after first use or an independent list query.
+  const seed = useRef<HomeResponse["projects"] | null | undefined>(undefined);
+  const latest = useRef<{
+    pending: boolean;
     returnReadRequested: boolean;
-    publicationRead: boolean;
     freshUntil: number;
     nextPeriodicRefreshAt: number;
-    pending: boolean;
   } | null>(null);
-  const [returnRead, setReturnRead] = useState(0);
-  const lastReturnRead = useRef(0);
 
-  const requestDiscoveryRefresh = useCallback(() => {
-    const current = latestRead.current;
-    if (!current || !canRefreshDiscoveryOnReturn(current, Date.now(), document.visibilityState)) return;
-    // Focus and visibilitychange can both fire before React starts the read.
-    current.pending = true;
-    setReturnRead((count) => count + 1);
-  }, []);
-
-  const requestPeriodicDiscoveryRefresh = useCallback(() => {
-    const current = latestRead.current;
-    if (!current || !canRefreshDiscoveryPeriodically(current, Date.now(), document.visibilityState)) return;
-    current.pending = true;
-    setReturnRead((count) => count + 1);
-  }, []);
-
-  useEffect(() => {
-    if (!browsing) return;
-    requestDiscoveryRefresh();
-    window.addEventListener("focus", requestDiscoveryRefresh);
-    document.addEventListener("visibilitychange", requestDiscoveryRefresh);
-    return () => {
-      window.removeEventListener("focus", requestDiscoveryRefresh);
-      document.removeEventListener("visibilitychange", requestDiscoveryRefresh);
+  const read = useCallback((returned: boolean, published?: Publication) => {
+    const initial = latest.current === null;
+    const confirm = needsFreshDiscovery(returned, !!published, latest.current);
+    const current = {
+      pending: true,
+      returnReadRequested: confirm,
+      freshUntil: Infinity,
+      nextPeriodicRefreshAt: Infinity,
     };
-  }, [browsing, requestDiscoveryRefresh]);
-
-  useEffect(() => {
-    if (!browsing || !Number.isFinite(discoveryPeriodicRefreshAt)) return;
-    let timer: number | undefined;
-    function schedule() {
-      const remaining = discoveryPeriodicRefreshAt - Date.now();
-      if (remaining <= 0) requestPeriodicDiscoveryRefresh();
-      else timer = window.setTimeout(schedule, Math.min(2_147_483_647, remaining));
+    latest.current = current;
+    const controller = confirm ? new AbortController() : null;
+    const timeout = controller ? window.setTimeout(() => controller.abort(), 8000) : undefined;
+    function settle(data: HomeResponse | undefined, deadline?: number, error?: unknown) {
+      window.clearTimeout(timeout);
+      if (latest.current !== current) return;
+      const now = Date.now();
+      current.pending = false;
+      current.freshUntil = discoveryFreshUntil(now, deadline);
+      current.nextPeriodicRefreshAt = discoveryNextPeriodicRefreshAt(now, current.freshUntil);
+      if (published) published.freshUntil = Math.max(published.freshUntil, deadline ?? (data ? 0 : now));
+      if (initial && seed.current === undefined) seed.current = data?.projects;
+      setSnapshot((previous) => {
+        let home = previous.home;
+        if (data && (!returned || published || home.status !== "ready"))
+          home = { status: "ready", data: { site: data.site } };
+        else if (!data && home.status !== "ready") home = { status: "error", error };
+        const discovery =
+          confirm && !data?.discovery.ok
+            ? (unconfirmedDiscovery(previous.discovery) ?? data?.discovery)
+            : (data?.discovery ?? previous.discovery);
+        return {
+          home,
+          discovery,
+          freshUntil: current.freshUntil,
+          nextPeriodicRefreshAt: current.nextPeriodicRefreshAt,
+        };
+      });
     }
-    schedule();
-    return () => window.clearTimeout(timer);
-  }, [browsing, discoveryPeriodicRefreshAt, requestPeriodicDiscoveryRefresh]);
-
-  useEffect(() => {
-    let active = true;
-    const previous = latestRead.current;
-    const publicationRead = previous?.refresh !== refresh && !!refresh;
-    const returnReadRequested = lastReturnRead.current !== returnRead;
-    lastReturnRead.current = returnRead;
-    const discoveryOnly = !!previous && !publicationRead && returnReadRequested;
-    const confirmDiscovery = needsFreshDiscovery(returnReadRequested, publicationRead, previous);
-    let current = previous;
-    if (!current || publicationRead || returnReadRequested) {
-      const controller = confirmDiscovery ? new AbortController() : null;
-      const timer = controller ? window.setTimeout(() => controller.abort(), 8_000) : undefined;
-      const request = api.home({ revalidate: publicationRead || discoveryOnly, signal: controller?.signal });
-      const read = {
-        refresh,
-        request,
-        discoveryOnly,
-        returnReadRequested: confirmDiscovery,
-        publicationRead,
-        freshUntil: Infinity,
-        nextPeriodicRefreshAt: Infinity,
-        pending: true,
-      };
-      latestRead.current = read;
-      const settle = (reportedDeadline?: number) => {
-        window.clearTimeout(timer);
-        const settledAt = Date.now();
-        read.freshUntil = discoveryFreshUntil(settledAt, reportedDeadline);
-        read.nextPeriodicRefreshAt = discoveryNextPeriodicRefreshAt(settledAt, read.freshUntil);
-        read.pending = false;
-      };
-      void request.then(
-        ({ freshUntil }) => {
-          if (publicationRead && freshUntil) refresh?.(freshUntil);
-          settle(freshUntil);
-        },
-        () => settle(),
-      );
-      current = read;
-    }
-    const read = current;
-    read.request.then(
-      ({ data }) => {
-        if (!active) return;
-        setSnapshot((previous) => {
-          // Keep the original home reference so catalog requests and state are unaffected.
-          const discoveryReadDeadline = read.freshUntil;
-          const discoveryPeriodicRefreshAt = read.nextPeriodicRefreshAt;
-          const cachedDiscovery =
-            previous.discoveryOnReturn ?? (previous.home.status === "ready" ? previous.home.data.discovery : undefined);
-          const fallback =
-            read.returnReadRequested && !data.discovery.ok ? unconfirmedDiscovery(cachedDiscovery) : undefined;
-          if (!read.discoveryOnly || previous.home.status !== "ready") {
-            return {
-              home: { status: "ready", data },
-              discoveryReadDeadline,
-              discoveryPeriodicRefreshAt,
-              discoveryOnReturn: fallback,
-            };
-          }
-          return {
-            ...previous,
-            discoveryReadDeadline,
-            discoveryPeriodicRefreshAt,
-            discoveryOnReturn: data.discovery.ok ? data.discovery : (fallback ?? data.discovery),
-          };
-        });
-      },
-      (error: unknown) => {
-        // A background refresh must not replace a working shell with a boot error.
-        if (!active) return;
-        if (read.publicationRead) read.refresh?.(Date.now());
-        setSnapshot((previous) => {
-          const discoveryReadDeadline = read.freshUntil;
-          const discoveryPeriodicRefreshAt = read.nextPeriodicRefreshAt;
-          if (previous.home.status !== "ready") {
-            return { home: { status: "error", error }, discoveryReadDeadline, discoveryPeriodicRefreshAt };
-          }
-          return {
-            ...previous,
-            discoveryReadDeadline,
-            discoveryPeriodicRefreshAt,
-            discoveryOnReturn: read.returnReadRequested
-              ? unconfirmedDiscovery(previous.discoveryOnReturn ?? previous.home.data.discovery)
-              : previous.discoveryOnReturn,
-          };
-        });
-      },
+    void api.home({ revalidate: !initial, signal: controller?.signal }).then(
+      ({ data, freshUntil }) => settle(data, freshUntil),
+      (error: unknown) => settle(undefined, undefined, error),
     );
-    return () => {
-      active = false;
-    };
-  }, [refresh, returnRead]);
+  }, []);
+
+  const wake = useCallback(
+    (periodic = false) => {
+      const current = latest.current;
+      if (
+        current &&
+        canRefreshDiscovery(
+          current.pending,
+          periodic ? current.nextPeriodicRefreshAt : current.freshUntil,
+          Date.now(),
+          document.visibilityState,
+        )
+      )
+        read(true);
+      return latest.current?.nextPeriodicRefreshAt ?? Infinity;
+    },
+    [read],
+  );
+
+  useEffect(() => {
+    if (!latest.current) read(false);
+    if (!browsing) return;
+    const first = write !== (publication?.write ?? 0);
+    const expires = publication?.freshUntil;
+    if (first || (expires && Date.now() >= expires)) {
+      // Recheck the two public reads once after both advertised lifetimes have elapsed.
+      const next = { write, freshUntil: first ? 0 : Infinity };
+      setPublication(next);
+      const current = latest.current;
+      read(
+        !!current && canRefreshDiscovery(current.pending, current.freshUntil, Date.now(), document.visibilityState),
+        next,
+      );
+    } else wake();
+  }, [browsing, write, publication, read, wake]);
+
+  const { home, discovery, freshUntil, nextPeriodicRefreshAt } = snapshot;
   const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
   const { communityInviteUrl } = parseSiteContent(site);
-  const discovery = discoveryOnReturn ?? (home.status === "ready" ? home.data.discovery : undefined);
   const { discoveryNow, discoveryPoolById } = useDiscoveryPresentation(discovery);
   return {
     home,
-    discoveryNow,
-    discoveryPoolById,
-    discoverySnapshot: { discovery, deadline: discoveryReadDeadline, refresh: requestDiscoveryRefresh },
     site,
     communityInviteUrl,
-    refresh,
+    discoveryNow,
+    discoveryPoolById,
+    discoverySnapshot: { discovery, deadline: freshUntil, refresh: wake },
+    refresh: { publication, seed, wake, nextPeriodicRefreshAt },
     onPublication,
   };
 }

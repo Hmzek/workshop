@@ -85,17 +85,10 @@ export function reconcileSeenSubscriptionVersions(
   const nextSeen: Record<string, string> = {};
   const updatedIds = new Set<string>();
 
-  if (stored === null) {
-    for (const item of items) {
-      nextSeen[item.id] = subscriptionFingerprint(item);
-    }
-    return { nextSeen, updatedIds, changed: true };
-  }
-
-  let changed = false;
+  let changed = stored === null;
   for (const item of items) {
     const current = subscriptionFingerprint(item);
-    const seen = hasOwn(stored, item.id) ? stored[item.id] : undefined;
+    const seen = stored && hasOwn(stored, item.id) ? stored[item.id] : undefined;
     if (seen !== undefined) {
       nextSeen[item.id] = seen;
       if (seen !== current) updatedIds.add(item.id);
@@ -105,35 +98,28 @@ export function reconcileSeenSubscriptionVersions(
     }
   }
 
-  if (Object.keys(stored).length !== Object.keys(nextSeen).length) {
+  if (stored && Object.keys(stored).length !== Object.keys(nextSeen).length) {
     changed = true;
   }
 
   return { nextSeen, updatedIds, changed };
 }
 
-type SubscriptionEdit = { project: ProjectSummary; subscribed: boolean };
-
-// A list response may already include the write. Preserve that position, even if
-// the write receipt arrives later. Removing and then adding is a new position.
-function applySubscription(items: ProjectSummary[], { project, subscribed }: SubscriptionEdit) {
-  if (!subscribed) return items.filter((item) => item.id !== project.id);
-  return items.some((item) => item.id === project.id) ? items : [project, ...items];
-}
-
-// A list can prove the relative order of additions it contains. After a
-// removal and a re-add it may contain the old membership under the same ID,
-// so keep the whole group together until a fresh read can order it.
-export function unrankedAfterRead(
+// A removal invalidates the old list position even if the same ID is added again.
+type Edits<T> = { removed: Set<string>; added: Map<string, T> };
+export function finishSubscriptionRead<T extends { id: string }>(
+  snapshot: T[],
+  { removed, added }: Edits<T>,
   additions: ReadonlySet<string>,
-  items: readonly Pick<ProjectSummary, "id">[],
-  edits: readonly { project: Pick<ProjectSummary, "id">; subscribed: boolean }[],
 ) {
-  const remaining = new Set(additions);
-  if (!edits.some(({ project, subscribed }) => !subscribed && additions.has(project.id))) {
-    for (const item of items) remaining.delete(item.id);
+  const unranked = new Set(additions);
+  if (![...removed].some((id) => additions.has(id))) {
+    for (const row of snapshot) unranked.delete(row.id);
   }
-  return remaining;
+  const kept = snapshot.filter((row) => !removed.has(row.id));
+  const present = new Set(kept.map((row) => row.id));
+  const recent = [...added.values()].filter((row) => !present.has(row.id)).reverse();
+  return { items: [...recent, ...kept], unranked };
 }
 
 export function useSubscribedProjects(
@@ -152,7 +138,7 @@ export function useSubscribedProjects(
       account,
       likes: new Map<string, PendingWrite>(),
       writes: new Map<string, PendingWrite>(),
-      pending: null as SubscriptionEdit[] | null,
+      pending: null as Edits<ProjectSummary> | null,
       unranked: new Set<string>(),
     }),
     [account],
@@ -179,15 +165,15 @@ export function useSubscribedProjects(
     async function readList(reportError?: ReportRequiredError, keepVisible = false) {
       const owner = scope.account;
       if (!owner?.current() || scope.pending) return;
-      const edits: SubscriptionEdit[] = [];
+      const edits: Edits<ProjectSummary> = { removed: new Set(), added: new Map() };
       scope.pending = edits;
       const current = () => scope.pending === edits && owner.current();
       if (!keepVisible) setRead(null);
       try {
         const { items } = await api.subscriptions();
         if (!current()) return;
-        scope.unranked = unrankedAfterRead(scope.unranked, items, edits);
-        const merged = edits.reduce(applySubscription, items);
+        const { items: merged, unranked } = finishSubscriptionRead(items, edits, scope.unranked);
+        scope.unranked = unranked;
         setSnapshot({ scope, items: merged });
         const stored = seenRef.current ?? readSeenSubscriptionVersions(owner.id);
         const { nextSeen, updatedIds, changed } = reconcileSeenSubscriptionVersions(merged, stored);
@@ -221,14 +207,16 @@ export function useSubscribedProjects(
   }, [scope, userId, loadSubscriptions]);
 
   const markSubscriptionSeen = useCallback(
-    (project: SubscriptionTrackable): void => {
-      if (!userId || !account?.current()) return;
-      const fp = subscriptionFingerprint(project);
-      const currentSeen = seenRef.current ?? readSeenSubscriptionVersions(userId) ?? {};
+    (project: SubscriptionTrackable, removed = false): void => {
+      if (!account?.current()) return;
+      const fp = removed ? undefined : subscriptionFingerprint(project);
+      const currentSeen = seenRef.current ?? readSeenSubscriptionVersions(account.id) ?? {};
       if (currentSeen[project.id] !== fp) {
-        const nextSeen = { ...currentSeen, [project.id]: fp };
+        const nextSeen = { ...currentSeen };
+        if (fp === undefined) delete nextSeen[project.id];
+        else nextSeen[project.id] = fp;
         seenRef.current = nextSeen;
-        writeSeenSubscriptionVersions(userId, nextSeen);
+        writeSeenSubscriptionVersions(account.id, nextSeen);
       }
       setUpdatedSubscriptionIds((previous) => {
         if (!previous.has(project.id)) return previous;
@@ -237,15 +225,12 @@ export function useSubscribedProjects(
         return next;
       });
     },
-    [account, userId],
+    [account],
   );
 
   const markAllSubscriptionsSeen = useCallback((): void => {
     if (!userId || !account?.current()) return;
-    const nextSeen: Record<string, string> = {};
-    for (const item of items) {
-      nextSeen[item.id] = subscriptionFingerprint(item);
-    }
+    const { nextSeen } = reconcileSeenSubscriptionVersions(items, null);
     seenRef.current = nextSeen;
     writeSeenSubscriptionVersions(userId, nextSeen);
     setUpdatedSubscriptionIds(new Set());
@@ -259,32 +244,21 @@ export function useSubscribedProjects(
 
   const onSubscriptionChange = useCallback(
     (project: ProjectSummary, subscribed: boolean): void => {
-      const projectId = project.id;
-      const edit = { project, subscribed };
-      scope.pending?.push(edit);
-      if (!subscribed) scope.unranked.delete(projectId);
-      setSnapshot((previous) => ({
-        scope,
-        items: applySubscription(previous?.scope === scope ? previous.items : EMPTY_ITEMS, edit),
-      }));
-      if (subscribed) {
-        markSubscriptionSeen(project);
-      } else {
-        if (userId && seenRef.current && hasOwn(seenRef.current, projectId)) {
-          const nextSeen = { ...seenRef.current };
-          delete nextSeen[projectId];
-          seenRef.current = nextSeen;
-          writeSeenSubscriptionVersions(userId, nextSeen);
-        }
-        setUpdatedSubscriptionIds((previous) => {
-          if (!previous.has(projectId)) return previous;
-          const next = new Set(previous);
-          next.delete(projectId);
-          return next;
-        });
-      }
+      const { id } = project;
+      const edits = scope.pending;
+      if (!subscribed) {
+        scope.unranked.delete(id);
+        edits?.removed.add(id);
+        edits?.added.delete(id);
+      } else if (edits && !edits.added.has(id)) edits.added.set(id, project);
+      setSnapshot((previous) => {
+        const items = previous?.scope === scope ? previous.items : EMPTY_ITEMS;
+        if (!subscribed) return { scope, items: items.filter((row) => row.id !== id) };
+        return items.some((row) => row.id === id) ? previous : { scope, items: [project, ...items] };
+      });
+      markSubscriptionSeen(project, !subscribed);
     },
-    [markSubscriptionSeen, scope, userId],
+    [markSubscriptionSeen, scope],
   );
 
   const writeRelation = useCallback(

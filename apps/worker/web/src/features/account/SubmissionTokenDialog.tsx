@@ -1,5 +1,7 @@
 import { SUBMISSION_TOKEN_DEFAULT_DAYS, SUBMISSION_TOKEN_MAX_DAYS } from "@workshop/domain";
 import { KeyRound, RefreshCcw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { api, formatUserError, type SubmissionTokenMetadata } from "../../api";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -9,9 +11,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useCopyFeedback } from "../../hooks/useCopyFeedback";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { AgentSubmissionLinks, CopyableCodeBlock } from "./AgentSubmissionLinks";
-import { useSubmissionToken } from "./useSubmissionToken";
+
+type TokenLoadState =
+  { kind: "loading" } | { kind: "ready"; token: SubmissionTokenMetadata | null } | { kind: "error"; message: string };
+type TokenAction = "rotate" | "revoke";
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
@@ -29,28 +36,78 @@ function formatDateTime(iso: string | null): string {
 }
 
 export function SubmissionTokenDialog({
+  accountIsCurrent,
   onClose,
   returnFocusSelector,
 }: {
+  accountIsCurrent: () => boolean;
   onClose: () => void;
   returnFocusSelector?: string;
 }) {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const {
-    busy,
-    loadState,
-    isReady,
-    status,
-    expiresInDays,
-    setExpiresInDays,
-    revealedToken,
-    confirmAction,
-    cancelChange,
-    changeToken,
-    loadStatus,
-    bannerError,
-    setActionError,
-  } = useSubmissionToken();
+  const [loadState, setLoadState] = useState<TokenLoadState>({ kind: "loading" });
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [expiresInDays, setExpiresInDays] = useState<number>(SUBMISSION_TOKEN_DEFAULT_DAYS);
+  const [revealedToken, setRevealedToken] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<TokenAction | null>(null);
+  const read = useSessionRequestGuard();
+  const { busy, run } = useAsyncAction(undefined, accountIsCurrent);
+
+  const loadStatus = useCallback(
+    async (preserveActionError = false) => {
+      if (!accountIsCurrent()) return;
+      const request = read.begin();
+      setLoadState({ kind: "loading" });
+      setConfirmAction(null);
+      if (!preserveActionError) setActionError(null);
+      try {
+        const response = await api.submissionToken();
+        if (request.isCurrent() && accountIsCurrent()) setLoadState({ kind: "ready", token: response.token });
+      } catch (err) {
+        if (request.isCurrent() && accountIsCurrent())
+          setLoadState({
+            kind: "error",
+            message: formatUserError(err) || "读取投稿令牌状态失败，请稍后重试。",
+          });
+      }
+    },
+    [read, accountIsCurrent],
+  );
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  const status = loadState.kind === "ready" ? loadState.token : null;
+  const isReady = loadState.kind === "ready";
+
+  function changeToken(action: TokenAction) {
+    if (!isReady || busy) return;
+    if (status && !status.expired && confirmAction !== action) {
+      setConfirmAction(action);
+      return;
+    }
+    return run(async (isCurrent) => {
+      read.invalidate();
+      setActionError(null);
+      setConfirmAction(null);
+      setRevealedToken(null);
+      try {
+        const result =
+          action === "rotate" ? await api.rotateSubmissionToken(expiresInDays) : await api.revokeSubmissionToken();
+        if (!isCurrent()) return;
+        setLoadState({ kind: "ready", token: result ? result.status : null });
+        setRevealedToken(result ? result.token : null);
+      } catch (err) {
+        if (!isCurrent()) return;
+        const operation = action === "rotate" ? "生成或刷新" : "吊销";
+        setActionError(formatUserError(err) || `${operation}投稿令牌失败，请先核对当前状态后重试。`);
+        await loadStatus(true);
+      }
+    });
+  }
+
+  const bannerError = actionError ?? (loadState.kind === "error" ? loadState.message : null);
   const { copy, copyState } = useCopyFeedback(revealedToken);
 
   const handleCopyToken = async (value: string) => {
@@ -187,7 +244,7 @@ export function SubmissionTokenDialog({
             ) : null}
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               {confirmAction ? (
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={cancelChange}>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmAction(null)}>
                   取消
                 </Button>
               ) : null}

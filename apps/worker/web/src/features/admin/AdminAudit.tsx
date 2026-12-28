@@ -46,8 +46,6 @@ const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   editor_pick: "编辑精选",
 };
 
-const AUDIT_ACTION_OPTIONS = AUDIT_ACTIONS;
-
 function auditReason(detail: JsonValue): string | null {
   if (typeof detail !== "object" || detail === null || Array.isArray(detail)) return null;
   const reason = (detail as Record<string, JsonValue>).reason;
@@ -87,7 +85,7 @@ export function AdminAudit({
           onChange={(event) => changeAuditAction(event.target.value)}
         >
           <option value="">全部操作</option>
-          {AUDIT_ACTION_OPTIONS.map((action) => (
+          {AUDIT_ACTIONS.map((action) => (
             <option key={action} value={action}>
               {AUDIT_ACTION_LABELS[action]}
             </option>

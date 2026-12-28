@@ -9,7 +9,6 @@ import type { useAdminSite } from "./useAdminSite";
 
 export function AdminSite({
   load,
-  site,
   communityInviteInput,
   setCommunityInviteInput,
   announcementInput,
@@ -32,7 +31,7 @@ export function AdminSite({
           刷新
         </Button>
       </CardHeading>
-      {site ? <FieldHint>社区邀请链接、站点公告与扩展配置保存后立即生效。</FieldHint> : null}
+      <FieldHint>社区邀请链接、站点公告与扩展配置保存后立即生效。</FieldHint>
 
       <h3 className={ADMIN_SUBHEADING_CLASS}>社区指引与站点公告</h3>
       <FieldLabel className="gap-1.5 font-normal text-muted">

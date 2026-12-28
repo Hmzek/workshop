@@ -57,8 +57,7 @@ function EntryPreview({
 }: Pick<EntryInspectorProps, "bridge" | "bookLabels" | "projectTitleMap" | "onEntryChanged"> & {
   summary: WorldbookManagerEntrySummary;
 }) {
-  const [detail, setDetail] = useState<WorldbookManagerEntryDetail | "changed" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<WorldbookManagerEntryDetail | "changed" | { error: string } | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const { bookName, uid } = summary;
   const identity = worldbookEntryIdentity(summary);
@@ -66,7 +65,6 @@ function EntryPreview({
   useEffect(() => {
     void reloadNonce;
     setDetail(null);
-    setError(null);
     if (!bridge) return;
     let cancelled = false;
     void bridge
@@ -81,7 +79,8 @@ function EntryPreview({
         setDetail(next);
       })
       .catch((reason) => {
-        if (!cancelled) setError(`读取条目详情失败：${formatEntryReadError(formatUserError(reason), bookName, uid)}`);
+        if (!cancelled)
+          setDetail({ error: `读取条目详情失败：${formatEntryReadError(formatUserError(reason), bookName, uid)}` });
       });
     return () => {
       cancelled = true;
@@ -99,10 +98,10 @@ function EntryPreview({
   return (
     <EntryDetailBody
       summary={summary}
-      detail={detail}
+      detail={detail && "error" in detail ? null : detail}
       bookLabels={bookLabels}
-      loading={Boolean(bridge && !detail && !error)}
-      error={error}
+      loading={Boolean(bridge && !detail)}
+      error={detail && "error" in detail ? detail.error : null}
       projectTitleMap={projectTitleMap}
       onRetry={() => setReloadNonce((n) => n + 1)}
     />

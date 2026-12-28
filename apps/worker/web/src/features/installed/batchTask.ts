@@ -5,7 +5,7 @@ type BatchTask =
   | { phase: "closed" }
   | { phase: "ready" }
   | { phase: "running"; progress: BatchOperationProgress }
-  | { phase: "failed"; progress: BatchOperationProgress | null; error: UserFacingError }
+  | { phase: "failed"; progress: BatchOperationProgress; error: UserFacingError }
   | { phase: "finished"; summary: BatchOperationSummary };
 
 type Event =
@@ -31,9 +31,7 @@ export function batchTask(state: BatchTask, event: Event): BatchTask {
     case "progress":
       return state.phase === "running" ? { phase: "running", progress: event.progress } : state;
     case "error":
-      return state.phase === "closed" || state.phase === "finished"
-        ? state
-        : { phase: "failed", error: event.error, progress: "progress" in state ? state.progress : null };
+      return state.phase === "running" ? { phase: "failed", error: event.error, progress: state.progress } : state;
     case "finish":
       return state.phase === "running" ? { phase: "finished", summary: event.summary } : state;
   }

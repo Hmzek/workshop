@@ -18,12 +18,8 @@ export function useProjectNavigation({
   const opener = useRef<HTMLElement | null>(null);
   const lookup = useSessionRequestGuard();
 
-  const previous = useRef({ scope, selected });
-  useLayoutEffect(() => {
-    const last = previous.current;
-    if (last.scope !== scope || last.selected !== selected) lookup.invalidate();
-    previous.current = { scope, selected };
-  }, [lookup, scope, selected]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A lookup belongs to the current page and detail.
+  useLayoutEffect(() => lookup.invalidate, [lookup, scope, selected]);
 
   const openProject = useCallback(
     (project: ProjectSummary, trigger?: HTMLElement | null, origin?: "catalogue") => {

@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { Image as ImageIcon } from "lucide-react";
-import { useLayoutEffect, useMemo, useReducer, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -15,14 +15,12 @@ import {
   WS_STATE,
 } from "../../components/ui/workspace-styles";
 import { useBatchTask } from "../installed/BatchResults";
-import type { BatchInstallOptions, BatchOperationSummary } from "../installed/batchQueue";
-import { resolveWorldbookTarget, type WorldbookGroups } from "../installed/worldbookTarget";
+import type { useInstallation } from "../installed/useInstallation";
 import { projectCoverStyle } from "../projects/projectCoverStyle";
 import { projectDate } from "../projects/projectDate";
 import { BatchInstallDialog } from "./BatchInstallDialog";
-import { emptyBatch, selectedSubscriptions, subscriptionBatch } from "./subscriptionBatch";
 import {
-  filterAndSortSubscriptions,
+  filterSubscriptions,
   SUBSCRIPTION_SORT_OPTIONS,
   type SubscriptionSortKey,
   sortSubscriptions,
@@ -36,27 +34,13 @@ export function Subscriptions({
   onOpen,
   onError,
   subscriptions,
-  installedAvailable = false,
-  installBlock = null,
-  bookGroups,
-  characterName = null,
-  batchCharacter = null,
-  installing = false,
-  onInspect,
-  onBatchInstall,
+  ...install
 }: {
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
   subscriptions: ReturnType<typeof useSubscribedProjects>;
-  installedAvailable?: boolean;
-  installBlock?: string | null;
-  bookGroups: WorldbookGroups;
-  characterName?: string | null;
-  batchCharacter?: string | null;
-  installing?: boolean;
-  onInspect: () => void;
-  onBatchInstall?: (projects: ProjectSummary[], options: BatchInstallOptions) => Promise<BatchOperationSummary>;
-}) {
+} & ReturnType<typeof useInstallation>["subscriptions"]) {
+  const { installedAvailable, installBlock, batchCharacter, installing } = install;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SubscriptionSortKey>("updated");
   const [selectedType, setSelectedType] = useState<string | null>(null);
@@ -75,8 +59,6 @@ export function Subscriptions({
   const loading = readStatus === "loading";
   const error = readError?.message;
 
-  const [form, dispatch] = useReducer(subscriptionBatch, emptyBatch);
-  const [allowOverwriteAnomalies, setAllowOverwriteAnomalies] = useState(false);
   // Request a fresh view before displaying a snapshot left by an earlier visit.
   useLayoutEffect(() => {
     void loadSubscriptions();
@@ -96,14 +78,13 @@ export function Subscriptions({
   }, [selectedType, typeOptions]);
   const visibleItems = useMemo(
     () =>
-      filterAndSortSubscriptions(subscribedItems, {
+      filterSubscriptions(sortedSubscribedItems, {
         search,
         projectType: selectedType,
         onlyUpdated,
-        sort,
         updatedIds,
       }),
-    [subscribedItems, search, selectedType, onlyUpdated, sort, updatedIds],
+    [sortedSubscribedItems, search, selectedType, onlyUpdated, updatedIds],
   );
   const hasActiveFilter = search.trim().length > 0 || selectedType !== null || onlyUpdated;
 
@@ -111,29 +92,6 @@ export function Subscriptions({
     setSearch("");
     setSelectedType(null);
     setOnlyUpdated(false);
-  }
-
-  const target = resolveWorldbookTarget(form.targetWorldbook, form.createWorldbook, bookGroups, characterName, "batch");
-  const selectedProjects = useMemo(
-    () => selectedSubscriptions(sortedSubscribedItems, form.selectedIds),
-    [sortedSubscribedItems, form.selectedIds],
-  );
-
-  function openBatchInstallDialog(): void {
-    dispatch({ type: "open", visible: visibleItems, books: bookGroups });
-    setAllowOverwriteAnomalies(false);
-    batch.show();
-  }
-
-  function startBatchInstall(): void {
-    if (installBlock || !onBatchInstall || batch.running || selectedProjects.length === 0) return;
-    void batch.start(selectedProjects.length, selectedProjects[0]?.title ?? "", (options) =>
-      onBatchInstall(selectedProjects, {
-        ...options,
-        ...target.options,
-        allowOverwriteAnomalies,
-      }),
-    );
   }
 
   const unreadCount = useMemo(
@@ -158,7 +116,7 @@ export function Subscriptions({
         title="我的订阅"
         description="项目有新版本时，可以从这里回到详情继续阅读。"
       >
-        {unreadCount > 0 || (installedAvailable && onBatchInstall && subscribedItems.length > 0) ? (
+        {unreadCount > 0 || (installedAvailable && subscribedItems.length > 0) ? (
           <WorkspaceActions>
             {unreadCount > 0 ? (
               <button
@@ -169,13 +127,13 @@ export function Subscriptions({
                 全部标为已读（{unreadCount}）
               </button>
             ) : null}
-            {installedAvailable && onBatchInstall && subscribedItems.length > 0 ? (
+            {installedAvailable && subscribedItems.length > 0 ? (
               <button
                 type="button"
                 className={WS_PRIMARY_BTN}
                 disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batch.running}
                 title={installBlock ?? undefined}
-                onClick={openBatchInstallDialog}
+                onClick={() => batch.show()}
               >
                 一键批量安装
               </button>
@@ -402,19 +360,10 @@ export function Subscriptions({
 
       {batch.open ? (
         <BatchInstallDialog
-          subscribedItems={sortedSubscribedItems}
-          selectedIds={form.selectedIds}
-          dispatch={dispatch}
-          selectedCount={selectedProjects.length}
-          bookGroups={bookGroups}
-          characterName={characterName}
-          choice={target}
-          allowOverwriteAnomalies={allowOverwriteAnomalies}
-          onAllowOverwriteAnomaliesChange={setAllowOverwriteAnomalies}
-          installBlock={installBlock}
           task={batch}
-          onStart={startBatchInstall}
-          onInspect={onInspect}
+          subscribedItems={sortedSubscribedItems}
+          visible={visibleItems}
+          install={install}
         />
       ) : null}
     </section>

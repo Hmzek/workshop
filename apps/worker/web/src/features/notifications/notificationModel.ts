@@ -41,7 +41,6 @@ export const NOTIFICATION_CATEGORIES: readonly NotificationCategoryDefinition[] 
   },
 ] as const;
 
-const CATEGORY_IDS = new Set<string>(NOTIFICATION_CATEGORIES.map((category) => category.id));
 const CATEGORY_BY_ID = new Map<NotificationCategoryId, NotificationCategoryDefinition>(
   NOTIFICATION_CATEGORIES.map((category) => [category.id, category]),
 );
@@ -177,13 +176,7 @@ function resolveBrowserStorage(storage?: StorageLike | null): StorageLike | null
 
 function normalizeMutedDotCategories(input: unknown): NotificationCategoryId[] {
   if (!Array.isArray(input)) return [];
-  const seen = new Set<NotificationCategoryId>();
-  for (const value of input) {
-    if (typeof value === "string" && CATEGORY_IDS.has(value)) {
-      seen.add(value as NotificationCategoryId);
-    }
-  }
-  return NOTIFICATION_CATEGORIES.map((category) => category.id).filter((id) => seen.has(id));
+  return NOTIFICATION_CATEGORIES.map((category) => category.id).filter((id) => input.includes(id));
 }
 
 export function readMutedDotCategories(userId: string, storage?: StorageLike | null): NotificationCategoryId[] {
@@ -514,11 +507,10 @@ export function readAffectsCategory(read: NotificationRead, category: Notificati
 // A GET can start on either side of a read receipt. Replay only writes it overlaps,
 // using the same category and creation cutoff as the request, including on later pages.
 export function reconcileNotificationPage(
-  items: NotificationItem[],
+  items: readonly NotificationItem[],
   filter: NotificationFilter,
-  reads: ReadonlySet<NotificationRead>,
+  reads: Iterable<NotificationRead>,
 ): NotificationItem[] {
-  if (!reads.size) return items;
   const next: NotificationItem[] = [];
   for (const item of items) {
     let readAt = item.readAt;
@@ -571,21 +563,12 @@ export function applyOptimisticReadIds(
   changedKinds: NotificationKind[];
 } {
   const targetSet = new Set(targetIds);
-  const changedItems = items.filter((item) => targetSet.has(item.id) && item.readAt === null);
-  if (changedItems.length === 0) {
-    return {
-      items: [...items],
-      unreadCount,
-      unreadByKind: unreadByKind ? { ...unreadByKind } : undefined,
-      changedIds: [],
-      changedKinds: [],
-    };
-  }
-  const changedIdSet = new Set(changedItems.map((item) => item.id));
-  const nextItems =
-    filter === "unread"
-      ? items.filter((item) => !changedIdSet.has(item.id))
-      : items.map((item) => (changedIdSet.has(item.id) ? { ...item, readAt: readAtIso } : item));
+  const changedItems = items.filter((item) => targetSet.has(item.id) && !item.readAt);
+  const changedIds = changedItems.map((item) => item.id);
+  const changedKinds = [...new Set(changedItems.map((item) => item.kind))];
+  const nextItems = reconcileNotificationPage(items, filter, [
+    { ids: new Set(changedIds), kinds: changedKinds, readAt: readAtIso },
+  ]);
 
   let nextByKind: UnreadNotificationsByKind | undefined;
   if (unreadByKind) {
@@ -601,23 +584,8 @@ export function applyOptimisticReadIds(
     items: nextItems,
     unreadCount: Math.max(0, unreadCount - changedItems.length),
     unreadByKind: nextByKind,
-    changedIds: changedItems.map((item) => item.id),
-    changedKinds: [...new Set(changedItems.map((item) => item.kind))],
-  };
-}
-
-export function applyOptimisticRead(
-  items: readonly NotificationItem[],
-  unreadCount: number,
-  targetId: string,
-  filter: NotificationFilter,
-  readAtIso: string,
-): { items: NotificationItem[]; unreadCount: number; changed: boolean } {
-  const result = applyOptimisticReadIds(items, unreadCount, undefined, [targetId], filter, readAtIso);
-  return {
-    items: result.items,
-    unreadCount: result.unreadCount,
-    changed: result.changedIds.length > 0,
+    changedIds,
+    changedKinds,
   };
 }
 
@@ -630,32 +598,17 @@ export function applyOptimisticReadAll(
     unreadByKind?: UnreadNotificationsByKind;
     kinds?: readonly NotificationKind[];
   },
-): {
-  items: NotificationItem[];
-  unreadCount: number;
-  unreadByKind: UnreadNotificationsByKind | undefined;
-} {
-  const kinds = options?.kinds;
-  if (!kinds || kinds.length === 0) {
-    return {
-      items:
-        filter === "unread" ? [] : items.map((item) => (item.readAt === null ? { ...item, readAt: readAtIso } : item)),
-      unreadCount: 0,
-      unreadByKind: options?.unreadByKind ? {} : undefined,
-    };
-  }
-
-  const kindSet = new Set<NotificationKind>(kinds);
-  const nextItems =
-    filter === "unread"
-      ? items.filter((item) => !kindSet.has(item.kind))
-      : items.map((item) => (item.readAt === null && kindSet.has(item.kind) ? { ...item, readAt: readAtIso } : item));
+) {
+  const kinds = options?.kinds?.length ? options.kinds : undefined;
+  const read = { before: items[0]?.createdAt ?? readAtIso, kinds, readAt: readAtIso };
+  const nextItems = reconcileNotificationPage(items, filter, [read]);
+  if (!kinds) return { read, items: nextItems, unreadCount: 0, unreadByKind: options?.unreadByKind ? {} : undefined };
 
   let nextByKind: UnreadNotificationsByKind | undefined;
   let removedFromByKind = 0;
   if (options?.unreadByKind) {
     nextByKind = { ...options.unreadByKind };
-    for (const kind of kindSet) {
+    for (const kind of kinds) {
       removedFromByKind += nextByKind[kind] ?? 0;
       delete nextByKind[kind];
     }
@@ -666,6 +619,7 @@ export function applyOptimisticReadAll(
     : 0;
 
   return {
+    read,
     items: nextItems,
     unreadCount: nextUnreadCount,
     unreadByKind: nextByKind,

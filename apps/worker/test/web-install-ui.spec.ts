@@ -11,14 +11,19 @@ import type {
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
-import { filterConflictCandidates, toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
+import { runBatchQueue } from "../web/src/features/installed/batchQueue";
+import {
+  filterConflictCandidates,
+  initialConflictSelection,
+  toConfirmConflictOptions,
+} from "../web/src/features/installed/conflictSelection";
 import {
   displayRepairText,
   installedCopyChoices,
   installReviewMode,
   matchesInstallIntent,
   previewNotices,
+  previewOperations,
 } from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
@@ -319,7 +324,7 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
         worldbookTarget: false,
         create: false,
         isTargetAlreadyBound: true,
-        conflictSelection: {},
+        conflictSelection: [],
         onToggleConflict: () => {},
         onSetAllAutoConflicts: () => {},
       }),
@@ -693,7 +698,6 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
         search: "",
         status: "all",
         workshopOnly: true,
-        projectId: null,
       }).map((item) => item.id),
     ).toEqual(["rx-unmanaged"]);
   });
@@ -757,7 +761,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
           worldbookTarget: false,
           create: false,
           isTargetAlreadyBound: true,
-          conflictSelection: {},
+          conflictSelection: [],
           onToggleConflict: () => {},
           onSetAllAutoConflicts: () => {},
           projectTitleMap,
@@ -779,8 +783,8 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
   });
 
   it("omits overwriteDuplicateTokens when unchecked, sends checked tokens, and merges cleanly with conflict selections", () => {
-    expect(toConfirmConflictOptions(duplicatePreview, {}, new Set())).toBeUndefined();
-    expect(toConfirmConflictOptions(duplicatePreview, {}, new Set(["tok-known"]))).toEqual({
+    expect(toConfirmConflictOptions(duplicatePreview, [], new Set())).toBeUndefined();
+    expect(toConfirmConflictOptions(duplicatePreview, [], new Set(["tok-known"]))).toEqual({
       overwriteDuplicateTokens: ["tok-known"],
     });
 
@@ -798,9 +802,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
         },
       ],
     };
-    const conflictSelection = {
-      "0:worldbook:主世界书\x007": { entryKind: "worldbook" as const, location: "主世界书", uid: 7, ruleIndex: 0 },
-    };
+    const conflictSelection = initialConflictSelection(withConflictPlan);
     expect(toConfirmConflictOptions(withConflictPlan, conflictSelection, new Set())).toEqual({
       disableConflictTargets: [{ entryKind: "worldbook", location: "主世界书", uid: 7, ruleIndex: 0 }],
     });
@@ -824,17 +826,23 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       ...duplicatePreview,
       anomalies: undefined,
     };
-    const step = await confirmBatchPreview(
+    const result = await runBatchQueue(
+      [
+        {
+          id: "P",
+          title: "作品",
+          project: "P",
+          target: { targetWorldbook: " 主世界书", targetCharacter: "主角.png", allowOverwriteAnomalies: true },
+        },
+      ],
       {
-        preview: vi.fn(),
-        cancel,
-        confirm,
+        ...previewOperations({ preview: async () => previewOnlyCollision, cancel, confirm }, () => null),
+        load: async (id) => ({ project: { id, version: "1" }, files: { worldbook: "[]", regex: "[]" } }),
+        isCancelled: () => false,
+        onCompleted: vi.fn(),
       },
-      previewOnlyCollision,
-      { allowedAnomalyKinds: "all" },
     );
-
-    expect(step).toEqual({
+    expect(result.skipped[0]).toMatchObject({
       status: "skipped",
       detail: "检测到与其他已安装作品同名的条目冲突，请单独预览并确认是否覆盖。",
     });

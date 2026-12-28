@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, subscribeSessionChange } from "./api";
+import { DeferredView } from "./components/DeferredView";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
@@ -11,12 +12,14 @@ import { Discovery } from "./features/catalogue/Discovery";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { type HomeLoadState, useWorkshopHome } from "./features/catalogue/useWorkshopHome";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
+import { InstalledWorkspace } from "./features/installed/InstalledWorkspace";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstallation } from "./features/installed/useInstallation";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
+import { useCoverWrites } from "./features/projects/authoring/useCoverWrites";
 import { useDetailExitState } from "./features/projects/useDetailExitState";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
@@ -24,7 +27,6 @@ import { useRelationAccount, useSubscribedProjects } from "./features/subscripti
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
-import { useAgentToolControls } from "./shell/useAgentToolControls";
 import { useInboxNavigation } from "./shell/useInboxNavigation";
 import { useProjectNavigation } from "./shell/useProjectNavigation";
 import { useHomeErrorSync, useWorkshopFeedback } from "./shell/useWorkshopFeedback";
@@ -34,8 +36,32 @@ import { WorkshopGlobalDialogs } from "./shell/WorkshopGlobalDialogs";
 import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
-import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
 import { REVIEWER_VIEWS } from "./shell/workshopPage";
+
+const CreateProject = lazy(() =>
+  import("./features/projects/CreateProject").then((module) => ({ default: module.CreateProject })),
+);
+const MyProjects = lazy(() =>
+  import("./features/projects/MyProjects").then((module) => ({ default: module.MyProjects })),
+);
+const ReviewWorkbench = lazy(() =>
+  import("./features/review/ReviewWorkbench").then((module) => ({ default: module.ReviewWorkbench })),
+);
+const AdminTools = lazy(() => import("./features/admin/AdminTools").then((module) => ({ default: module.AdminTools })));
+const OfficialToolbox = lazy(() =>
+  import("./features/toolbox/OfficialToolbox").then((module) => ({ default: module.OfficialToolbox })),
+);
+const Subscriptions = lazy(() =>
+  import("./features/subscriptions/Subscriptions").then((module) => ({ default: module.Subscriptions })),
+);
+const CollectionsDirectory = lazy(() =>
+  import("./features/collections/CollectionsDirectory").then((module) => ({ default: module.CollectionsDirectory })),
+);
+
+// Cover receipts survive workspace changes, but not leaving the normal site.
+function WorkspaceLifetime({ render }: { render: (writes: ReturnType<typeof useCoverWrites>) => ReactNode }) {
+  return render(useCoverWrites());
+}
 
 const ProjectDetail = lazy(() =>
   import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
@@ -188,6 +214,7 @@ function WorkshopApp() {
   } = nav;
   const { openExternalUrl, bindHostBridge, openLink } = useExternalUrlOpener(setNotice);
   const {
+    accountIsCurrent,
     identity,
     me,
     canAuthor,
@@ -198,6 +225,7 @@ function WorkshopApp() {
     policyDialogOpen,
     setPolicyDialogOpen,
     completePolicy,
+    policyReceipt,
     authInviteHint,
     loginError,
     dismissLoginError,
@@ -208,6 +236,7 @@ function WorkshopApp() {
     refreshMe,
     sessionError,
   } = useWorkshopSession({
+    dismissToast,
     embedded,
     setNotice,
     resetAuthView,
@@ -215,7 +244,19 @@ function WorkshopApp() {
   });
   const logout = () => void requestLogout(endSession);
   const isBanned = Boolean(me?.banned);
-  const agentTools = useAgentToolControls(me, view, setView);
+  const [openSkill, setOpenSkill] = useState(false);
+  const [tokenTarget, setTokenTarget] = useState<{ current: () => boolean; selector?: string } | null>(null);
+  const userId = isBanned ? undefined : me?.id;
+  useEffect(() => {
+    if (tokenTarget && (!userId || tokenTarget.current !== accountIsCurrent)) setTokenTarget(null);
+  }, [userId, tokenTarget, accountIsCurrent]);
+  useEffect(() => {
+    if (view !== "toolbox") setOpenSkill(false);
+  }, [view]);
+  const openSubmissionToken = (selector?: string) => {
+    if (userId && accountIsCurrent?.()) setTokenTarget({ current: accountIsCurrent, selector });
+  };
+  const openAgentSkill = () => void setView("toolbox", () => setOpenSkill(true));
   const enabled = view === "browse" && !isBanned && !direct;
   const { home, discoverySnapshot, discoveryNow, discoveryPoolById, site, communityInviteUrl, refresh, onPublication } =
     useWorkshopHome(enabled);
@@ -274,19 +315,18 @@ function WorkshopApp() {
       apply?.();
     });
   };
-  const { inboxOpen, setInboxOpen, inbox, handleCompletePolicy, handleEditProject, handleInboxNavigate } =
-    useInboxNavigation({
-      me,
-      unreadNotificationsCount,
-      unreadNotificationsByKind,
-      completePolicy,
-      reviewer,
-      detail,
-      setView,
-      openAuthorProject: nav.openAuthorProject,
-      setNotice,
-      readDetailExitState,
-    });
+  const { inboxOpen, setInboxOpen, inbox, handleEditProject, handleInboxNavigate } = useInboxNavigation({
+    identity,
+    unreadNotificationsCount,
+    unreadNotificationsByKind,
+    policyReceipt,
+    reviewer,
+    detail,
+    setView,
+    openAuthorProject: nav.openAuthorProject,
+    setNotice,
+    readDetailExitState,
+  });
 
   const unavailableNotice = renderUnavailableNotice(home, installedAvailable);
   if (unavailableNotice) return unavailableNotice;
@@ -303,16 +343,151 @@ function WorkshopApp() {
     </dialog>
   );
 
-  if (me?.banned) {
+  if (me?.banned && identity) {
     return (
       <div className={`${shellClass} authenticated`}>
         {logoutProgress}
         {loginError && <InlineErrorBanner error={loginError} onDismiss={dismissLoginError} />}
-        <BannedAccountView user={me} onLogout={logout} />
+        <BannedAccountView key={identity.generation} accountIsCurrent={identity.current} user={me} onLogout={logout} />
       </div>
     );
   }
 
+  function reportSuccess(message: string) {
+    setNotice(message);
+    setError(null);
+  }
+
+  function renderWorkspace(coverWrites: ReturnType<typeof useCoverWrites>) {
+    if (view === "toolbox") {
+      return (
+        <DeferredView title="官方工具">
+          <OfficialToolbox
+            openSkill={openSkill}
+            canManageToken={!!userId}
+            onOpenSubmissionToken={userId ? () => openSubmissionToken() : undefined}
+          />
+        </DeferredView>
+      );
+    }
+    if (view === "collections") {
+      return (
+        <DeferredView key="collections" title="合集目录">
+          <CollectionsDirectory
+            onOpenCollection={(value) => browseWith(() => setCollection(value))}
+            onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
+            onError={setError}
+          />
+        </DeferredView>
+      );
+    }
+    if (view === "create" && identity) {
+      return (
+        <DeferredView key="create" title="新建项目">
+          <CreateProject
+            key={identity.generation}
+            uploadCoverFile={coverWrites.upload}
+            authorId={identity.user.id}
+            accountIsCurrent={identity.current}
+            canAuthor={canAuthor}
+            communityInviteUrl={communityInviteUrl}
+            onDirtyChange={onDirtyChange}
+            onCreated={(id) => {
+              if (identity.current()) nav.openAuthorProject(id);
+            }}
+            onCancel={() => void setView("projects")}
+            onOpenAgentSkill={openAgentSkill}
+            onOpenSubmissionToken={userId ? () => openSubmissionToken() : undefined}
+            onError={setError}
+            onNotice={setNotice}
+          />
+        </DeferredView>
+      );
+    }
+    return view === "projects" && identity ? (
+      <DeferredView key="projects" title="我的项目">
+        <MyProjects
+          key={identity.generation}
+          accountIsCurrent={identity.current}
+          coverWrites={coverWrites}
+          canAuthor={canAuthor}
+          communityInviteUrl={communityInviteUrl}
+          onDirtyChange={onDirtyChange}
+          initialSelection={nav.editorRequest}
+          onInitialSelectionConsumed={nav.consumeEditorRequest}
+          onPublication={onPublication}
+          onPendingSubmissionResolved={() => void inbox.refreshUnread(true)}
+          onCreate={() => void setView("create")}
+          onOpenAgentSkill={openAgentSkill}
+          onPreview={openProject}
+          onError={setError}
+          onNotice={reportSuccess}
+        />
+      </DeferredView>
+    ) : view === "subs" && identity ? (
+      <DeferredView key="subs" title="我的订阅">
+        <Subscriptions
+          key={identity.generation}
+          subscriptions={subscriptions}
+          {...installation.subscriptions}
+          onOpen={openProject}
+          onError={setError}
+        />
+      </DeferredView>
+    ) : view === "admin" && reviewer && identity ? (
+      <DeferredView key="admin" title="审核面板">
+        <ReviewWorkbench
+          key={identity.generation}
+          accountIsCurrent={identity.current}
+          onOpenProject={detail.openProjectById}
+          onDirtyChange={onDirtyChange}
+          onError={setError}
+          onNotice={reportSuccess}
+        />
+      </DeferredView>
+    ) : view === "tools" && reviewer && identity ? (
+      <DeferredView key="tools" title="管理工具">
+        <AdminTools
+          key={identity.generation}
+          accountIsCurrent={identity.current}
+          actor={identity.user}
+          onOpenProject={detail.openProjectById}
+          onError={setError}
+          onNotice={reportSuccess}
+        />
+      </DeferredView>
+    ) : view === "installed" && (installation.workspace.available || import.meta.env.DEV) ? (
+      <InstalledWorkspace
+        key="installed"
+        state={installation.workspace}
+        onDirtyChange={onDirtyChange}
+        onOpenProject={openProject}
+        onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
+        onReinstall={() => void setView("browse")}
+        isMobile={isMobile}
+      />
+    ) : (
+      <WorkshopCatalogue
+        accountIsCurrent={identity?.current}
+        catalogue={catalogue}
+        isMobile={isMobile}
+        onOpenMobileFilters={() => setSidebarOpen(true)}
+        me={me}
+        discoveryPoolById={discoveryPoolById}
+        subscriptions={subscriptions}
+        {...installation.projectActions}
+        installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
+        onLogin={login}
+        onEditProject={handleEditProject}
+        setError={setError}
+        pushToast={pushToast}
+        onOpenProject={(project, trigger) => openProject(project, trigger, "catalogue")}
+        onDiscordPrompt={setDiscordPrompt}
+      />
+    );
+  }
+
+  const collapsedDesktop = sidebarCollapsed || view !== "browse";
   const shell = (
     <div className={`${shellClass}${me ? " authenticated" : ""}`}>
       {!direct ? (
@@ -330,7 +505,7 @@ function WorkshopApp() {
             me={me}
             unreadNotificationsCount={inbox.badgeUnreadCount}
             onOpenInbox={() => setInboxOpen(true)}
-            onOpenSubmissionToken={agentTools.openSubmissionTokenDialog}
+            onOpenSubmissionToken={openSubmissionToken}
             pendingPolicyUser={pendingPolicyUser}
             onOpenPolicy={() => setPolicyDialogOpen(true)}
             onOpenHelpDialog={setHelpDialog}
@@ -341,12 +516,10 @@ function WorkshopApp() {
             installedAvailable={installedAvailable}
             installedUpdateCount={installedUpdateCount}
             subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
-            showDesktopSidebar={view === "browse"}
-            sidebarCollapsed={sidebarCollapsed}
             onToggleDesktopSidebar={() => setSidebarCollapsed((prev) => !prev)}
           />
 
-          {isMobile && sidebarOpen ? (
+          {sidebarOpen ? (
             <MobileSidebarBackdrop
               onClose={() => {
                 setSidebarOpen(false);
@@ -359,7 +532,7 @@ function WorkshopApp() {
       <div
         className={clsx(
           "min-w-0 lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
-          direct || sidebarCollapsed || view !== "browse"
+          direct || collapsedDesktop
             ? "lg:grid-cols-[minmax(0,1fr)]"
             : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
         )}
@@ -368,7 +541,7 @@ function WorkshopApp() {
           <WorkshopSidebar
             {...nav}
             {...catalogue}
-            collapsedDesktop={sidebarCollapsed || view !== "browse"}
+            collapsedDesktop={collapsedDesktop}
             onCollapseDesktop={() => setSidebarCollapsed(true)}
             me={me}
             reviewer={reviewer}
@@ -380,7 +553,7 @@ function WorkshopApp() {
 
         <main
           className="w-full min-w-0 [--workshop-main-pt:14px] [--workshop-main-px:14px] [--workshop-main-pb:32px] max-[820px]:[--workshop-main-pt:12px] max-[820px]:[--workshop-main-px:12px] max-[820px]:[--workshop-main-pb:28px] max-sm:[--workshop-main-pt:10px] max-sm:[--workshop-main-px:10px] max-sm:[--workshop-main-pb:28px] lg:[--workshop-main-pt:24px] lg:[--workshop-main-px:clamp(20px,1.6vw,32px)] lg:[--workshop-main-pb:56px] min-[1600px]:[--workshop-main-pt:28px] min-[1600px]:[--workshop-main-pb:64px] pt-[var(--workshop-main-pt)] px-[var(--workshop-main-px)] pb-[var(--workshop-main-pb)]"
-          inert={isMobile && sidebarOpen}
+          inert={sidebarOpen}
         >
           <WorkshopMessages
             site={site}
@@ -409,59 +582,12 @@ function WorkshopApp() {
             </div>
           ) : null}
 
-          {!direct ? (
-            <WorkshopWorkspaces
-              view={view}
-              onDirtyChange={onDirtyChange}
-              identity={identity}
-              canAuthor={canAuthor}
-              communityInviteUrl={communityInviteUrl}
-              editorRequest={nav.editorRequest}
-              openAuthorProject={nav.openAuthorProject}
-              consumeEditorRequest={nav.consumeEditorRequest}
-              initialToolSelection={agentTools.initialToolSelection}
-              onClearInitialToolSelection={agentTools.clearInitialToolSelection}
-              onOpenAgentSkill={agentTools.openAgentSkillTool}
-              onOpenSubmissionToken={() => agentTools.openSubmissionTokenDialog()}
-              setView={setView}
-              setError={setError}
-              setNotice={setNotice}
-              subscriptions={subscriptions}
-              onOpenProject={openProject}
-              onOpenProjectById={detail.openProjectById}
-              reviewer={reviewer}
-              installedWorkspace={installation.workspace}
-              subscriptionInstall={installation.subscriptions}
-              onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
-              isMobile={isMobile}
-              onPublication={onPublication}
-              onPendingSubmissionResolved={() => void inbox.refreshUnread(true)}
-              onOpenCollection={(value) => browseWith(() => setCollection(value))}
-              onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
-            >
-              <WorkshopCatalogue
-                catalogue={catalogue}
-                isMobile={isMobile}
-                onOpenMobileFilters={() => setSidebarOpen(true)}
-                me={me}
-                discoveryPoolById={discoveryPoolById}
-                subscriptions={subscriptions}
-                {...installation.projectActions}
-                installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
-                onLogin={login}
-                onEditProject={handleEditProject}
-                setError={setError}
-                pushToast={pushToast}
-                onOpenProject={(project, trigger) => openProject(project, trigger, "catalogue")}
-                onDiscordPrompt={setDiscordPrompt}
-              />
-            </WorkshopWorkspaces>
-          ) : null}
+          {!direct ? <WorkspaceLifetime render={renderWorkspace} /> : null}
 
           {selected ? (
             <DeferredView key="project-detail" title="项目详情">
               <ProjectDetail
-                key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
+                key={selected.id}
                 surface={direct ? "page" : standalone ? "overlay" : "embedded"}
                 published={published}
                 interactions={interactions}
@@ -478,7 +604,6 @@ function WorkshopApp() {
                 onError={setError}
                 relations={subscriptions}
                 installationScan={host.context?.installationScan ?? null}
-                loggedIn={Boolean(me)}
                 currentUser={me}
                 installBlock={host.installBlock}
                 opener={detail.opener}
@@ -489,11 +614,12 @@ function WorkshopApp() {
       </div>
 
       <WorkshopGlobalDialogs
+        accountIsCurrent={accountIsCurrent}
         policyDialogOpen={policyDialogOpen}
         setPolicyDialogOpen={setPolicyDialogOpen}
         pendingPolicyUser={pendingPolicyUser}
         policyState={policyState}
-        completePolicy={handleCompletePolicy}
+        completePolicy={completePolicy}
         logout={logout}
         discordPrompt={discordPrompt}
         setDiscordPrompt={setDiscordPrompt}
@@ -502,9 +628,9 @@ function WorkshopApp() {
         inboxOpen={inboxOpen}
         setInboxOpen={setInboxOpen}
         inbox={inbox}
-        tokenDialogOpen={agentTools.tokenDialogOpen}
-        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
-        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
+        tokenDialogOpen={!!tokenTarget && tokenTarget.current === accountIsCurrent}
+        tokenDialogReturnFocusSelector={tokenTarget?.selector}
+        onCloseSubmissionToken={() => setTokenTarget(null)}
         isReviewer={reviewer}
         onInboxNavigate={handleInboxNavigate}
         changelog={changelog}

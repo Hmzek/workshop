@@ -2,24 +2,19 @@ import type { RegexManagerSnapshot, RegexManagerSummary } from "@workshop/contra
 import { hasWorkshopRegexPrefix } from "@workshop/domain";
 import { clsx } from "clsx";
 import { AlertTriangle, Info, RefreshCcw, RotateCcw, Save, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatUserErrorDetail, type UserFacingError } from "../../api";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
-import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import { useLocalToggles } from "./useLocalToggles";
 import {
-  applyPendingRegexToggles,
-  applyRegexToggleResultToLocalState,
-  buildRegexTogglePayload,
   detectActiveRegexConflicts,
   filterRegexSummaries,
-  reconcilePendingRegexToggle,
-  toggleSaveFeedback,
-  trackToggleWrite,
+  projectToggles,
+  reconcilePendingToggle,
   uniqueToggleTargets,
 } from "./worldbookManagerModel";
 
@@ -176,7 +171,6 @@ function RegexRow({
 export interface RegexInitialFilter {
   search?: string;
   workshopOnly?: boolean;
-  nonce: number;
 }
 
 // A manual refresh can reach the new card before the next host context does.
@@ -212,55 +206,32 @@ export function RegexManagerTab({
   initialFilter?: RegexInitialFilter | null;
   onClearInitialFilter?: () => void;
   onDirtyChange: (dirty: boolean) => void;
-  onHostMutated: () => void;
+  onHostMutated: (uncertain: boolean) => void;
   onReconnect: () => void;
 }) {
   const confirm = useConfirm();
-  const [snapshot, setSnapshot] = useState<RegexManagerSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { snapshot, pending, setPending, load, commit, loading, saving, busy, error, saveNotice, setSaveNotice } =
+    useLocalToggles<RegexManagerSnapshot>(bridge, onDirtyChange, onHostMutated);
   const [cardCheck, setCardCheck] = useState<"probe" | "refresh" | null>(null);
-  const busy = loading || saving || !bridge;
-  const [error, setError] = useState<UserFacingError | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
   const [workshopOnly, setWorkshopOnly] = useState(false);
-  const [pending, setPending] = useState<Map<string, boolean>>(() => new Map());
-  const loadSeqRef = useRef(0);
-  const handledFilterNonce = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!initialFilter || initialFilter.nonce === handledFilterNonce.current) return;
-    handledFilterNonce.current = initialFilter.nonce;
+    if (!initialFilter) return;
     onClearInitialFilter?.();
     setSearch(initialFilter.search ?? "");
     setWorkshopOnly(Boolean(initialFilter.workshopOnly));
     setStatusFilter("all");
   }, [initialFilter, onClearInitialFilter]);
 
-  useReportDirtyState(pending.size > 0, onDirtyChange);
-
   const loadSnapshot = useCallback(async () => {
     if (!bridge) return;
-    const seq = ++loadSeqRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await bridge.snapshotRegexes();
-      if (seq !== loadSeqRef.current) return;
-      setSnapshot(next);
-      setSaveNotice(null);
-      setCardCheck(null);
-      setPending(new Map());
-      if (characterAvatar !== undefined && next.character !== characterAvatar) onReconnect();
-    } catch (reason) {
-      if (seq !== loadSeqRef.current) return;
-      setError(formatUserErrorDetail(reason));
-    } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
-    }
-  }, [bridge, characterAvatar, onReconnect]);
+    const next = await load(() => bridge.snapshotRegexes());
+    if (!next) return;
+    setCardCheck(null);
+    if (characterAvatar !== undefined && next.character !== characterAvatar) onReconnect();
+  }, [bridge, characterAvatar, onReconnect, load]);
 
   useEffect(() => {
     // Reconnecting must not reload over a draft or a save receipt.
@@ -299,16 +270,13 @@ export function RegexManagerTab({
 
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
   const targets = useMemo(() => uniqueToggleTargets(baseCharRegexes), [baseCharRegexes]);
-  const effectiveCharRegexes = useMemo(
-    () => applyPendingRegexToggles(baseCharRegexes, pending),
-    [baseCharRegexes, pending],
+  const { rows: effectiveCharRegexes, changes } = useMemo(
+    () => projectToggles(baseCharRegexes, pending, targets),
+    [baseCharRegexes, pending, targets],
   );
   const globalRegexes = snapshot?.globalRegexes ?? [];
 
-  const filters = useMemo(
-    () => ({ search, status: statusFilter, workshopOnly, projectId: null }),
-    [search, statusFilter, workshopOnly],
-  );
+  const filters = useMemo(() => ({ search, status: statusFilter, workshopOnly }), [search, statusFilter, workshopOnly]);
   const filteredCharRegexes = useMemo(
     () => filterRegexSummaries(effectiveCharRegexes, filters),
     [effectiveCharRegexes, filters],
@@ -320,56 +288,16 @@ export function RegexManagerTab({
     [effectiveCharRegexes, globalRegexes],
   );
 
-  async function handleSave(): Promise<void> {
-    if (!snapshot?.character || editingDisabled) return;
-    const changes = buildRegexTogglePayload(baseCharRegexes, pending);
-    if (changes.length === 0) return;
-    const seq = ++loadSeqRef.current;
-    setSaving(true);
-    setError(null);
-    setSaveNotice(null);
-    try {
-      const result = await trackToggleWrite(bridge.toggleCharacterRegexes(snapshot.character, changes), onHostMutated);
-      const reconciled = applyRegexToggleResultToLocalState(snapshot, pending, result);
-      if (seq === loadSeqRef.current) {
-        const feedback = toggleSaveFeedback(result);
-        setSaveNotice(feedback.notice);
-        setError(feedback.error);
-        setSnapshot(reconciled.nextSnapshot);
-        setPending(reconciled.nextPending);
-      }
-      try {
-        const refreshed = await bridge.snapshotRegexes();
-        if (seq !== loadSeqRef.current) return;
-        // A save is bound to one card. The follow-up read can reach a new
-        // card, even one with identical rules. Only an explicit refresh may
-        // replace the old receipt and any unresolved edits with that card.
-        if (refreshed.character !== snapshot.character) {
-          // Successful writes already triggered a context request via onHostMutated.
-          setCardCheck(result.updated.length || result.failures.length ? "refresh" : "probe");
-          return;
-        }
-        if (reconciled.nextPending.size) {
-          const current = uniqueToggleTargets(refreshed.characterRegexes);
-          for (const id of reconciled.nextPending.keys()) {
-            if (!current.has(id) || current.get(id)?.scriptName !== targets.get(id)?.scriptName) {
-              setCardCheck("refresh");
-              return;
-            }
-          }
-        }
-        setSnapshot(refreshed);
-      } catch (refreshReason) {
-        if (seq !== loadSeqRef.current) return;
-        setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);
-      }
-    } catch (reason) {
-      if (seq !== loadSeqRef.current) return;
-      const error = formatUserErrorDetail(reason);
-      setError({ ...error, message: `${error.message} 请点击「刷新正则列表」核对最新状态。` });
-    } finally {
-      setSaving(false);
-    }
+  async function handleSave() {
+    const card = snapshot?.character;
+    if (!card || editingDisabled || !bridge || !changes.length) return;
+    setCardCheck(
+      await commit(
+        pending,
+        () => bridge.toggleCharacterRegexes(card, changes),
+        () => bridge.snapshotRegexes(),
+      ),
+    );
   }
 
   if (!bridge && !snapshot) return null;
@@ -567,7 +495,7 @@ export function RegexManagerTab({
                     projectTitleMap={projectTitleMap}
                     onToggle={(enabled) => {
                       setSaveNotice(null);
-                      setPending((prev) => reconcilePendingRegexToggle(baseCharRegexes, prev, item.id, enabled));
+                      setPending((prev) => reconcilePendingToggle(baseCharRegexes, prev, [{ id: item.id, enabled }]));
                     }}
                   />
                 ))}

@@ -495,7 +495,7 @@ function DiscoveryBrowser({
   const updatedDate = projectDate(project.updatedAt).full;
   const hasRecommendations = project.recommendations.length > 0;
   const pool = visibleDiscoveryPool(project, now);
-  const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
+  const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 3);
 
   function cancelEnterRaf(): void {
     if (!enterRafRef.current) return;
@@ -732,7 +732,7 @@ function DiscoveryBrowser({
                   <span className={projectTypeBadgeClass(project.projectType)} data-type={project.projectType}>
                     {project.projectType}
                   </span>
-                  {visibleTags.slice(0, 3).map((tag) => (
+                  {visibleTags.map((tag) => (
                     <span
                       key={tag}
                       className="max-w-full truncate rounded-md border border-border bg-white/5 px-2 py-0.5 text-xs text-ink/85"

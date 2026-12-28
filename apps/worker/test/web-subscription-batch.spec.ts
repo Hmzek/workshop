@@ -1,10 +1,6 @@
 import { expect, it } from "vitest";
 import { buildWorldbookGroups, resolveWorldbookTarget } from "../web/src/features/installed/worldbookTarget";
-import {
-  emptyBatch,
-  selectedSubscriptions,
-  subscriptionBatch,
-} from "../web/src/features/subscriptions/subscriptionBatch";
+import { idsOf, selectedSubscriptions } from "../web/src/features/subscriptions/subscriptionList";
 
 const books = { primary: "main", additional: new Set(["extra"]), available: ["other", "main", "extra"] };
 
@@ -13,10 +9,8 @@ it("starts with search matches, expands to all subscriptions and drops removed r
     match = { id: "2" },
     last = { id: "3" };
   const subscribed = [first, match, last];
-  const opened = subscriptionBatch(emptyBatch, { type: "open", visible: [match], books });
-  expect(selectedSubscriptions(subscribed, opened.selectedIds)).toEqual([match]);
-  const all = subscriptionBatch(opened, { type: "selectAll", subscribed });
-  expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
+  expect(selectedSubscriptions(subscribed, idsOf([match]))).toEqual([match]);
+  expect(selectedSubscriptions([last, { id: "new" }, first], idsOf(subscribed))).toEqual([last, first]);
 });
 
 it("keeps stale scan names out of the picker while distinguishing them in receipts", () => {
@@ -76,10 +70,7 @@ it("uses the exact selected book for binding and writes, trimming only new names
 });
 
 it("never sends a hidden target when a typed name is absent from the batch picker", () => {
-  let state = subscriptionBatch(emptyBatch, { type: "create", checked: true });
-  state = subscriptionBatch(state, { type: "target", name: " extra " });
-  state = subscriptionBatch(state, { type: "create", checked: false });
-  const target = resolveWorldbookTarget(state.targetWorldbook, state.createWorldbook, books, "Alice", "batch");
+  const target = resolveWorldbookTarget(" extra ", false, books, "Alice", "batch");
   expect(target.value).toBe("");
   expect(target.options).toEqual({ targetWorldbook: "", createWorldbook: false });
   expect(target.alreadyBound).toBe(false);

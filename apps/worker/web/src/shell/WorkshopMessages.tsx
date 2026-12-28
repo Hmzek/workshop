@@ -34,7 +34,7 @@ export function WorkshopMessages({
   retrySession: () => void;
   cancelLogin: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
-  setNotice: (message: string | null) => void;
+  setNotice: (message: string) => void;
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
   const { copy, copyState } = useCopyFeedback(loginFallback);

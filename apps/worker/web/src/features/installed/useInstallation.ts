@@ -15,57 +15,46 @@ import { buildWorldbookGroups } from "./worldbookTarget";
 
 export type InstalledWorkspaceTab = "mods" | WorldbookManagerTabId;
 
-export interface InstalledWorkspaceCommand {
-  tab: InstalledWorkspaceTab;
-  projectFilter?: WorldbookInitialProjectFilter;
-  regexFilter?: RegexInitialFilter;
-  nonce: number;
-}
+type Destination =
+  | { tab: "mods" }
+  | { tab: "worldbooks"; jump?: WorldbookInitialProjectFilter }
+  | { tab: "regexes"; jump: RegexInitialFilter };
+export type InstalledWorkspaceCommand = Destination & { nonce: number };
 
 function useInstalledWorkspaceCommands({
   setView,
-  setInstallTarget,
+  closeInstall,
   prepareInstallInspection,
 }: {
   setView: (view: "installed") => Promise<boolean>;
-  setInstallTarget: (target: null) => void;
+  closeInstall?: () => void;
   prepareInstallInspection: () => void;
 }) {
   const [command, setCommand] = useState<InstalledWorkspaceCommand | null>(null);
   const sequence = useRef(0);
-  const onClearCommand = useCallback(() => setCommand(null), []);
+  const onClearCommand = useCallback(
+    () => setCommand((active) => (active?.nonce === command?.nonce ? null : active)),
+    [command?.nonce],
+  );
 
-  function openTab(
-    tab: InstalledWorkspaceTab,
-    filters?: {
-      projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">;
-      regexFilter?: Omit<RegexInitialFilter, "nonce">;
-    },
-  ) {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      if (tab === "mods") {
-        setInstallTarget(null);
-        prepareInstallInspection();
-      }
-      const nonce = ++sequence.current;
-      setCommand({
-        tab,
-        ...(filters?.projectFilter ? { projectFilter: { ...filters.projectFilter, nonce } } : {}),
-        ...(filters?.regexFilter ? { regexFilter: { ...filters.regexFilter, nonce } } : {}),
-        nonce,
-      });
-    });
+  async function openTab(destination: Destination) {
+    if (!(await setView("installed"))) return;
+    if (destination.tab === "mods") {
+      closeInstall?.();
+      prepareInstallInspection();
+    }
+    setCommand({ ...destination, nonce: ++sequence.current });
   }
 
   return {
     command,
     onClearCommand,
-    inspectInstall: () => openTab("mods"),
-    openWorldbookManager: () => openTab("worldbooks"),
+    inspectInstall: () => void openTab({ tab: "mods" }),
+    openWorldbookManager: () => void openTab({ tab: "worldbooks" }),
     openWorldbookEntriesForItem({ instance, project }: InstalledItem) {
-      openTab("worldbooks", {
-        projectFilter: {
+      void openTab({
+        tab: "worldbooks",
+        jump: {
           projectId: instance.projectId,
           projectTitle: project?.title,
           worldbook: instance.location.worldbook,
@@ -75,11 +64,9 @@ function useInstalledWorkspaceCommands({
     openUnmanagedGroup(group: InstallUnmanagedGroup) {
       const search = group.groupName ?? "";
       if (group.kind === "worldbook") {
-        openTab("worldbooks", {
-          projectFilter: { worldbook: group.location.worldbook, origin: "workshop", search },
-        });
+        void openTab({ tab: "worldbooks", jump: { worldbook: group.location.worldbook, origin: "workshop", search } });
       } else {
-        openTab("regexes", { regexFilter: { search, workshopOnly: true } });
+        void openTab({ tab: "regexes", jump: { search, workshopOnly: true } });
       }
     },
   };
@@ -120,12 +107,14 @@ export function useInstallation({
   visible: boolean;
   setView: (view: "installed") => Promise<boolean>;
 }) {
-  const { context, installBlock, installTarget, bridge, worldbookManagerSupported } = host;
-  const { installedItems, installedUpdateCount, installedLoading, installedPending, reloadInstalledProjects } =
-    useInstalledProjects(context, visible);
+  const { context, installBlock, installTarget, worldbookManagerSupported } = host;
+  const { installedItems, installedUpdateCount, installedLoading, reloadInstalledProjects } = useInstalledProjects(
+    context,
+    visible,
+  );
   const commands = useInstalledWorkspaceCommands({
     setView,
-    setInstallTarget: host.setInstallTarget,
+    closeInstall: installTarget?.onClose,
     prepareInstallInspection: host.prepareInstallInspection,
   });
   const projectTitleMap = useMemo(() => {
@@ -151,8 +140,7 @@ export function useInstallation({
   const changingCharacter =
     scan && context?.characterAvatar !== undefined && context.characterAvatar !== scan.scope.character;
   const installedAvailable = embedded || Boolean(context?.connected);
-  const confirmation = installTarget?.confirmation;
-  const mutating = host.installing || installTarget !== null || host.scanWritePending;
+  const mutating = host.installing;
   const { runBatchInstall, runBatchUpdate, ensureBatchLogin } = host.batchActions;
   return {
     installedAvailable,
@@ -161,9 +149,9 @@ export function useInstallation({
     projectActions: {
       installationState: host.installationState,
       installing: mutating,
-      onInstall: host.install,
-      onUpdate: host.requestUpdate,
-      onUninstall: host.requestUninstall,
+      onInstall: (project: ProjectSummary) => void host.begin("install", project),
+      onUpdate: (project: ProjectSummary) => void host.begin("update", project),
+      onUninstall: (project: ProjectSummary) => void host.begin("uninstall", project),
     },
     subscriptions: {
       bookGroups,
@@ -186,7 +174,7 @@ export function useInstallation({
         context,
         bridge: host.worldbookBridge,
         supported: worldbookManagerSupported,
-        installedItems,
+        projectTitleMap,
         onReconnect: host.requestHostContext,
         onHostMutated: host.markHostMutated,
       },
@@ -197,7 +185,7 @@ export function useInstallation({
         scan,
         error: hostError.message,
         errorDetail: hostError.detail,
-        loading: installedLoading || installedPending || (embedded && context === null),
+        loading: installedLoading || (embedded && context === null),
         scanning: host.scanning,
         converting: host.converting,
         conversionReceipt: host.conversionReceipt,
@@ -214,43 +202,32 @@ export function useInstallation({
         onOpenWorldbookEntries: worldbookManagerSupported ? commands.openWorldbookEntriesForItem : undefined,
         onOpenUnmanagedGroup: worldbookManagerSupported ? commands.openUnmanagedGroup : undefined,
         onUpdate: (item: InstalledItem) => {
-          if (item.project) void host.prepareInstall(item.project, item.instance);
+          if (item.project) void host.begin("update", item.project, item.instance);
         },
-        onUninstall: (item: InstalledItem) => host.instanceOperation(item, "uninstall"),
-        onMigrate: (item: InstalledItem) => host.instanceOperation(item, "migrate"),
+        onUninstall: (item: InstalledItem) => void host.begin("uninstall", item.project, item.instance),
+        onMigrate: (item: InstalledItem) => void host.begin("migrate", item.project, item.instance),
         onBeforeBatchUpdate: ensureBatchLogin,
         onBatchUpdate: (items: InstalledItem[], options: BatchUpdateOptions) =>
           runBatchUpdate(items, options, bookGroups.receiptTitle),
       },
     },
     dialogs: {
-      install:
-        installTarget && bridge
-          ? {
-              bookGroups,
-              ...selection,
-              projectTitle: installTarget.title,
-              intent: installTarget.intent,
-              completed: confirmation?.state === "confirmed" ? confirmation.result : undefined,
-              uncertain: confirmation?.state === "uncertain" ? confirmation.error : undefined,
-              source: installTarget.source,
-              scan,
-              bridge,
-              projectRequirements: installTarget.requirements,
-              projectTitleMap,
-              onConfirm: host.confirmInstall,
-              onFinish: host.finishInstall,
-              onOpenWorldbookManager: worldbookManagerSupported ? commands.openWorldbookManager : undefined,
-              onClose: () => host.setInstallTarget(null),
-            }
-          : null,
+      install: installTarget
+        ? {
+            ...installTarget,
+            bookGroups,
+            ...selection,
+            scan,
+            projectTitleMap,
+            onOpenWorldbookManager: worldbookManagerSupported ? commands.openWorldbookManager : undefined,
+          }
+        : null,
       choice: {
         instanceChoice: host.instanceChoice,
         setInstanceChoice: host.setInstanceChoice,
         installing: host.installing,
         installBlock,
-        prepareInstall: host.prepareInstall,
-        instanceOperation: host.instanceOperation,
+        begin: host.begin,
         installedItems,
       },
     },

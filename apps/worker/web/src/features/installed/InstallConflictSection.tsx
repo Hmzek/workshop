@@ -16,7 +16,7 @@ import { displayWorldbookName } from "../../lib/worldbookNames";
 import {
   autoDisablePlanItems,
   CONFLICT_AUTO_SELECT_LIMIT,
-  type ConflictSelectionMap,
+  type ConflictSelection,
   conflictSelectionKey,
   conflictTargetId,
   countDistinctSelectedTargets,
@@ -69,7 +69,7 @@ function UnmatchedCandidatePicker({
 }: {
   item: InstallConflictPlanItem;
   candidates: readonly InstallConflictCandidate[];
-  selection: ConflictSelectionMap;
+  selection: ConflictSelection;
   autoMatchedIds: ReadonlySet<string>;
   disabled: boolean;
   onToggle: (target: InstallConflictSelection) => void;
@@ -181,7 +181,7 @@ export function InstallConflictPreviewSection({
 }: {
   intent: InstallIntent;
   preview: InstallPreview;
-  selection: ConflictSelectionMap;
+  selection: ConflictSelection;
   disabled?: boolean;
   onToggle: (target: InstallConflictSelection) => void;
   onSetAllAuto: (checked: boolean) => void;

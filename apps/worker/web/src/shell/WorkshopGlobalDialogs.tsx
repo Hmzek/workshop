@@ -1,18 +1,17 @@
 import { ArrowLeft } from "lucide-react";
 import {
   Activity,
-  Component,
+  type ComponentProps,
   type Dispatch,
-  type ErrorInfo,
   lazy,
   type ReactNode,
   type SetStateAction,
   Suspense,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { DeferredBoundary } from "../components/DeferredView";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -23,8 +22,7 @@ import type { useInboxNotifications } from "../features/notifications/useInboxNo
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
 import type { PolicyQuizDraft } from "../features/policy/PolicyGateDialog";
 import type { useSiteChangelogUnread } from "../features/policy/siteChangelogUnread";
-import { formatExceptionDiagnostic } from "../lib/api-errors";
-import { reportWebDiagnostic } from "../lib/web-diagnostics";
+import { getSessionGeneration } from "../lib/session";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 const PolicyGateDialogContent = lazy(() =>
@@ -69,13 +67,46 @@ function findFirstVisibleTabbable(container: HTMLElement, exclude: HTMLElement |
   return null;
 }
 
+function DeferredHeader({
+  title,
+  description,
+  mobileBack,
+}: {
+  title: string;
+  description: string;
+  mobileBack?: () => void;
+}) {
+  return (
+    <DialogHeader
+      className={mobileBack ? "flex flex-col gap-2 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3" : undefined}
+    >
+      {mobileBack ? (
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
+            onClick={mobileBack}
+          >
+            <ArrowLeft aria-hidden="true" />
+            <span>返回</span>
+          </button>
+          <DialogTitle>{title}</DialogTitle>
+        </div>
+      ) : (
+        <DialogTitle>{title}</DialogTitle>
+      )}
+      <DialogDescription>{description}</DialogDescription>
+    </DialogHeader>
+  );
+}
+
 function DeferredDialogFallback({
   title,
   mobileBack,
   suspendedRef,
 }: {
   title: string;
-  mobileBack?: { onBack: () => void };
+  mobileBack?: () => void;
   suspendedRef: { current: boolean };
 }) {
   useLayoutEffect(() => {
@@ -84,26 +115,7 @@ function DeferredDialogFallback({
 
   return (
     <>
-      <DialogHeader
-        className={mobileBack ? "flex flex-col gap-2 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3" : undefined}
-      >
-        {mobileBack ? (
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
-              onClick={mobileBack.onBack}
-            >
-              <ArrowLeft aria-hidden="true" />
-              <span>返回</span>
-            </button>
-            <DialogTitle>正在加载</DialogTitle>
-          </div>
-        ) : (
-          <DialogTitle>正在加载</DialogTitle>
-        )}
-        <DialogDescription>正在准备弹窗内容…</DialogDescription>
-      </DialogHeader>
+      <DeferredHeader title="正在加载" description="正在准备弹窗内容…" mobileBack={mobileBack} />
       <div className="px-5 py-6 text-sm text-muted" role="status" aria-live="polite">
         正在加载{title}…
       </div>
@@ -135,124 +147,100 @@ function LazyContentFocusSync({
   return null;
 }
 
-class DeferredDialogErrorBoundary extends Component<
-  {
-    title: string;
-    onClose: () => void;
-    mobileBack?: { onBack: () => void };
-    wrapInDialog?: boolean;
-    returnFocusSelector?: string;
-    children: ReactNode;
-  },
-  { failed: boolean; detail: string | null }
-> {
-  override state: { failed: boolean; detail: string | null } = { failed: false, detail: null };
-
-  static getDerivedStateFromError(error: unknown) {
-    return { failed: true, detail: formatExceptionDiagnostic(error) };
-  }
-
-  override componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error(`[命定创意工坊] 弹窗「${this.props.title}」异常`, error, info.componentStack);
-    reportWebDiagnostic("error", error);
-  }
-
-  override render() {
-    if (this.state.failed) {
-      const content = (
-        <>
-          <DialogHeader
-            className={
-              this.props.mobileBack ? "flex flex-col gap-2 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3" : undefined
-            }
-          >
-            {this.props.mobileBack ? (
-              <div className="flex min-w-0 items-center gap-2.5">
-                <button
-                  type="button"
-                  className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
-                  onClick={this.props.mobileBack.onBack}
-                >
-                  <ArrowLeft aria-hidden="true" />
-                  <span>返回</span>
-                </button>
-                <DialogTitle>{this.props.title}暂时无法显示</DialogTitle>
-              </div>
-            ) : (
-              <DialogTitle>{this.props.title}暂时无法显示</DialogTitle>
-            )}
-            <DialogDescription>请检查网络连接后刷新页面重试。</DialogDescription>
-          </DialogHeader>
-          <div className="px-5 py-4 text-sm text-muted" role="alert">
-            <p className="m-0">弹窗模块加载失败，请刷新页面后重试。</p>
-            <DiagnosticDetails detail={this.state.detail} tone="danger" />
-          </div>
-          <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-            <Button type="button" variant="secondary" onClick={this.props.onClose}>
-              关闭
-            </Button>
-            <Button type="button" onClick={() => window.location.reload()}>
-              刷新页面
-            </Button>
-          </div>
-        </>
-      );
-      if (this.props.wrapInDialog) {
-        return (
-          <Dialog open onOpenChange={(open) => !open && this.props.onClose()}>
-            <DialogContent
-              mobileSheet
-              layout="stack"
-              heightLimit="workflow"
-              compactGutter
-              maxWidth="max-w-[560px]"
-              onCloseAutoFocus={
-                this.props.returnFocusSelector
-                  ? (event) => {
-                      event.preventDefault();
-                      document.querySelector<HTMLElement>(this.props.returnFocusSelector ?? "")?.focus({
-                        preventScroll: true,
-                      });
-                    }
-                  : undefined
-              }
-            >
-              {content}
-            </DialogContent>
-          </Dialog>
+function DeferredDialogErrorBoundary(props: {
+  title: string;
+  onClose: () => void;
+  mobileBack?: () => void;
+  returnFocusSelector?: string;
+  wrapInDialog?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <DeferredBoundary
+      title={props.title}
+      fallback={(detail) => {
+        const content = (
+          <>
+            <DeferredHeader
+              title={props.title + "暂时无法显示"}
+              description="请检查网络连接后刷新页面重试。"
+              mobileBack={props.mobileBack}
+            />
+            <div className="px-5 py-4 text-sm text-muted" role="alert">
+              <p className="m-0">弹窗模块加载失败，请刷新页面后重试。</p>
+              <DiagnosticDetails detail={detail} tone="danger" />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
+              <Button type="button" variant="secondary" onClick={props.onClose}>
+                关闭
+              </Button>
+              <Button type="button" onClick={() => window.location.reload()}>
+                刷新页面
+              </Button>
+            </div>
+          </>
         );
-      }
-      return content;
-    }
-    return this.props.children;
-  }
+        if (props.wrapInDialog) {
+          return (
+            <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+              <DialogContent
+                mobileSheet
+                layout="stack"
+                heightLimit="workflow"
+                compactGutter
+                maxWidth="max-w-[560px]"
+                onCloseAutoFocus={
+                  props.returnFocusSelector
+                    ? (event) => {
+                        event.preventDefault();
+                        document.querySelector<HTMLElement>(props.returnFocusSelector ?? "")?.focus({
+                          preventScroll: true,
+                        });
+                      }
+                    : undefined
+                }
+              >
+                {content}
+              </DialogContent>
+            </Dialog>
+          );
+        }
+        return content;
+      }}
+    >
+      {props.children}
+    </DeferredBoundary>
+  );
 }
 
-function DeferredDialogBody({
+function PendingDialog({
   title,
   onClose,
   mobileBack,
-  contentRef,
   children,
-}: {
+  ...dialog
+}: ComponentProps<typeof DialogContent> & {
   title: string;
   onClose: () => void;
-  mobileBack?: { onBack: () => void };
-  contentRef: { current: HTMLDivElement | null };
-  children: ReactNode;
+  mobileBack?: boolean;
 }) {
+  const back = mobileBack ? onClose : undefined;
+  const contentRef = useRef<HTMLDivElement>(null);
   const suspendedRef = useRef(false);
   return (
-    <DeferredDialogErrorBoundary title={title} onClose={onClose} mobileBack={mobileBack}>
-      <Suspense fallback={<DeferredDialogFallback title={title} mobileBack={mobileBack} suspendedRef={suspendedRef} />}>
-        {children}
-        <LazyContentFocusSync contentRef={contentRef} suspendedRef={suspendedRef} />
-      </Suspense>
-    </DeferredDialogErrorBoundary>
+    <DialogContent ref={contentRef} {...dialog}>
+      <DeferredDialogErrorBoundary title={title} onClose={onClose} mobileBack={back}>
+        <Suspense fallback={<DeferredDialogFallback title={title} mobileBack={back} suspendedRef={suspendedRef} />}>
+          {children}
+          <LazyContentFocusSync contentRef={contentRef} suspendedRef={suspendedRef} />
+        </Suspense>
+      </DeferredDialogErrorBoundary>
+    </DialogContent>
   );
 }
 
 export function WorkshopGlobalDialogs({
+  accountIsCurrent,
   policyDialogOpen,
   setPolicyDialogOpen,
   pendingPolicyUser,
@@ -276,6 +264,7 @@ export function WorkshopGlobalDialogs({
   me,
   installation: { install, choice },
 }: {
+  accountIsCurrent?: () => boolean;
   policyDialogOpen: boolean;
   setPolicyDialogOpen: (open: boolean) => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
@@ -305,27 +294,16 @@ export function WorkshopGlobalDialogs({
   const setMigrationGuideOpen = (open: boolean) => setHelpDialog(open ? "migration" : null);
   const faqPolicyLink = useRef<HTMLButtonElement>(null);
   const policySubmittingRef = useRef(false);
-  const policyContentRef = useRef<HTMLDivElement>(null);
-  const migrationContentRef = useRef<HTMLDivElement>(null);
-  const faqContentRef = useRef<HTMLDivElement>(null);
-  const inboxContentRef = useRef<HTMLDivElement>(null);
-  const installContentRef = useRef<HTMLDivElement>(null);
-  const installDialogControlRef = useRef<{ busy: boolean; requestClose: (() => void) | null }>({
-    busy: false,
-    requestClose: null,
-  });
-
   const [policyDraft, setPolicyDraft] = useState<PolicyQuizDraft>(EMPTY_POLICY_DRAFT);
-  const pendingPolicyUserId = pendingPolicyUser?.id ?? null;
-  const previousPendingUserId = useRef<string | null>(pendingPolicyUserId);
-  useEffect(() => {
-    if (previousPendingUserId.current !== pendingPolicyUserId) {
-      previousPendingUserId.current = pendingPolicyUserId;
-      setPolicyDraft(EMPTY_POLICY_DRAFT);
-    }
-  }, [pendingPolicyUserId]);
+  const policyScope =
+    pendingPolicyUser && JSON.stringify([getSessionGeneration(), pendingPolicyUser.id, policyState?.currentVersion]);
+  const [draftScope, setDraftScope] = useState(policyScope);
+  if (draftScope !== policyScope) {
+    setDraftScope(policyScope);
+    setPolicyDraft(EMPTY_POLICY_DRAFT);
+  }
 
-  const policyRequiresQuiz = Boolean(pendingPolicyUser && !policyState?.accepted);
+  const policyRequiresQuiz = Boolean(pendingPolicyUser);
   const closePolicyAndFaq = () => {
     setPolicyDialogOpen(false);
     setFaqOpen(false);
@@ -356,8 +334,10 @@ export function WorkshopGlobalDialogs({
           if (!open) setFaqOpen(false);
         }}
       >
-        <DialogContent
-          ref={policyContentRef}
+        <PendingDialog
+          title="政策与须知"
+          mobileBack
+          onClose={policyOnBack ?? closePolicyAndFaq}
           onEscapeKeyDown={(event) => {
             if (!policyOnBack) return;
             event.preventDefault();
@@ -377,33 +357,23 @@ export function WorkshopGlobalDialogs({
           maxWidth={policyRequiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
         >
           {policyDialogOpen ? (
-            <DeferredDialogBody
-              title="政策与须知"
-              contentRef={policyContentRef}
-              mobileBack={{ onBack: policyOnBack ?? closePolicyAndFaq }}
-              onClose={policyOnBack ?? closePolicyAndFaq}
-            >
-              <PolicyGateDialogContent
-                onClose={closePolicyAndFaq}
-                onBack={policyOnBack}
-                submittingRef={policySubmittingRef}
-                draft={policyDraft}
-                setDraft={setPolicyDraft}
-                pendingUser={pendingPolicyUser}
-                policyState={policyState}
-                onCompleted={(policy) => {
-                  setPolicyDraft(EMPTY_POLICY_DRAFT);
-                  setFaqOpen(false);
-                  completePolicy(policy);
-                }}
-                onLogout={() => {
-                  setPolicyDraft(EMPTY_POLICY_DRAFT);
-                  logout();
-                }}
-              />
-            </DeferredDialogBody>
+            <PolicyGateDialogContent
+              accountIsCurrent={accountIsCurrent}
+              key={policyScope}
+              onClose={closePolicyAndFaq}
+              onBack={policyOnBack}
+              submittingRef={policySubmittingRef}
+              draft={policyDraft}
+              setDraft={setPolicyDraft}
+              pendingUser={pendingPolicyUser}
+              policyState={policyState}
+              onCompleted={(policy) => {
+                if (completePolicy(policy)) setFaqOpen(false);
+              }}
+              onLogout={logout}
+            />
           ) : null}
-        </DialogContent>
+        </PendingDialog>
       </Dialog>
 
       <DiscordLinkPrompt
@@ -414,8 +384,9 @@ export function WorkshopGlobalDialogs({
 
       {migrationGuideOpen ? (
         <Dialog open onOpenChange={setMigrationGuideOpen}>
-          <DialogContent
-            ref={migrationContentRef}
+          <PendingDialog
+            title="换站与兼容过渡指南"
+            onClose={() => setMigrationGuideOpen(false)}
             mobileSheet
             className="grid-rows-[auto_auto_minmax(0,1fr)_auto]"
             maxWidth="max-w-[600px]"
@@ -424,18 +395,12 @@ export function WorkshopGlobalDialogs({
               focusGuideButton();
             }}
           >
-            <DeferredDialogBody
-              title="换站与兼容过渡指南"
-              contentRef={migrationContentRef}
+            <WorkshopMigrationGuideDialogContent
               onClose={() => setMigrationGuideOpen(false)}
-            >
-              <WorkshopMigrationGuideDialogContent
-                onClose={() => setMigrationGuideOpen(false)}
-                communityInviteUrl={communityInviteUrl}
-                onOpenFaq={() => setFaqOpen(true)}
-              />
-            </DeferredDialogBody>
-          </DialogContent>
+              communityInviteUrl={communityInviteUrl}
+              onOpenFaq={() => setFaqOpen(true)}
+            />
+          </PendingDialog>
         </Dialog>
       ) : null}
 
@@ -443,8 +408,9 @@ export function WorkshopGlobalDialogs({
       {faqOpen ? (
         <Activity mode={policyDialogOpen ? "hidden" : "visible"}>
           <Dialog open onOpenChange={setFaqOpen}>
-            <DialogContent
-              ref={faqContentRef}
+            <PendingDialog
+              title="帮助与更新日志"
+              onClose={() => setFaqOpen(false)}
               mobileSheet
               className="grid-rows-[auto_minmax(0,1fr)_auto]"
               maxWidth="max-w-[600px]"
@@ -453,27 +419,26 @@ export function WorkshopGlobalDialogs({
                 if (!faqPolicyLink.current) focusHelpButton();
               }}
             >
-              <DeferredDialogBody title="帮助与更新日志" contentRef={faqContentRef} onClose={() => setFaqOpen(false)}>
-                <WorkshopFaqDialogContent
-                  onClose={() => setFaqOpen(false)}
-                  communityInviteUrl={communityInviteUrl}
-                  hasUnreadChangelog={changelog.hasUnread}
-                  onReadChangelog={changelog.markRead}
-                  onOpenPolicy={(opener) => {
-                    faqPolicyLink.current = opener;
-                    setPolicyDialogOpen(true);
-                  }}
-                />
-              </DeferredDialogBody>
-            </DialogContent>
+              <WorkshopFaqDialogContent
+                onClose={() => setFaqOpen(false)}
+                communityInviteUrl={communityInviteUrl}
+                hasUnreadChangelog={changelog.hasUnread}
+                onReadChangelog={changelog.markRead}
+                onOpenPolicy={(opener) => {
+                  faqPolicyLink.current = opener;
+                  setPolicyDialogOpen(true);
+                }}
+              />
+            </PendingDialog>
           </Dialog>
         </Activity>
       ) : null}
 
       {me && inboxOpen ? (
         <Dialog open onOpenChange={setInboxOpen}>
-          <DialogContent
-            ref={inboxContentRef}
+          <PendingDialog
+            title="收件箱"
+            onClose={() => setInboxOpen(false)}
             mobileSheet="dismissible"
             onSheetDismiss={() => setInboxOpen(false)}
             layout="stack"
@@ -484,34 +449,13 @@ export function WorkshopGlobalDialogs({
               focusAccountButton();
             }}
           >
-            <DeferredDialogBody title="收件箱" contentRef={inboxContentRef} onClose={() => setInboxOpen(false)}>
-              <InboxDialogContent
-                items={inbox.items}
-                unreadCount={inbox.unreadCount}
-                unreadByKind={inbox.unreadByKind}
-                mutedDotCategories={inbox.mutedDotCategories}
-                filter={inbox.filter}
-                category={inbox.category}
-                onFilterChange={inbox.setFilter}
-                onCategoryChange={inbox.setCategory}
-                onToggleMutedDotCategory={inbox.toggleMutedDotCategory}
-                onResetMutedDotCategories={inbox.resetMutedDotCategories}
-                loading={inbox.loading}
-                loadingMore={inbox.loadingMore}
-                markingAll={inbox.markingAll}
-                error={inbox.error}
-                hasMore={inbox.nextCursor !== null}
-                isReviewer={isReviewer}
-                onReload={inbox.reload}
-                onLoadMore={inbox.loadMore}
-                onMarkRead={(id) => void inbox.markRead(id)}
-                onMarkManyRead={(ids) => void inbox.markManyRead(ids)}
-                onMarkAllRead={() => void inbox.markAllRead()}
-                onNavigate={onInboxNavigate}
-                onClose={() => setInboxOpen(false)}
-              />
-            </DeferredDialogBody>
-          </DialogContent>
+            <InboxDialogContent
+              dialog={inbox.dialog}
+              isReviewer={isReviewer}
+              onNavigate={onInboxNavigate}
+              onClose={() => setInboxOpen(false)}
+            />
+          </PendingDialog>
         </Dialog>
       ) : null}
 
@@ -520,33 +464,31 @@ export function WorkshopGlobalDialogs({
           open
           onOpenChange={(open) => {
             if (open) return;
-            if (installDialogControlRef.current.requestClose) installDialogControlRef.current.requestClose();
-            else install.onClose();
+            install.onClose();
           }}
         >
-          <DialogContent
-            ref={installContentRef}
+          <PendingDialog
+            title="安装向导"
+            onClose={install.onClose}
             mobileSheet
             layout="stack"
             heightLimit="workflow"
             compactGutter
             maxWidth="max-w-[960px]"
             onEscapeKeyDown={(event) => {
-              if (installDialogControlRef.current.busy) event.preventDefault();
+              if (install.busy) event.preventDefault();
             }}
             onPointerDownOutside={(event) => {
-              if (installDialogControlRef.current.busy) event.preventDefault();
+              if (install.busy) event.preventDefault();
             }}
           >
-            <DeferredDialogBody title="安装向导" contentRef={installContentRef} onClose={install.onClose}>
-              <InstallDialogContent {...install} dialogControlRef={installDialogControlRef} />
-            </DeferredDialogBody>
-          </DialogContent>
+            <InstallDialogContent key={install.sessionKey} {...install} />
+          </PendingDialog>
         </Dialog>
       ) : null}
-      {me && !me.banned && tokenDialogOpen ? (
+      {me && !me.banned && accountIsCurrent && tokenDialogOpen ? (
         <DeferredDialogErrorBoundary
-          key={me.id}
+          key={getSessionGeneration()}
           title="投稿令牌"
           onClose={onCloseSubmissionToken}
           wrapInDialog
@@ -568,6 +510,7 @@ export function WorkshopGlobalDialogs({
             }
           >
             <SubmissionTokenDialog
+              accountIsCurrent={accountIsCurrent}
               onClose={onCloseSubmissionToken}
               returnFocusSelector={tokenDialogReturnFocusSelector}
             />

@@ -1,20 +1,6 @@
 import { ApiError } from "./api-errors";
 import { authHeaders } from "./session";
 
-export {
-  ApiError,
-  DiagnosticError,
-  formatApiErrorMessage,
-  formatEmbeddedApiError,
-  formatUnverifiedClientMessage,
-  formatUserError,
-  formatUserErrorDetail,
-  type ReportError,
-  type ReportRequiredError,
-  type UserFacingError,
-  withErrorPrefix,
-} from "./api-errors";
-
 async function throwApiError(response: Response): Promise<never> {
   let message = "";
   let code: string | null = null;
@@ -42,24 +28,33 @@ async function throwApiError(response: Response): Promise<never> {
   throw new ApiError(response.status, response.statusText, code, message, details, requestId);
 }
 
-export async function requestJsonWithHeaders<T>(
-  path: string,
-  init: RequestInit = {},
-  publicRead = false,
-): Promise<{ data: T; headers: Headers }> {
-  const response = await fetch(path, {
-    ...init,
-    ...(publicRead ? { credentials: "omit" as const } : {}),
-    headers: { accept: "application/json", ...(publicRead ? {} : authHeaders()), ...(init.headers ?? {}) },
-  });
+async function fetchJson<T>(path: string, init: RequestInit) {
+  const response = await fetch(path, init);
   if (!response.ok) await throwApiError(response);
   if (response.status === 204) return { data: undefined as T, headers: response.headers };
   return { data: (await response.json()) as T, headers: response.headers };
 }
 
-export async function requestJson<T>(path: string, init: RequestInit = {}, publicRead = false): Promise<T> {
-  const result = await requestJsonWithHeaders<T>(path, init, publicRead);
-  return result.data;
+export function publicGet<T>(
+  path: string,
+  { revalidate, signal }: { revalidate?: boolean; signal?: AbortSignal } = {},
+) {
+  return fetchJson<T>(path, {
+    credentials: "omit",
+    headers: { accept: "application/json" },
+    ...(revalidate ? { cache: "no-cache" } : {}),
+    signal,
+  });
+}
+export async function publicJson<T>(path: string, signal?: AbortSignal) {
+  return (await publicGet<T>(path, { signal })).data;
+}
+
+export function requestJsonWithHeaders<T>(path: string, init: RequestInit = {}) {
+  return fetchJson<T>(path, { ...init, headers: { accept: "application/json", ...authHeaders(), ...init.headers } });
+}
+export async function requestJson<T>(path: string, init?: RequestInit) {
+  return (await requestJsonWithHeaders<T>(path, init)).data;
 }
 
 export function jsonRequest<T>(
@@ -70,7 +65,7 @@ export function jsonRequest<T>(
 ): Promise<T> {
   return requestJson<T>(path, {
     method,
-    headers: { "content-type": "application/json", ...(extraHeaders ?? {}) },
+    headers: { "content-type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
   });
 }
@@ -93,7 +88,7 @@ export async function requestBlob(url: string): Promise<Blob> {
 }
 
 export async function requestReleaseFile(url: string, extraHeaders: Record<string, string>): Promise<ArrayBuffer> {
-  const headers = isSameOriginUrl(url) ? { ...authHeaders(), ...(extraHeaders ?? {}) } : {};
+  const headers = isSameOriginUrl(url) ? { ...authHeaders(), ...extraHeaders } : {};
   const response = await fetch(url, { headers, redirect: "error" });
   if (!response.ok) await throwApiError(response);
   return response.arrayBuffer();

@@ -8,10 +8,17 @@ import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-sta
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 
-export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]; onLogout: () => void }) {
+export function BannedAccountView({
+  user,
+  accountIsCurrent,
+  onLogout,
+}: {
+  accountIsCurrent: () => boolean;
+  user: MeResponse["user"];
+  onLogout: () => void;
+}) {
   const [projects, setProjects] = useState<AuthorProject[]>([]);
   const [loading, setLoading] = useState(true);
-  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<UserFacingError | null>(null);
   const [actionError, setActionError] = useState<UserFacingError | string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -20,23 +27,23 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
   const { busy: deleteBusy, run } = useAsyncAction((error) => {
     setActionError(error);
     setDeleteTarget(null);
-  });
+  }, accountIsCurrent);
 
   const loadProjects = useCallback(async () => {
+    if (!accountIsCurrent()) return;
     const request = read.begin();
     setLoading(true);
     setLoadError(null);
     try {
       const result = await api.myProjects();
-      if (!request.isCurrent()) return;
+      if (!request.isCurrent() || !accountIsCurrent()) return;
       setProjects(result.items);
-      setHasLoaded(true);
     } catch (reason) {
       if (request.isCurrent()) setLoadError(formatUserErrorDetail(reason));
     } finally {
       if (request.isCurrent()) setLoading(false);
     }
-  }, [read]);
+  }, [read, accountIsCurrent]);
 
   useEffect(() => {
     void loadProjects();
@@ -89,21 +96,14 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
         <CardHeading>
           <h2 className="m-0 text-base font-semibold text-ink">我的已有项目</h2>
           <div className="flex items-center gap-2">
-            {!loading && !loadError && hasLoaded ? (
-              <span className="text-sm text-muted">{projects.length} 个</span>
-            ) : null}
+            {!loading && !loadError ? <span className="text-sm text-muted">{projects.length} 个</span> : null}
             <Button type="button" variant="secondary" size="sm" disabled={loading} onClick={() => void loadProjects()}>
               {loading ? "刷新中…" : "刷新"}
             </Button>
           </div>
         </CardHeading>
         {loadError && projects.length > 0 ? (
-          <InlineErrorBanner
-            title="刷新项目列表失败"
-            error={loadError}
-            retrying={loading}
-            onRetry={() => void loadProjects()}
-          />
+          <InlineErrorBanner title="刷新项目列表失败" error={loadError} onRetry={() => void loadProjects()} />
         ) : null}
         {loading && projects.length === 0 ? (
           <p className="m-0 text-sm text-muted" role="status">
@@ -114,7 +114,6 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
             title="无法加载已有项目"
             description="这只是暂时读取失败，您已创建的项目不会因此变化。"
             error={loadError}
-            retrying={loading}
             onRetry={() => void loadProjects()}
           />
         ) : projects.length === 0 ? (

@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
-import { type AdminProject, ApiError, api, formatUserError, type Recommendation } from "../../api";
+import { type AdminProject, api, formatUserError, type Recommendation } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
-import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import { useAdminLoad } from "./useAdminLoad";
+import { useLatestRead } from "../../hooks/useLatestRead";
+import { outcomeUnknown } from "../../lib/api-errors";
 
 type Project = Pick<AdminProject, "id" | "title">;
-type RecommendationDraft = {
+export type RecommendationDraft = {
   project: Project;
   versionId: string;
   comment: string;
@@ -20,8 +20,7 @@ type AdminRecommendationsOptions = {
 
 // Public recommendations are a limited, cached window. Only the private record can seed an edit.
 async function readMine(id: string, versionId: string) {
-  const { items } = await api.meState([id]);
-  const item = items.find((row) => row.projectId === id);
+  const item = await api.meState(id);
   if (!item || (item.recommendation !== null && item.recommendation?.projectVersionId !== versionId))
     throw new Error("作品的公开版本已变化或暂时无法核对，请重新选择。");
   return item.recommendation;
@@ -34,11 +33,9 @@ export function useAdminRecommendations({
   onNotice,
 }: AdminRecommendationsOptions) {
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
-  const load = useAdminLoad(api.recommendations, (list) => setRecommendations(list.items));
+  const { load } = useLatestRead({ input: undefined }, api.recommendations, (list) => setRecommendations(list.items));
   const [recSearch, setRecSearch] = useState("");
   const [recResults, setRecResults] = useState<AdminProject[] | null>(null);
-  const [recSearching, setRecSearching] = useState(false);
-  const [recSearchError, setRecSearchError] = useState<string | null>(null);
   const [draft, setDraft] = useState<RecommendationDraft | null>(null);
   const removedIds = useRef(new Set<string>());
   const { busy: recBusy, run: runRec } = useAsyncAction(
@@ -46,31 +43,18 @@ export function useAdminRecommendations({
     accountIsCurrent,
   );
   const [recRefreshError, setRecRefreshError] = useState<string | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<Recommendation | null>(null);
-  /** Same guard for recommendation project searches, which can overlap with form resets. */
-  const searchGuard = useSessionRequestGuard();
-  async function searchRecommendationProjects(): Promise<void> {
-    const req = searchGuard.begin();
-    setRecSearching(true);
-    setRecSearchError(null);
-    try {
-      const result = await api.adminProjects(recSearch.trim() || undefined);
-      if (!req.isCurrent()) return;
-      setRecResults(result.items.slice(0, 12));
-    } catch (value) {
-      if (!req.isCurrent()) return;
-      const msg = `项目搜索失败：${formatUserError(value)}`;
-      onError(msg);
-      setRecSearchError(msg);
-    } finally {
-      if (req.isCurrent()) setRecSearching(false);
-    }
+  const search = useLatestRead(
+    null,
+    (text: string) => api.adminProjects(text.trim() || undefined),
+    (list) => setRecResults(list.items.slice(0, 12)),
+    (cause) => onError(`项目搜索失败：${formatUserError(cause)}`),
+  );
+  function searchRecommendationProjects() {
+    setRecResults((previous) => previous ?? []);
+    return search.run(recSearch);
   }
-
   function changeDraft(next: RecommendationDraft | null): void {
-    searchGuard.invalidate();
-    setRecSearching(false);
-    setRecSearchError(null);
+    search.cancel(true);
     setDraft(next);
   }
 
@@ -123,8 +107,8 @@ export function useAdminRecommendations({
     });
   }
 
-  async function saveRecommendation(): Promise<void> {
-    if (!draft || draft.unconfirmed || !draft.comment.trim()) return;
+  async function saveRecommendation(draft: RecommendationDraft): Promise<void> {
+    if (draft.unconfirmed || !draft.comment.trim()) return;
     const { versionId, comment, original } = draft;
     const id = draft.project.id;
     await runRec(async (current) => {
@@ -144,22 +128,20 @@ export function useAdminRecommendations({
         if (saved.projectVersionId !== versionId || saved.comment !== comment) throw new Error("推荐内容需要核对");
       } catch (error) {
         if (!current()) return;
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408)
-          onError(`精选保存失败：${formatUserError(error)}`);
-        else setDraft({ ...draft, unconfirmed: true });
+        if (outcomeUnknown(error)) setDraft({ ...draft, unconfirmed: true });
+        else onError(`精选保存失败：${formatUserError(error)}`);
         return;
       }
       await finishSave(current, `你为《${draft.project.title}》写的推荐已保存。`);
     });
   }
 
-  async function confirmRemoveRecommendation(): Promise<void> {
-    if (!removeTarget?.id.trim()) return;
-    const target = removeTarget;
+  async function removeRecommendation(target: Recommendation, close: () => void): Promise<void> {
+    if (!target.id.trim()) return;
     await runRec(async (isCurrent) => {
       await api.deleteRecommendation(target.project.id, target.id);
       if (!isCurrent()) return;
-      setRemoveTarget(null);
+      close();
       removedIds.current.add(target.id);
       setRecommendations((previous) => previous.filter((row) => row.id !== target.id));
       if (
@@ -176,13 +158,12 @@ export function useAdminRecommendations({
     recommendations,
     draft,
     currentUserId,
-    setRemoveTarget,
     clearRecommendationForm: () => changeDraft(null),
     recSearch,
     setRecSearch,
     searchRecommendationProjects,
-    recSearching,
-    recSearchError,
+    recSearching: search.state.stage === "busy",
+    recSearchError: search.state.stage === "failed" ? `项目搜索失败：${formatUserError(search.state.cause)}` : null,
     recResults,
     pickProject,
     setComment: (comment: string) => {
@@ -196,8 +177,7 @@ export function useAdminRecommendations({
     refreshRecommendations: () => runRec(reloadRecommendationsList),
     verifyRecommendation,
     saveRecommendation,
-    removeTarget,
-    confirmRemoveRecommendation,
+    removeRecommendation,
     load,
   };
 }

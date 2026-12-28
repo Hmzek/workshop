@@ -10,7 +10,7 @@ import type {
   ProjectSummary,
 } from "@workshop/contracts";
 import { legacyInstallWarnings } from "@workshop/domain/conflict-detection";
-import { type InstallBridge, UncertainInstallError } from "../../lib/install-bridge";
+import { type InstallBridge, InstallNotStartedError, UncertainInstallError } from "../../lib/install-bridge";
 import { displayWorldbookName } from "../../lib/worldbookNames";
 
 import {
@@ -77,17 +77,35 @@ export function matchesInstallIntent(
   );
 }
 
-// A mismatched receipt cannot tell us whether the original operation wrote anything.
-export async function confirmInstallPreview(
-  bridge: Pick<InstallBridge, "confirm">,
-  preview: InstallPreview,
-  ...options: [options?: InstallConfirmOptions]
+// Preview cleanup must always go back to the bridge that created it.
+export function previewOperations(
+  bridge: Pick<InstallBridge, "preview" | "confirm" | "cancel">,
+  getInstallBlock: () => string | null,
 ) {
-  const result = await bridge.confirm(preview.previewId, ...options);
-  if (result.instanceId !== preview.instanceId || result.action !== preview.action) {
-    throw new UncertainInstallError("partial_write", "酒馆返回的安装确认与预览不一致");
+  async function release(id: string, mode: "explicit" | "discard") {
+    try {
+      await bridge.cancel(id);
+    } catch (reason) {
+      if (mode === "explicit") throw reason;
+    }
   }
-  return result;
+  return {
+    getInstallBlock,
+    preview: bridge.preview,
+    release,
+    async confirm(preview: InstallPreview, ...options: [options?: InstallConfirmOptions]) {
+      const blocked = getInstallBlock();
+      if (blocked) {
+        await release(preview.previewId, "discard");
+        throw new InstallNotStartedError(blocked);
+      }
+      const result = await bridge.confirm(preview.previewId, ...options);
+      if (result.instanceId !== preview.instanceId || result.action !== preview.action) {
+        throw new UncertainInstallError("partial_write", "酒馆返回的安装确认与预览不一致");
+      }
+      return result;
+    },
+  };
 }
 
 // When there is no baseline the host lists current content, not evidence of edits.

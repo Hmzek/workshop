@@ -344,7 +344,6 @@ export function WorkshopHeader({
   installedAvailable,
   installedUpdateCount,
   subscriptionUpdateCount,
-  showDesktopSidebar,
   sidebarCollapsed,
   onToggleDesktopSidebar,
 }: {
@@ -380,7 +379,6 @@ export function WorkshopHeader({
   installedAvailable: boolean;
   installedUpdateCount: number | null;
   subscriptionUpdateCount: number;
-  showDesktopSidebar: boolean;
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
 }) {
@@ -393,7 +391,7 @@ export function WorkshopHeader({
   }, [search]);
 
   const layoutTier = embedded && me ? "embeddedAuth" : me ? "auth" : embedded ? "embedded" : "default";
-  const hasPendingPolicy = Boolean(!me && pendingPolicyUser);
+  const hasPendingPolicy = Boolean(pendingPolicyUser);
   const showSearch = !isMobile || view === "browse";
 
   return (
@@ -411,7 +409,7 @@ export function WorkshopHeader({
         hasPendingPolicy && embedded && !hostToolbar && "max-[480px]:pr-13",
         "max-[390px]:gap-x-2 max-[390px]:gap-y-1.5 max-[390px]:px-2.5",
       )}
-      inert={isMobile && sidebarOpen}
+      inert={sidebarOpen}
     >
       <div
         className={clsx(
@@ -434,7 +432,7 @@ export function WorkshopHeader({
             <span className="absolute top-1.75 right-1.75 size-1.5 rounded-full bg-accent" aria-hidden="true" />
           ) : null}
         </button>
-        {showDesktopSidebar && sidebarCollapsed ? (
+        {view === "browse" && sidebarCollapsed ? (
           <button
             type="button"
             className="relative hidden size-[var(--header-control-height)] flex-none place-items-center rounded-[7px] border border-border-strong bg-white/3 text-muted hover:border-accent/45 hover:bg-accent/10 hover:text-accent-strong lg:grid"

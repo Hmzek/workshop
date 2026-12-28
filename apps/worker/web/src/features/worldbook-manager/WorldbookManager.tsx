@@ -1,10 +1,10 @@
 import { AlertTriangle, BookOpen } from "lucide-react";
-import { useId, useMemo } from "react";
+import { useId } from "react";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
-import type { InstalledItem } from "../installed/installedStats";
 import type { HostContext } from "../installed/useHostConnection";
+import type { InstalledWorkspaceCommand } from "../installed/useInstallation";
 import { type RegexInitialFilter, RegexManagerTab } from "./RegexManagerTab";
 import { type WorldbookInitialProjectFilter, WorldbookTreeTab } from "./WorldbookTreeTab";
 
@@ -17,11 +17,9 @@ export function WorldbookManager({
   context,
   bridge,
   supported,
-  installedItems,
-  initialProjectFilter,
-  onClearInitialProjectFilter,
-  initialRegexFilter,
-  onClearInitialRegexFilter,
+  projectTitleMap,
+  command,
+  onClearCommand,
   isMobile,
   onDirtyChange,
   onHostMutated,
@@ -31,33 +29,20 @@ export function WorldbookManager({
   context: HostContext | null;
   bridge: WorldbookBridge | null;
   supported: boolean;
-  installedItems: InstalledItem[];
-  initialProjectFilter: WorldbookInitialProjectFilter | null;
-  onClearInitialProjectFilter: () => void;
-  initialRegexFilter?: RegexInitialFilter | null;
-  onClearInitialRegexFilter?: () => void;
+  projectTitleMap: ReadonlyMap<string, string>;
+  command: InstalledWorkspaceCommand | null;
+  onClearCommand: () => void;
   isMobile: boolean;
   onDirtyChange: (dirty: boolean) => void;
-  onHostMutated: () => void;
+  onHostMutated: (uncertain: boolean) => void;
   onReconnect: () => void;
 }) {
   const titleId = useId();
 
-  const projectTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (let i = 0; i < installedItems.length; i += 1) {
-      const item = installedItems[i]!;
-      if (item.project?.title) {
-        map.set(item.instance.projectId, item.project.title);
-      }
-    }
-    return map;
-  }, [installedItems]);
-
   const connected = Boolean(context?.connected);
   // Keep loaded drafts and receipts mounted. A failed probe revokes access
   // to the host until a compatible connection answers again.
-  const activeBridge = connected && supported ? bridge : null;
+  const activeBridge = supported ? bridge : null;
   const heading = activeTab === "regexes" ? "角色正则管理" : "世界书条目管理";
   const subtitle =
     activeTab === "regexes"
@@ -88,7 +73,7 @@ export function WorldbookManager({
             请从 SillyTavern 角色卡内的「命定创意工坊」入口打开本页面，连接后即可查看并开关本地世界书与角色正则。
           </p>
         </div>
-      ) : !supported || !bridge ? (
+      ) : !activeBridge ? (
         <div
           role="status"
           className="flex items-start gap-3 rounded-[10px] border border-warning/45 bg-warning/10 p-4 text-compact text-warning"
@@ -108,8 +93,8 @@ export function WorldbookManager({
           bridge={activeBridge}
           worldbooks={context?.worldbooks ?? null}
           projectTitleMap={projectTitleMap}
-          initialProjectFilter={initialProjectFilter}
-          onClearInitialProjectFilter={onClearInitialProjectFilter}
+          initialProjectFilter={command?.tab === "worldbooks" ? (command.jump ?? null) : null}
+          onClearInitialProjectFilter={onClearCommand}
           isMobile={isMobile}
           onDirtyChange={onDirtyChange}
           onHostMutated={onHostMutated}
@@ -121,8 +106,8 @@ export function WorldbookManager({
           characterName={context?.characterName ?? null}
           characterAvatar={context?.characterAvatar}
           projectTitleMap={projectTitleMap}
-          initialFilter={initialRegexFilter ?? null}
-          onClearInitialFilter={onClearInitialRegexFilter}
+          initialFilter={command?.tab === "regexes" ? command.jump : null}
+          onClearInitialFilter={onClearCommand}
           onDirtyChange={onDirtyChange}
           onHostMutated={onHostMutated}
         />

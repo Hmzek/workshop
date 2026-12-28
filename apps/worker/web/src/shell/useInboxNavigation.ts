@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { getSessionGeneration, type ProjectSummary } from "../api";
 import type { NotificationAction } from "../features/notifications/notificationModel";
 import { useInboxNotifications } from "../features/notifications/useInboxNotifications";
@@ -8,10 +8,10 @@ import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 export function useInboxNavigation({
-  me,
+  identity,
   unreadNotificationsCount,
   unreadNotificationsByKind,
-  completePolicy,
+  policyReceipt,
   reviewer,
   detail,
   setView,
@@ -19,39 +19,29 @@ export function useInboxNavigation({
   setNotice,
   readDetailExitState,
 }: {
-  me: ReturnType<typeof useWorkshopSession>["me"];
+  identity: ReturnType<typeof useWorkshopSession>["identity"];
   unreadNotificationsCount: number;
   unreadNotificationsByKind: ReturnType<typeof useWorkshopSession>["unreadNotificationsByKind"];
-  completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
+  policyReceipt?: symbol;
   reviewer: boolean;
   detail: ProjectNavigation;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
   openAuthorProject: ReturnType<typeof useWorkshopNavigation>["openAuthorProject"];
-  setNotice: (message: string | null) => void;
+  setNotice: (message: string) => void;
   readDetailExitState: () => DetailExitState;
 }) {
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const [policyCompletedSeq, setPolicyCompletedSeq] = useState(0);
+  const [openFor, setOpenFor] = useState<number | null>(null);
+  const account = identity?.user.banned ? null : identity;
+  const inboxOpen = openFor === account?.generation;
+  const setInboxOpen = (open: boolean) => setOpenFor(open ? (account?.generation ?? null) : null);
   const inbox = useInboxNotifications({
-    me,
+    userId: account?.user.id ?? null,
+    current: account?.current,
     initialUnreadCount: unreadNotificationsCount,
     initialUnreadByKind: unreadNotificationsByKind,
-    policyCompletedSeq,
+    policyReceipt,
     open: inboxOpen,
   });
-  const handleCompletePolicy = useCallback(
-    (nextPolicy: Parameters<typeof completePolicy>[0]) => {
-      completePolicy(nextPolicy);
-      setPolicyCompletedSeq((count) => count + 1);
-    },
-    [completePolicy],
-  );
-  useEffect(() => {
-    if (!me || me.banned) {
-      setInboxOpen(false);
-      setPolicyCompletedSeq(0);
-    }
-  }, [me]);
   const setInboxOpenSafe = (open: boolean) => {
     detail.cancelLookup();
     setInboxOpen(open);
@@ -70,7 +60,7 @@ export function useInboxNavigation({
   const handleInboxNavigate = (action: NotificationAction): void => {
     if (detailSaving()) return;
     if (action.kind === "review_workbench" && !reviewer) return;
-    if (action.kind !== "author_project" && action.kind !== "author_projects" && action.kind !== "review_workbench") {
+    if (action.kind === "published_project") {
       detail.openProjectById(action.projectId, {
         dismiss: () => setInboxOpen(false),
         unavailable: () => setNotice("该项目当前未公开或已删除，可在「我的项目」中查看。"),
@@ -104,7 +94,6 @@ export function useInboxNavigation({
     inboxOpen,
     setInboxOpen: setInboxOpenSafe,
     inbox,
-    handleCompletePolicy,
     handleEditProject: editProject,
     handleInboxNavigate,
   };

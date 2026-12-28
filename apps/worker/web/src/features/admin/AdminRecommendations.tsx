@@ -19,7 +19,7 @@ export function AdminRecommendations({
   recommendations,
   draft,
   currentUserId,
-  setRemoveTarget,
+  onRemove,
   setDurationDays,
   clearRecommendationForm,
   recSearch,
@@ -35,7 +35,10 @@ export function AdminRecommendations({
   refreshRecommendations,
   verifyRecommendation,
   onSave,
-}: Omit<ReturnType<typeof useAdminRecommendations>, "saveRecommendation"> & { onSave: () => void }) {
+}: ReturnType<typeof useAdminRecommendations> & {
+  onSave: () => void;
+  onRemove: (target: ReturnType<typeof useAdminRecommendations>["recommendations"][number]) => void;
+}) {
   if (recRefreshError) {
     return (
       <Card className={ADMIN_CARD_CLASS}>
@@ -94,7 +97,7 @@ export function AdminRecommendations({
                   size="sm"
                   className={ADMIN_ROW_DANGER_BTN_CLASS}
                   disabled={recBusy}
-                  onClick={() => setRemoveTarget(item)}
+                  onClick={() => onRemove(item)}
                 >
                   移除
                 </Button>

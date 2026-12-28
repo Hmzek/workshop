@@ -13,6 +13,7 @@ import {
 } from "../../api";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
+import { outcomeUnknown } from "../../lib/api-errors";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import type { ProjectRelations, Relation } from "../subscriptions/subscriptionUpdates";
@@ -73,8 +74,6 @@ function RecommendationExpiryHint({ expiresAt, isStaff }: { expiresAt?: string |
 
 export function ProjectCommunity({
   project,
-  discordThreadUrl,
-  loggedIn,
   currentUser,
   onLogin,
   onError,
@@ -84,8 +83,6 @@ export function ProjectCommunity({
   reportDetailExitState,
 }: {
   project: ProjectSummary;
-  discordThreadUrl: string | null | undefined;
-  loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
   onLogin: () => void;
   onError: ReportRequiredError;
@@ -94,6 +91,8 @@ export function ProjectCommunity({
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
   reportDetailExitState: ReportDetailExitState;
 }) {
+  const loggedIn = !!currentUser;
+  const { discordThreadUrl } = project;
   const isAuthor = Boolean(currentUser && currentUser.id === project.author.id);
   const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
   const {
@@ -139,7 +138,7 @@ export function ProjectCommunity({
     recommendationDirty ? `${durationDays}:${recommendationComment}` : null,
     recommendationSaving,
   );
-  const saveRecommendation = (remove: boolean): void => {
+  async function saveRecommendation(remove: boolean) {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current || !current()) return;
     if (!remove && !canRecommend) return;
@@ -152,55 +151,59 @@ export function ProjectCommunity({
     setRecommendationSaving(true);
     setRecommendationStatus(null);
     setRecommendationError(null);
-    void api
-      .playerRecommendation(
+    const accept = (expiresAt: string | null, message: string) => {
+      setRecommendation(remove ? null : { projectVersionId, comment, expiresAt });
+      setEditedComment(remove ? "" : comment);
+      setDurationDays(defaultDurationDays);
+      setRecommendationStatus(message);
+    };
+    try {
+      const res = await api.playerRecommendation(
         project.id,
         {
           projectVersionId,
           ...(remove ? {} : { comment, ...(needsDuration ? { durationDays } : {}) }),
         },
         remove,
-      )
-      .then((res) => {
-        if (!current()) return;
-        setRecommendation(
-          remove
-            ? null
-            : {
-                projectVersionId,
-                comment,
-                expiresAt: res.expiresAt ?? interaction.recommendation?.expiresAt ?? null,
-              },
+      );
+      if (current())
+        accept(
+          res.expiresAt ?? interaction.recommendation?.expiresAt ?? null,
+          remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。",
         );
-        setEditedComment(remove ? "" : comment);
-        setDurationDays(defaultDurationDays);
-        setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
-      })
-      .catch((reason) => {
-        if (!current()) return;
-        if (reason instanceof ApiError) {
-          const detailReason = (reason.details as { reason?: string } | undefined)?.reason;
-          if (reason.status === 403 && detailReason === "subscription_required") {
-            void refresh(project.id);
-            setRecommendationError({
-              message: "提交时需要订阅此作品。这次推荐未保存，请核对订阅状态。",
-              detail: null,
-              ...(reason.requestId ? { requestId: reason.requestId } : {}),
-            });
-            return;
-          }
-          if (reason.status === 400 || reason.status === 403 || reason.status === 409) {
-            setRecommendationError(formatUserErrorDetail(reason));
-            return;
-          }
+    } catch (reason) {
+      if (!current()) return;
+      if (outcomeUnknown(reason)) {
+        // A missing record doesn't identify the version and can't prove a withdrawal.
+        if (!remove) {
+          const item = await api.meState(project.id).catch(() => undefined);
+          if (!current()) return;
+          const mine = item?.recommendation;
+          if (mine?.projectVersionId === projectVersionId && mine.comment === comment)
+            return accept(mine.expiresAt ?? null, "已核对，你当前的推荐与所填评语一致。");
         }
-        setRecommendationError(withErrorPrefix("保存失败：", reason));
-      })
-      .finally(() => {
-        recommendationPending.current = false;
-        setRecommendationSaving(false);
-      });
-  };
+        setRecommendationError(withErrorPrefix("推荐操作结果未确认，请核对后再操作。", reason));
+        return;
+      }
+      if (
+        reason instanceof ApiError &&
+        reason.status === 403 &&
+        (reason.details as { reason?: string } | undefined)?.reason === "subscription_required"
+      ) {
+        void refresh(project.id);
+        setRecommendationError({
+          message: "提交时需要订阅此作品。这次推荐未保存，请核对订阅状态。",
+          detail: null,
+          ...(reason.requestId ? { requestId: reason.requestId } : {}),
+        });
+        return;
+      }
+      setRecommendationError(formatUserErrorDetail(reason));
+    } finally {
+      recommendationPending.current = false;
+      setRecommendationSaving(false);
+    }
+  }
   return (
     <section className={RAIL_SECTION_CLASS} aria-label="社区互动">
       {discordThreadUrl ? (

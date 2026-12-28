@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import type { Dispatch } from "react";
+import { useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { BatchTaskDialog, type useBatchTask } from "../installed/BatchResults";
@@ -10,39 +10,37 @@ import {
   INSTALL_OPTION_CLASS,
   INSTALL_TARGETS_CLASS,
 } from "../installed/installDialogStyles";
+import type { useInstallation } from "../installed/useInstallation";
 import { WorldbookTargetFields } from "../installed/WorldbookTargetFields";
-import type { WorldbookGroups, WorldbookTarget } from "../installed/worldbookTarget";
-import type { BatchAction } from "./subscriptionBatch";
+import { resolveWorldbookTarget } from "../installed/worldbookTarget";
+import { idsOf, selectedSubscriptions } from "./subscriptionList";
 
 export function BatchInstallDialog({
   subscribedItems,
-  selectedIds,
-  dispatch,
-  selectedCount,
-  bookGroups,
-  characterName,
-  choice,
-  allowOverwriteAnomalies,
-  onAllowOverwriteAnomaliesChange,
-  installBlock,
+  visible,
   task,
-  onInspect,
-  onStart,
+  install,
 }: {
   subscribedItems: ProjectSummary[];
-  selectedIds: ReadonlySet<string>;
-  dispatch: Dispatch<BatchAction>;
-  selectedCount: number;
-  bookGroups: WorldbookGroups;
-  characterName: string | null;
-  choice: WorldbookTarget;
-  allowOverwriteAnomalies: boolean;
-  onAllowOverwriteAnomaliesChange: (checked: boolean) => void;
-  installBlock: string | null;
+  visible: ProjectSummary[];
   task: ReturnType<typeof useBatchTask>;
-  onInspect: () => void;
-  onStart: () => void;
+  install: ReturnType<typeof useInstallation>["subscriptions"];
 }) {
+  const { bookGroups, characterName, installBlock, onBatchInstall, onInspect } = install;
+  const [selectedIds, setSelectedIds] = useState(() => idsOf(visible));
+  const [targetName, setTargetName] = useState(bookGroups.primary ?? bookGroups.available[0] ?? "");
+  const [create, setCreate] = useState(false);
+  const [allowOverwriteAnomalies, setAllowOverwrite] = useState(false);
+  const choice = resolveWorldbookTarget(targetName, create, bookGroups, characterName, "batch");
+  const selected = selectedSubscriptions(subscribedItems, selectedIds);
+  const selectedCount = selected.length;
+
+  function onStart() {
+    if (installBlock || !selectedCount) return;
+    void task.start(selectedCount, selected[0]!.title, (options) =>
+      onBatchInstall(selected, { ...options, ...choice.options, allowOverwriteAnomalies }),
+    );
+  }
   return (
     <BatchTaskDialog
       task={task}
@@ -59,8 +57,8 @@ export function BatchInstallDialog({
         <legend className={INSTALL_LEGEND_CLASS}>目标世界书（用于包含世界书条目的项目）</legend>
         <WorldbookTargetFields
           choice={choice}
-          onCreateChange={(checked) => dispatch({ type: "create", checked })}
-          onTargetChange={(name) => dispatch({ type: "target", name })}
+          onCreateChange={setCreate}
+          onTargetChange={setTargetName}
           bookGroups={bookGroups}
           activeCharacter={characterName}
         />
@@ -76,7 +74,7 @@ export function BatchInstallDialog({
         <input
           type="checkbox"
           checked={allowOverwriteAnomalies}
-          onChange={(event) => onAllowOverwriteAnomaliesChange(event.target.checked)}
+          onChange={(event) => setAllowOverwrite(event.target.checked)}
         />
         <span>目标位置已有同作品内容或残留时，清理旧内容并覆盖安装</span>
       </label>
@@ -86,15 +84,10 @@ export function BatchInstallDialog({
           选择项目（已选 {selectedCount} / {subscribedItems.length}）
         </strong>
         <div className="flex gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => dispatch({ type: "selectAll", subscribed: subscribedItems })}
-          >
+          <Button type="button" size="sm" variant="secondary" onClick={() => setSelectedIds(idsOf(subscribedItems))}>
             全选（{subscribedItems.length}）
           </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => dispatch({ type: "clear" })}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
             清空
           </Button>
         </div>
@@ -106,7 +99,13 @@ export function BatchInstallDialog({
               <input
                 type="checkbox"
                 checked={selectedIds.has(project.id)}
-                onChange={() => dispatch({ type: "toggle", id: project.id })}
+                onChange={() =>
+                  setSelectedIds((current) => {
+                    const next = new Set(current);
+                    if (!next.delete(project.id)) next.add(project.id);
+                    return next;
+                  })
+                }
               />
               <span className="font-medium text-ink [overflow-wrap:anywhere]">{project.title}</span>
             </label>

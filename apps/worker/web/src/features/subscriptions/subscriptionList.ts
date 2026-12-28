@@ -58,41 +58,25 @@ export function sortSubscriptions<T extends Pick<SubscriptionListItem, "title" |
   sort: SubscriptionSortKey,
 ): T[] {
   if (sort === "subscribed") return [...items];
-  const indexed = items.map((item, index) => ({ item, index }));
-  indexed.sort((left, right) => {
-    if (sort === "updated") {
-      const diff = parseTimestamp(right.item.updatedAt) - parseTimestamp(left.item.updatedAt);
-      if (diff !== 0) return diff;
-      return left.index - right.index;
-    }
+  return [...items].sort((left, right) => {
+    if (sort === "title") return left.title.localeCompare(right.title, "zh-Hans-CN", { numeric: true });
     if (sort === "published") {
-      const diff = parseTimestamp(right.item.publishedAt) - parseTimestamp(left.item.publishedAt);
+      const diff = parseTimestamp(right.publishedAt) - parseTimestamp(left.publishedAt);
+      // Two absent publication dates compare as NaN and retain subscription order.
       if (diff !== 0) return diff;
-      const updatedDiff = parseTimestamp(right.item.updatedAt) - parseTimestamp(left.item.updatedAt);
-      if (updatedDiff !== 0) return updatedDiff;
-      return left.index - right.index;
     }
-    const titleDiff = left.item.title.localeCompare(right.item.title, "zh-Hans-CN", { numeric: true });
-    if (titleDiff !== 0) return titleDiff;
-    return left.index - right.index;
+    return parseTimestamp(right.updatedAt) - parseTimestamp(left.updatedAt);
   });
-  return indexed.map((entry) => entry.item);
 }
 
-export function filterAndSortSubscriptions<T extends SubscriptionListItem>(
+export function filterSubscriptions<T extends SubscriptionListItem>(
   items: readonly T[],
-  options: {
-    search: string;
-    projectType: string | null;
-    onlyUpdated: boolean;
-    sort: SubscriptionSortKey;
-    updatedIds?: ReadonlySet<string>;
-  },
+  options: { search: string; projectType: string | null; onlyUpdated: boolean; updatedIds: ReadonlySet<string> },
 ): T[] {
   const needle = options.search.trim().toLocaleLowerCase();
-  const filtered = items.filter((project) => {
+  return items.filter((project) => {
     if (options.projectType && project.projectType !== options.projectType) return false;
-    if (options.onlyUpdated && !options.updatedIds?.has(project.id)) return false;
+    if (options.onlyUpdated && !options.updatedIds.has(project.id)) return false;
     if (!needle) return true;
     return [
       project.title,
@@ -106,5 +90,12 @@ export function filterAndSortSubscriptions<T extends SubscriptionListItem>(
       .toLocaleLowerCase()
       .includes(needle);
   });
-  return sortSubscriptions(filtered, options.sort);
+}
+
+export function idsOf(rows: readonly { id: string }[]) {
+  return new Set(rows.map((row) => row.id));
+}
+
+export function selectedSubscriptions<T extends { id: string }>(items: readonly T[], ids: ReadonlySet<string>) {
+  return items.filter((item) => ids.has(item.id));
 }

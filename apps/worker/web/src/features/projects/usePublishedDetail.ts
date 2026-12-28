@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatUserErrorDetail, getSessionGeneration, type ProjectDetail, type UserFacingError } from "../../api";
 
-type DetailRequest = { projectId: string; session: number; attempt: number };
+type DetailRequest = { projectId: string; attempt: number };
 type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; error: UserFacingError | null };
 
 export async function readPublishedProject(projectId: string) {
@@ -18,13 +18,22 @@ export type PublishedRead = Awaited<ReturnType<typeof readPublishedProject>>;
 export function usePublishedDetail(projectId: string | undefined, initial?: PublishedRead) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<DetailResult | null>(null);
-  const session = getSessionGeneration();
-  const verified = initial?.session === session && initial.detail.id === projectId ? initial.detail : null;
-  // Reopening the same card needs a new read, even when its cached version hasn't changed.
-  const request = useMemo(() => (projectId ? { projectId, session, attempt } : null), [projectId, session, attempt]);
+  // A preview can seed its own opening. The public document itself carries no viewer data.
+  const request = useMemo(
+    () =>
+      projectId
+        ? {
+            projectId,
+            attempt,
+            verified:
+              initial?.detail.id === projectId && initial.session === getSessionGeneration() ? initial.detail : null,
+          }
+        : null,
+    [projectId, attempt, initial],
+  );
 
   useEffect(() => {
-    if (!request || verified) {
+    if (!request || request.verified) {
       setResult(null);
       return;
     }
@@ -39,11 +48,11 @@ export function usePublishedDetail(projectId: string | undefined, initial?: Publ
     return () => {
       active = false;
     };
-  }, [request, verified]);
+  }, [request]);
 
   const current = result?.request === request ? result : null;
   return {
-    detail: verified ?? current?.detail ?? null,
+    detail: request?.verified ?? current?.detail ?? null,
     error: current?.error ?? null,
     retry: () => setAttempt((value) => value + 1),
   };

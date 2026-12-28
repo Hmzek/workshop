@@ -233,15 +233,19 @@ export function useWorkshopNavigation(
       });
   }
 
+  const hasUnsavedChanges = useCallback(
+    () => !!dirty.current || readDetailExitState() !== "clean",
+    [readDetailExitState],
+  );
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent): void => {
-      if (!dirty.current && readDetailExitState() === "clean") return;
+      if (!hasUnsavedChanges()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [readDetailExitState]);
+  }, [hasUnsavedChanges]);
 
   return {
     ...useWorkshopLayout(view, detail),
@@ -259,7 +263,7 @@ export function useWorkshopNavigation(
     leaveDetail,
     requestLogout,
     logoutProgress,
-    hasUnsavedChanges: () => !!dirty.current || readDetailExitState() !== "clean",
+    hasUnsavedChanges,
     onDirtyChange,
   };
 }

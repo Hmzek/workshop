@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canRefreshDiscoveryOnReturn,
-  canRefreshDiscoveryPeriodically,
+  canRefreshDiscovery,
   DISCOVERY_PERIODIC_REFRESH_MS,
   discoveryFreshUntil,
   discoveryNextPeriodicRefreshAt,
@@ -11,11 +10,11 @@ import {
 describe("Discovery refresh on return", () => {
   it("honors the response deadline and coalesces focus/visibility while a read is pending", () => {
     const read = { pending: false, freshUntil: discoveryFreshUntil(0, 61_000) };
-    expect(canRefreshDiscoveryOnReturn(read, 60_999, "visible")).toBe(false);
-    expect(canRefreshDiscoveryOnReturn(read, 61_000, "hidden")).toBe(false);
-    expect(canRefreshDiscoveryOnReturn(read, 61_000, "visible")).toBe(true);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 60_999, "visible")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 61_000, "hidden")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 61_000, "visible")).toBe(true);
     read.pending = true;
-    expect(canRefreshDiscoveryOnReturn(read, 61_000, "visible")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 61_000, "visible")).toBe(false);
   });
 
   it("keeps discovery confirmation required when publication and return reads coincide or overlap", () => {
@@ -36,11 +35,13 @@ describe("Discovery refresh on return", () => {
     expect(nextPeriodicRefreshAt).toBe(settledAt + DISCOVERY_PERIODIC_REFRESH_MS);
 
     const read = { pending: false, nextPeriodicRefreshAt };
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt - 1, "visible")).toBe(false);
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt, "hidden")).toBe(false);
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt, "visible")).toBe(true);
+    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt - 1, "visible")).toBe(
+      false,
+    );
+    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt, "hidden")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt, "visible")).toBe(true);
     read.pending = true;
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt, "visible")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt, "visible")).toBe(false);
 
     const longerCache = settledAt + DISCOVERY_PERIODIC_REFRESH_MS + 30_000;
     expect(discoveryNextPeriodicRefreshAt(settledAt, longerCache)).toBe(longerCache);

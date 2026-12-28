@@ -93,7 +93,6 @@ export function useWorkshopLayout(view: WorkshopView, detail: WorkshopPage["deta
       queueMicrotask(() => {
         const toggle = drawerToggle.current;
         if (toggle && toggle.getClientRects().length > 0) toggle.focus();
-        else document.querySelector<HTMLButtonElement>(".sidebar-toggle")?.focus();
       });
     };
   }, [sidebarOpen]);
