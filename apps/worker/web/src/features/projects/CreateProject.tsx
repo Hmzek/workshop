@@ -81,7 +81,13 @@ export function CreateProject({
   const readOnly = busy || !!createdId || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
-  useReportDirtyState(busy || (!createdId && dirty), onDirtyChange);
+  useReportDirtyState(busy || (!createdId && dirty), onDirtyChange, [
+    form,
+    cover.pending,
+    cover.checkingVersion,
+    busy,
+    createdId,
+  ]);
 
   const summaryCount = countCodePoints(form.summary);
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;

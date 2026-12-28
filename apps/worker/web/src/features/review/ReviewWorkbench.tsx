@@ -165,7 +165,7 @@ export function ReviewWorkbench({
   const stableOnError = useStableCallback(onError);
   const stableOnNotice = useStableCallback(onNotice);
   const hasUnsavedReason = decision !== null && detail !== null && trimmedReason.length > 0;
-  useReportDirtyState(hasUnsavedReason, onDirtyChange);
+  useReportDirtyState(hasUnsavedReason, onDirtyChange, [queue.reason, decision, detail?.version.id, busy]);
 
   const conflictNotice = decisionConflict ? (
     <p

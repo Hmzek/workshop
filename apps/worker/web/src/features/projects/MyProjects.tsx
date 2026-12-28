@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { Bot, Plus, RefreshCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSummary, ReportRequiredError } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
@@ -13,7 +13,6 @@ import {
   WS_PRIMARY_BTN,
   WS_STATE,
 } from "../../components/ui/workspace-styles";
-import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { CollectionsManager } from "../collections/CollectionsManager";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
@@ -98,7 +97,15 @@ export function MyProjects({
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const privateCoverUrls = usePrivateCoverUrls(items);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
-  useReportDirtyState(dirty || collectionDirty, onDirtyChange);
+  // Only one editor is mounted. Keep its local flag, but forward every revision to navigation.
+  const setActiveDirty = selected ? setDirty : setCollectionDirty;
+  const reportDirty = useCallback(
+    (value: boolean) => {
+      setActiveDirty(value);
+      onDirtyChange(value);
+    },
+    [setActiveDirty, onDirtyChange],
+  );
 
   async function closeEditor(): Promise<void> {
     if (dirty) {
@@ -184,7 +191,7 @@ export function MyProjects({
             onReloadMemberships={() => reloadProjectCollections(selected.project.id)}
             onError={onError}
             onNotice={onNotice}
-            onDirtyChange={setDirty}
+            onDirtyChange={reportDirty}
           />
         </section>
       ) : (
@@ -284,7 +291,7 @@ export function MyProjects({
                         dedupeKey: "projects-discard-collection-open",
                       }).then((ok) => {
                         if (!ok) return;
-                        setCollectionDirty(false);
+                        reportDirty(false);
                         baseCover.activate();
                       });
                     },
@@ -312,7 +319,7 @@ export function MyProjects({
           <CollectionsManager
             accountIsCurrent={accountIsCurrent}
             onDialogOpenChange={setCollectionDialogOpen}
-            onDirtyChange={setCollectionDirty}
+            onDirtyChange={reportDirty}
             canAuthor={canAuthor}
             projects={items}
             projectsError={loadError}

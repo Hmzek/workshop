@@ -28,7 +28,7 @@ export function useLocalToggles<S extends ToggleSnapshot>(
   const [operation, setOperation] = useState<"load" | "save" | null>(null);
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  useReportDirtyState(pending.size > 0, onDirtyChange);
+  useReportDirtyState(pending.size > 0, onDirtyChange, [pending, operation === "save"]);
   const sequence = useRef(0);
   const connection = useRef<{ bridge: WorldbookBridge; worldbooks: Bindings } | null>(null);
   useLayoutEffect(() => {

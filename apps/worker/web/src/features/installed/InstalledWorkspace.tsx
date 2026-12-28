@@ -3,7 +3,7 @@ import { lazy, useCallback, useEffect, useId, useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { DeferredView } from "../../components/DeferredView";
 import { handleTabListKeyDown, TabButton } from "../../components/ui/tabs";
-import { useReportDirtyState } from "../../hooks/useReportDirtyState";
+import { useDirtyRevision, useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { ManualContentWorkspace } from "./ManualContent";
 import type { InstalledWorkspaceCommand, InstalledWorkspaceTab, useInstallation } from "./useInstallation";
 
@@ -50,8 +50,8 @@ export function InstalledWorkspace({
   const pending = "jump" in target && target.jump ? target : null;
   const [visited, setVisited] = useState([activeTab]);
   if (!visited.includes(activeTab)) setVisited([...visited, activeTab]);
-  const [worldbookDirty, setWorldbookDirty] = useState(false);
-  const [regexDirty, setRegexDirty] = useState(false);
+  const [worldbookDirty, setWorldbookDirty] = useDirtyRevision();
+  const [regexDirty, setRegexDirty] = useDirtyRevision();
   const tabIdPrefix = useId();
 
   // Keep a lazy jump local to this visit. A late dismissal cannot consume a newer target.
@@ -67,7 +67,7 @@ export function InstalledWorkspace({
   function selectTab(tab: InstalledWorkspaceTab) {
     if (tab !== activeTab) setTarget({ tab });
   }
-  useReportDirtyState(worldbookDirty || regexDirty, onDirtyChange);
+  useReportDirtyState(Boolean(worldbookDirty || regexDirty), onDirtyChange, [worldbookDirty, regexDirty]);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">

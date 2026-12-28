@@ -17,7 +17,7 @@ import {
   type ReportRequiredError,
   type UserFacingError,
 } from "../../../api";
-import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
+import { useDirtyRevision, useReportDirtyState } from "../../../hooks/useReportDirtyState";
 import { findEditorMetadataIssue, type ProjectForm, projectForm, requirementStatus } from "../projectMetadata";
 import { hasPendingDraftChanges } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
@@ -92,8 +92,6 @@ function useEditorInteractions(rowVersion: number, { entry, onNotice }: ProjectE
   const [dangerOpen, setDangerOpen] = useState(false);
   const [confirm, setConfirm] = useRowConfirmation(rowVersion, entry, onNotice);
   const [readinessOpen, setReadinessOpen] = useState(false);
-  const [membershipDirty, setMembershipDirty] = useState(false);
-  const [galleryPending, setGalleryPending] = useState(false);
   return {
     visibilityOpen,
     setVisibilityOpen,
@@ -103,10 +101,6 @@ function useEditorInteractions(rowVersion: number, { entry, onNotice }: ProjectE
     setConfirm,
     readinessOpen,
     setReadinessOpen,
-    membershipDirty,
-    setMembershipDirty,
-    galleryPending,
-    setGalleryPending,
   };
 }
 
@@ -192,6 +186,7 @@ function useEditorWrites(entry: AuthorProject, canAuthor: boolean) {
     form,
     setForm,
     editForm,
+    editRevision: original,
     mayWrite: (before: number) =>
       original === edits.current &&
       latest.current.canAuthor &&
@@ -205,6 +200,56 @@ function useEditorWrites(entry: AuthorProject, canAuthor: boolean) {
     setRowVersion,
     pending,
     staleWrite,
+  };
+}
+
+function useEditorDirtyState(
+  writes: ReturnType<typeof useEditorWrites>,
+  cover: ReturnType<typeof usePendingCover>,
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  saved: ProjectForm,
+  metadataDirty: boolean,
+  onDirtyChange: ProjectEditorProps["onDirtyChange"],
+) {
+  const [membershipRevision, setMembershipDirty] = useDirtyRevision();
+  const [galleryRevision, setGalleryPending] = useDirtyRevision();
+  const membershipDirty = !!membershipRevision;
+  const galleryPending = !!galleryRevision;
+  const pendingFileLabels = assets.pendingKinds.map((kind) => CONTENT_CARRIER_LABELS[kind]);
+  const { dirty, dirtyTabs } = resolveEditorDirtyState({
+    form: writes.form,
+    saved,
+    metadataDirty,
+    parsingAssets: assets.parsingAssets,
+    coverChecking: cover.checking,
+    coverPending: Boolean(cover.pending),
+    galleryPending,
+    pendingFileLabels,
+    membershipDirty,
+  });
+
+  useReportDirtyState(dirty || membershipDirty || writes.pending, onDirtyChange, [
+    writes.editRevision,
+    cover.pending,
+    cover.checkingVersion,
+    cover.crop,
+    assets.pending.worldbook,
+    assets.pending.regex,
+    assets.pending.start,
+    assets.parsingAssets,
+    writes.writing,
+    writes.recovery,
+    membershipRevision,
+    galleryRevision,
+  ]);
+  return {
+    dirty,
+    dirtyTabs,
+    pendingFileLabels,
+    membershipDirty,
+    setMembershipDirty,
+    galleryPending,
+    setGalleryPending,
   };
 }
 
@@ -251,20 +296,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   );
   const relations = requirementStatus(form.requirements);
   const metadataIssue = findEditorMetadataIssue(form, relations, previousEstimate, liveWorldbookEntries);
-  const pendingFileLabels = assets.pendingKinds.map((kind) => CONTENT_CARRIER_LABELS[kind]);
-  const { dirty, dirtyTabs } = resolveEditorDirtyState({
-    form,
-    saved: savedFormObj,
-    metadataDirty,
-    parsingAssets,
-    coverChecking: cover.checking,
-    coverPending: Boolean(cover.pending),
-    galleryPending: interactions.galleryPending,
-    pendingFileLabels,
-    membershipDirty: interactions.membershipDirty,
-  });
-
-  useReportDirtyState(dirty || interactions.membershipDirty || pending, onDirtyChange);
+  const changes = useEditorDirtyState(writes, cover, assets, savedFormObj, metadataDirty, onDirtyChange);
+  const { dirty, dirtyTabs, pendingFileLabels, galleryPending } = changes;
   const { openedCoverUrl, conflict, rejectCover, applyRecoveredCover } = useEditorProjectSync({
     busy: pending || staleWrite || verifyingCover,
     entry,
@@ -342,7 +375,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
           ...evidence,
           pendingFileLabels,
           pendingCover: Boolean(cover.pending),
-          pendingGallery: interactions.galleryPending,
+          pendingGallery: galleryPending,
           metadataDirty,
           metadataInvalid,
           metadataError: feedback.first,
@@ -372,7 +405,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     busy: coverBlocked || cover.checking,
     pending: Boolean(cover.pending),
     openedCoverUrl: openedCoverUrl.current,
-    pendingContent: assets.pendingKinds.length > 0 || parsingAssets > 0 || interactions.galleryPending,
+    pendingContent: assets.pendingKinds.length > 0 || parsingAssets > 0 || galleryPending,
     onConflict: rejectCover,
     currentGeneration: () => assetGeneration.current,
     apply: (fresh, fields) => {
@@ -394,6 +427,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setBusy: writes.setBusy,
     recovery,
     ...interactions,
+    ...changes,
     cover,
     coverBlocked,
     coverUrl,
@@ -416,9 +450,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     previousEstimate,
     variablePreview,
     metadataIssue,
-    pendingFileLabels,
-    dirty,
-    dirtyTabs,
     save: () => begin(save),
     feedback,
     actions,

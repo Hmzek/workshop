@@ -46,7 +46,7 @@ export function useCollectionManager({
   const dirty = hasCollectionEdits(draft);
   // The write is complete once the dialog closes, even while the list refreshes.
   const protectChanges = dirty || (busy && (editing !== null || deleting !== null));
-  useReportDirtyState(protectChanges, onDirtyChange);
+  useReportDirtyState(protectChanges, onDirtyChange, [draft, busy, deleting]);
 
   function dismissEditor(open: boolean): void {
     if (open || busy) return;

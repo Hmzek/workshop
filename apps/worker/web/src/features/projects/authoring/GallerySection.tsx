@@ -138,7 +138,12 @@ export function GallerySection({
   const slot1 = useGalleryPicker(slots, 1);
   const hasPending = Boolean(slot0.pending || slot0.checking || slot1.pending || slot1.checking);
 
-  useReportDirtyState(hasPending, onPendingChange);
+  useReportDirtyState(hasPending, onPendingChange, [
+    slot0.pending,
+    slot0.checkingVersion,
+    slot1.pending,
+    slot1.checkingVersion,
+  ]);
 
   const url0 = useSavedImage(slots?.[0] ?? null, api.galleryImage);
   const url1 = useSavedImage(slots?.[1] ?? null, api.galleryImage);

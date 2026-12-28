@@ -62,7 +62,7 @@ function useProjectMembership({
     if (removed) setSelectionRemoved(true);
     if (remaining.size !== edits.size) setEdits(remaining);
   }, [edits, remaining, removed]);
-  useReportDirtyState(changed, onDirtyChange);
+  useReportDirtyState(changed, onDirtyChange, [edits]);
 
   function toggle(id: string, checked: boolean): void {
     setSelectionRemoved(false);
