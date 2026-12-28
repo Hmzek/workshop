@@ -13,6 +13,7 @@ import { ProjectDangerZone, type VisibilityRecovery } from "./ProjectDangerZone"
 import { SubmissionHistory } from "./SubmissionHistory";
 
 export function ProjectManageTab({
+  accountIsCurrent,
   onMembershipDirtyChange,
   canAuthor,
   entry,
@@ -38,6 +39,7 @@ export function ProjectManageTab({
   onError,
   onWithdraw,
 }: {
+  accountIsCurrent: () => boolean;
   canAuthor: boolean;
   entry: AuthorProject;
   collections: AuthorCollection[];
@@ -78,6 +80,7 @@ export function ProjectManageTab({
       >
         <div className={EDITOR_CARD_CLASS}>
           <ProjectCollectionsField
+            accountIsCurrent={accountIsCurrent}
             key={entry.project.id}
             onDirtyChange={onMembershipDirtyChange}
             canAuthor={canAuthor}

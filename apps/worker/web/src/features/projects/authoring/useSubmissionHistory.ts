@@ -15,28 +15,26 @@ export function useSubmissionHistory(entry: AuthorProject, onRefresh: () => Prom
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
   const [submissionError, setSubmissionError] = useState<UserFacingError | null>(null);
   const [historyNonce, setHistoryNonce] = useState(0);
-  const historyRequest = useRef<{ generation: number } | null>(null);
 
   useEffect(() => {
-    const request = { generation: historyNonce };
-    historyRequest.current = request;
+    void historyNonce;
+    let active = true;
     setSubmissionsLoading(true);
     setSubmissionError(null);
     api
       .authorSubmissions(projectId)
       .then((response) => {
-        if (historyRequest.current !== request) return;
+        if (!active) return;
         setHistory({ projectId, items: response.items });
-        setSubmissionError(null);
         setSubmissionsLoading(false);
       })
       .catch((reason: unknown) => {
-        if (historyRequest.current !== request) return;
+        if (!active) return;
         setSubmissionError(formatUserErrorDetail(reason));
         setSubmissionsLoading(false);
       });
     return () => {
-      historyRequest.current = null;
+      active = false;
     };
   }, [projectId, historyNonce]);
 

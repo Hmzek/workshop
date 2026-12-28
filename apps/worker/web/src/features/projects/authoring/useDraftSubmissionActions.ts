@@ -6,12 +6,9 @@ import {
   formatUserError,
   getSessionGeneration,
   type ReportRequiredError,
-  withErrorPrefix,
 } from "../../../api";
 import { projectState } from "../projectList";
-import { metadataPayload, projectForm } from "../projectMetadata";
 import { resolvedReview, verifyProjectWrite } from "../projectRefresh";
-import type { LocalCheck } from "./checker";
 import {
   captureDraftFlushScope,
   type DraftFlushOperation,
@@ -22,17 +19,11 @@ import {
   runRecoverableDraftFlush,
   unmatchedTokenNotice,
 } from "./draftFlush";
-import {
-  type DraftCommand,
-  noteWrite,
-  outcomeUnknown,
-  readDraft,
-  recoverDraftWrite,
-  sendDraftWrite,
-} from "./draftWrite";
-import type { EditableVersionTarget } from "./lazyVersionFork";
+import { type DraftCommand, readDraft, runCommand, sendDraftWrite } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
+import { type EditableVersionTarget, type VersionOrigin, withdrawalNotice } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
-import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
+import { regexUploadBlockReason } from "./regexSelection";
 import type { ConfirmDraftAction } from "./useEditorSync";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 
@@ -41,6 +32,7 @@ export type RecordWithdrawal = (projectId: string, receipt: Awaited<ReturnType<t
 
 interface DraftSubmissionOptions extends DraftFlushOperation {
   confirmDraft: ConfirmDraftAction;
+  begin: EditorWriteState["begin"];
   metadataFeedback: MetadataFeedback;
   previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
@@ -48,11 +40,10 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   busy: boolean;
   readOnly: boolean;
   offerFork: boolean;
-  ensureEditableVersion: (manual?: boolean) => Promise<EditableVersionTarget | null>;
+  ensureEditableVersion: (origin?: VersionOrigin) => Promise<EditableVersionTarget | null>;
   dirty: boolean;
-  galleryPending: boolean;
   onEntryDeleted: (versionId: string, rowVersion: number) => void;
-  check: LocalCheck | null;
+  intent: Extract<DraftCommand, { kind: "submit" }> | null;
   checkPending?: boolean;
   submissions: readonly AuthorSubmission[];
   refreshSubmissions: () => void;
@@ -71,73 +62,48 @@ async function runDraftWrite(
   success: string,
   flushed?: DraftFlushResult,
 ) {
-  const { entry, setRecovery, onRefresh, onNotice, onError } = options;
+  const { entry, onRefresh, onNotice, onError } = options;
   const { versionId } = target;
-  const before = flushed?.rowVersion ?? target.rowVersion;
   const id = entry.project.id;
-  const { isCurrent: active, selectionVer } = scope;
-  const submit = command.kind === "submit";
   const carriedNotice = flushed?.tokenNotice ?? "";
-  function markSubmitted() {
-    options.setSubmittedVersionId(versionId);
-    options.refreshSubmissions();
-  }
-  function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
-    setRecovery(null);
-    options.setRowVersion((n) => Math.max(n, rowVersion));
-    if (submit) markSubmitted();
-    else markDraftUpload(options, selectionVer, command.kind, estimate, tokenNotice);
-  }
-
-  async function write() {
-    const result = await sendDraftWrite(id, before, async () =>
-      command.kind === "submit"
-        ? api.submitProject(id, versionId, before, command.body)
-        : api.uploadFile(id, versionId, before, command.kind, command.file),
-    );
-    if (!active()) return;
-    const tokenNotice = unmatchedTokenNotice(result);
-    apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined, tokenNotice);
-    const notice = success + carriedNotice + tokenNotice;
-    onNotice(notice);
-    await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion, isCurrent: active });
-  }
-
   try {
-    await write();
-  } catch (reason) {
-    if (!active()) return;
-    if (!outcomeUnknown(reason)) {
-      onError(formatUserError(reason) + carriedNotice);
-      if (flushed || target.forked) {
-        void onRefresh().catch(() => {
-          if (active()) noteWrite(id, Math.max(0, before - 1));
-        });
-      }
-      return;
-    }
-    recoverDraftWrite(options, scope, {
+    await runCommand(options, scope, {
       command,
       versionId,
-      before,
+      before: flushed?.rowVersion ?? target.rowVersion,
       saved: options.saved,
       coverUrl: options.coverUrl,
-      retry: write,
-      onConfirmed: async (result) => {
-        const tokenNotice = readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, result);
-        // A record proves this version was submitted, not which tab submitted it.
-        // Only the editor sync can adopt its row together with the saved content.
-        if (submit) markSubmitted();
-        else apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
-        await onRefresh({ confirmed: result });
-        if (active())
-          onNotice(
-            (submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。") +
-              carriedNotice +
-              tokenNotice,
-          );
+      accept: async (result, verified) => {
+        const submit = command.kind === "submit";
+        const tokenNotice = verified
+          ? readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, verified)
+          : unmatchedTokenNotice(result);
+        // The submission record may be newer than this editor. Only a full
+        // content refresh can adopt its lock in that case.
+        if (!submit || !verified) options.setRowVersion((n) => Math.max(n, result.rowVersion));
+        if (submit) {
+          options.setSubmittedVersionId(versionId);
+          options.refreshSubmissions();
+        } else markDraftUpload(options, scope.selectionVer, command.kind, result.authorTokenEstimate, tokenNotice);
+        if (verified) {
+          await onRefresh({ confirmed: verified });
+          if (scope.isCurrent())
+            onNotice(
+              (submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。") +
+                carriedNotice +
+                tokenNotice,
+            );
+          return;
+        }
+        const written = success + carriedNotice + tokenNotice;
+        onNotice(written);
+        await onRefresh({ written, id, versionId, rowVersion: result.rowVersion, isCurrent: scope.isCurrent });
       },
     });
+  } catch (reason) {
+    if (!scope.isCurrent()) return;
+    onError(formatUserError(reason) + carriedNotice);
+    if (flushed || target.forked) void onRefresh().catch(() => undefined);
   }
 }
 
@@ -177,7 +143,9 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
       const target = await ensureEditableVersion();
       if (!target || !isCurrent()) return;
       forked = target.forked;
-      const result = await api.deleteProjectEntry(entry.project.id, target.versionId, target.rowVersion, kind, key);
+      const result = await sendDraftWrite(entry.project.id, target.rowVersion, () =>
+        api.deleteProjectEntry(entry.project.id, target.versionId, target.rowVersion, kind, key),
+      );
       if (!isCurrent()) return;
       if (result.authorTokenEstimate !== undefined) onWorldbookEstimate(result.authorTokenEstimate);
       onEntryDeleted(result.versionId, result.rowVersion);
@@ -199,9 +167,26 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  async function uploadWorldbook(): Promise<void> {
-    if (!assets.worldbook || !workingVersionId || busy || readOnly) return;
-    if (worldbookEstimateDirty) {
+  async function upload(kind: "worldbook" | "regex" | "start") {
+    const pending = assets.pending;
+    if (kind === "regex") {
+      const selected = pending.regex;
+      const error = regexUploadBlockReason({ regexError: assets.slots.regex.error, hasPendingRegex: !!selected });
+      if (error) return onError(error);
+      if (!selected) return;
+      const file = mergedRegexUpload(selected);
+      if (file)
+        await runAssetUpload(
+          { kind, file },
+          selected.length > 1
+            ? `已合并 ${selected.length} 个正则文件并保存到当前草稿版本。`
+            : "正则已保存到当前草稿版本。",
+        );
+      return;
+    }
+    const file = pending[kind]?.file;
+    if (!file) return;
+    if (kind === "worldbook" && worldbookEstimateDirty) {
       const ok = await options.confirmDraft({
         title: "放弃未保存的估算并上传世界书？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",
@@ -211,30 +196,10 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
       });
       if (!ok) return;
     }
-    await runAssetUpload({ kind: "worldbook", file: assets.worldbook.file }, "世界书已保存到当前草稿版本。");
-  }
-
-  async function uploadRegex(): Promise<void> {
-    const selected = assets.regexAssets;
-    const regexBlock = regexUploadBlockReason({
-      regexError: assets.regexError,
-      hasPendingRegex: selected.length > 0,
-    });
-    if (regexBlock) {
-      onError(regexBlock);
-      return;
-    }
-    const file = mergedRegexUpload(selected);
-    if (!file) return;
     await runAssetUpload(
-      { kind: "regex", file },
-      selected.length > 1 ? `已合并 ${selected.length} 个正则文件并保存到当前草稿版本。` : "正则已保存到当前草稿版本。",
+      { kind, file },
+      kind === "worldbook" ? "世界书已保存到当前草稿版本。" : "开局设定包已标准化并保存到当前草稿版本。",
     );
-  }
-
-  async function uploadStart(): Promise<void> {
-    if (!assets.startAsset) return;
-    await runAssetUpload({ kind: "start", file: assets.startAsset.file }, "开局设定包已标准化并保存到当前草稿版本。");
   }
 
   async function uploadCover(): Promise<void> {
@@ -271,7 +236,12 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  return { savingAsset, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
+  return {
+    savingAsset,
+    deleteSavedEntry: (...args: Parameters<typeof deleteSavedEntry>) => options.begin(() => deleteSavedEntry(...args)),
+    upload: (kind: Parameters<typeof upload>[0]) => options.begin(() => upload(kind)),
+    uploadCover: () => options.begin(uploadCover),
+  };
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
@@ -286,11 +256,10 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     setBusy,
     readOnly,
     ensureEditableVersion,
-    galleryPending,
     worldbookEstimateDirty,
     cover,
     assets,
-    check,
+    intent,
     checkPending,
     refreshSubmissions,
     setConfirm,
@@ -347,7 +316,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     }
     setBusy(true);
     try {
-      const target = await ensureEditableVersion(readOnly);
+      const target = await ensureEditableVersion(readOnly ? "manual" : undefined);
       if (!target || !isCurrent()) return;
       const notice = workingVersionId
         ? "已创建新版本，现在可以修改资料与上传文件。"
@@ -361,37 +330,8 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   }
 
   async function sendSubmission(): Promise<void> {
-    if (
-      busy ||
-      !workingVersionId ||
-      readOnly ||
-      galleryPending ||
-      assets.parsingAssets > 0 ||
-      cover.checking ||
-      checkPending
-    ) {
+    if (busy || !intent) {
       setConfirm(false);
-      return;
-    }
-    if (!form.projectType) {
-      setConfirm(false);
-      onError("请选择主要分类后再提交审核。");
-      return;
-    }
-    if (options.metadataFeedback.first) {
-      setConfirm(false);
-      options.metadataFeedback.locate();
-      return;
-    }
-    const fileBlock = draftFileErrorBlockReason({
-      worldbookError: assets.worldbookError,
-      regexError: assets.regexError,
-      startError: assets.startError,
-      hasPendingRegex: assets.regexAssets.length > 0,
-    });
-    if (fileBlock) {
-      setConfirm(false);
-      onError(fileBlock);
       return;
     }
     const scope = captureDraftFlushScope(options);
@@ -406,19 +346,12 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     }
 
     setConfirm(false);
-    const submitCommand: DraftCommand = {
-      kind: "submit",
-      body: {
-        gate: check?.gate,
-        checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
-      },
-    };
     setBusy(true);
     try {
       const target = await ensureEditableVersion();
       if (!target || !scope.isCurrent()) return;
       const submit = (result?: DraftFlushResult) =>
-        runDraftWrite(options, scope, target, submitCommand, "已提交审核。", result);
+        runDraftWrite(options, scope, target, intent, "已提交审核。", result);
       if (hasPendingDraftChanges(options)) {
         await runRecoverableDraftFlush(options, scope, target, {
           submitAfterSave: true,
@@ -463,41 +396,6 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     setPendingWithdraw({ action, submission, rowVersion, workingVersionId, session: getSessionGeneration() });
   }
 
-  async function createAfterWithdrawal(before: number, scope: ReturnType<typeof captureDraftFlushScope>) {
-    const { isCurrent } = scope;
-    const id = entry.project.id;
-    const saved = projectForm(entry.project, entry);
-    const notice = "已撤回审核并创建新版本，可直接继续修改。";
-    let version: Awaited<ReturnType<typeof api.createVersion>>;
-    try {
-      version = await sendDraftWrite(id, before, async () => {
-        const created = await api.createVersion(id, before, metadataPayload(saved));
-        if (!created.versionId || created.versionId === workingVersionId) throw new Error();
-        return created;
-      });
-    } catch (reason) {
-      if (!isCurrent()) return;
-      if (!outcomeUnknown(reason)) {
-        onError(withErrorPrefix("审核已撤回，新版本未能创建。", reason));
-        return onRefresh();
-      }
-      const verify = recoverDraftWrite(options, scope, {
-        command: { kind: "version" },
-        versionId: workingVersionId,
-        before,
-        saved,
-        coverUrl: options.coverUrl,
-        onConfirmed: async (draft) => {
-          await onRefresh({ confirmed: draft });
-          if (isCurrent()) onNotice(notice);
-        },
-      });
-      return verify();
-    }
-    if (!isCurrent()) return;
-    await openCreatedVersion(version, notice, isCurrent);
-  }
-
   async function confirmWithdrawSubmission(): Promise<void> {
     if (!pendingWithdraw || busy || bannerBusy) return;
     const { action, submission } = pendingWithdraw;
@@ -536,7 +434,8 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
         return;
       }
       if (action === "create") {
-        await createAfterWithdrawal(result.rowVersion, scope);
+        const target = await ensureEditableVersion({ withdrawnAtRow: result.rowVersion });
+        if (target && isCurrent()) await openCreatedVersion(target, withdrawalNotice, isCurrent);
         return;
       }
       onNotice(action === "reuse" ? "已撤回上次提交，可继续编辑现有草稿。" : "本次提交已撤回，线上公开版本不受影响。");
@@ -554,13 +453,13 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
 
   return {
     ...uploads,
-    createVersion,
-    sendSubmission,
+    createVersion: (confirm?: () => Promise<boolean>) => options.begin(() => createVersion(confirm)),
+    sendSubmission: () => options.begin(sendSubmission),
     submit,
     requestWithdrawal,
     bannerBusy,
     pendingWithdraw,
     cancelWithdrawal: () => setPendingWithdraw(null),
-    confirmWithdrawSubmission,
+    confirmWithdrawSubmission: () => options.begin(confirmWithdrawSubmission),
   };
 }

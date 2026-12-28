@@ -4,22 +4,25 @@ import { ApiError, type AuthorCollection, api, type ReportRequiredError, type Us
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
+import { outcomeUnknown } from "../../lib/api-errors";
 import { closedEditor, collectionEditor, hasCollectionEdits } from "./collectionEditor";
 
 export type CollectionManagerOptions = {
+  accountIsCurrent: () => boolean;
   canAuthor?: boolean;
   collections: AuthorCollection[];
   collectionsError?: UserFacingError | null;
   projectsError?: UserFacingError | null;
   loading: boolean;
   stale: boolean;
-  onReload: (scope?: "collection" | "collectionWrite") => Promise<void>;
+  onReload: (scope?: "collection" | "collectionWrite" | { collection: AuthorCollection }) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
   onError: ReportRequiredError;
 };
 
 export function useCollectionManager({
+  accountIsCurrent,
   canAuthor = true,
   collections,
   collectionsError = null,
@@ -33,7 +36,7 @@ export function useCollectionManager({
   const confirm = useConfirm();
   const [draft, dispatch] = useReducer(collectionEditor, closedEditor);
   const { editing, title, description, selectedIds, conflict } = draft;
-  const { busy, run } = useAsyncAction(onError);
+  const { busy, run } = useAsyncAction(onError, accountIsCurrent);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
@@ -68,7 +71,7 @@ export function useCollectionManager({
   const canSave =
     canAuthor &&
     !busy &&
-    !conflict &&
+    (!conflict || (editing === "create" && conflict === "ready")) &&
     !!title.trim() &&
     (editing !== "create" || !createBlocked) &&
     selectedIds.length <= COLLECTION_LIMITS.maxProjectsPerCollection;
@@ -91,9 +94,8 @@ export function useCollectionManager({
     }
   }
 
-  function loadLatest(): void {
-    if (!latest || busy) return;
-    const target = latest;
+  function loadLatest(target = latest): void {
+    if (!target || busy) return;
     if (!dirty) {
       openEdit(target);
       return;
@@ -117,31 +119,51 @@ export function useCollectionManager({
     if (!canSave || !editing) return;
     const input = { title: title.trim(), description: description.trim(), projectIds: selectedIds };
     await run(async (isCurrent) => {
+      if (conflict) {
+        const again = await confirm({
+          title: "仍要另建一份合集？",
+          description: "上次创建可能已经成功。继续会新建一份，可能产生重复合集。",
+          confirmLabel: "仍然另建",
+          tone: "danger",
+        });
+        if (!again || !isCurrent()) return;
+      }
+      let collection: AuthorCollection;
       try {
-        if (editing === "create") {
-          await api.createCollection(input);
-        } else {
-          await api.patchCollection(editing.id, {
-            ...input,
-            expected: { title: editing.title, description: editing.description, projectIds: editing.projectIds },
-          });
-        }
+        collection =
+          editing === "create"
+            ? await api.createCollection(input)
+            : await api.patchCollection(editing.id, {
+                ...input,
+                expected: { title: editing.title, description: editing.description, projectIds: editing.projectIds },
+              });
+        if (!collection?.id || (editing !== "create" && collection.id !== editing.id))
+          throw new Error("无法确认合集保存结果。");
       } catch (reason) {
-        if (editing === "create" || !(reason instanceof ApiError) || reason.status !== 412) throw reason;
+        if (!outcomeUnknown(reason) && !(reason instanceof ApiError && reason.status === 412)) throw reason;
         if (isCurrent()) await readLatest(isCurrent);
         return;
       }
       if (!isCurrent()) return;
       onNotice(editing === "create" ? "作品合集已创建。" : "作品合集已更新。");
       dispatch({ type: "close" });
-      await onReload("collectionWrite");
+      await onReload({ collection });
     });
   }
 
   async function confirmDelete(): Promise<void> {
     if (!deleting || busy) return;
     await run(async (isCurrent) => {
-      await api.deleteCollection(deleting.id);
+      try {
+        await api.deleteCollection(deleting.id);
+      } catch (reason) {
+        if (!outcomeUnknown(reason)) throw reason;
+        if (!isCurrent()) return;
+        setDeleting(null);
+        onError("无法确认是否已删除合集，请核对刷新后的列表。合集内的作品不会被删除。");
+        await onReload("collectionWrite");
+        return;
+      }
       if (!isCurrent()) return;
       setDeleting(null);
       onNotice("作品合集已删除（合集内的作品本身不受影响）。");

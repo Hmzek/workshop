@@ -1,17 +1,17 @@
 import type { CoverCrop } from "@workshop/contracts";
 import { hasOwn, type ProjectEntryKind } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
-import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
+import { type AuthorProject, api, formatUserError, getSessionGeneration, type ReportRequiredError } from "../../../api";
+import { outcomeUnknown } from "../../../lib/api-errors";
 import { authorTokenEstimateToForm, metadataPayload, type ProjectForm } from "../projectMetadata";
 import {
   type DraftCommand,
   type DraftSource,
   type EditorRefresh,
   metadataBeforePatch,
-  noteWrite,
-  outcomeUnknown,
   type Recovery,
   recoverDraftWrite,
+  runCommand,
   sendDraftWrite,
 } from "./draftWrite";
 import { mergedRegexUpload } from "./preview";
@@ -21,6 +21,7 @@ import type { usePendingCover } from "./usePendingImage";
 
 export interface DraftFlushContext extends DraftSource {
   accountIsCurrent: () => boolean;
+  mayWrite: (before: number) => boolean;
   form: ProjectForm;
   coverUrl: string | null;
   savedEstimateForm: ProjectForm["authorTokenEstimate"];
@@ -39,9 +40,7 @@ export interface DraftFlushResult {
   rowVersion: number;
   savedCover: boolean;
   savedMetadata: boolean;
-  savedWorldbook: boolean;
-  savedRegex: boolean;
-  savedStart: boolean;
+  savedFiles: ProjectEntryKind[];
   tokenNotice?: string;
 }
 
@@ -81,20 +80,24 @@ export type DraftFlushOperation = DraftFlushContext & {
   setBusy: (busy: boolean) => void;
   setRecovery: (next: Recovery | null) => void;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   onNotice: (message: string) => void;
 };
 
 export function captureDraftFlushScope({
   assets,
   accountIsCurrent,
-}: Pick<DraftFlushContext, "assets" | "accountIsCurrent">) {
+  mayWrite,
+}: Pick<DraftFlushContext, "assets" | "accountIsCurrent" | "mayWrite">) {
   const session = getSessionGeneration();
   const generation = assets.assetGeneration.current;
+  const selectionVer = assets.selectionVersion.current;
+  const isCurrent = () => accountIsCurrent() && generation === assets.assetGeneration.current;
   return {
     session,
-    selectionVer: assets.selectionVersion.current,
-    isCurrent: () => accountIsCurrent() && generation === assets.assetGeneration.current,
+    selectionVer,
+    isCurrent,
+    mayWrite: (before: number) => isCurrent() && selectionVer === assets.selectionVersion.current && mayWrite(before),
   };
 }
 
@@ -106,13 +109,9 @@ export function markDraftUpload(
   tokenNotice: string,
 ) {
   const { assets, onWorldbookEstimate } = options;
-  if (selection !== assets.selectionVersion.current) return;
-  if (kind === "worldbook") {
-    assets.setWorldbookUploaded(true);
-    if (estimate !== undefined) onWorldbookEstimate(estimate);
-    assets.setSubmitNotice(tokenNotice || null);
-  } else if (kind === "regex") assets.setRegexUploaded(true);
-  else assets.setStartUploaded(true);
+  if (!assets.acknowledge(kind, selection) || kind !== "worldbook") return;
+  if (estimate !== undefined) onWorldbookEstimate(estimate);
+  assets.setSubmitNotice(tokenNotice || null);
 }
 
 /**
@@ -143,9 +142,7 @@ export async function runRecoverableDraftFlush(
     rowVersion: target.rowVersion,
     savedCover: false,
     savedMetadata: false,
-    savedWorldbook: false,
-    savedRegex: false,
-    savedStart: false,
+    savedFiles: [],
   };
   let saved = operation.saved;
   let coverUrl = operation.coverUrl;
@@ -159,14 +156,8 @@ export async function runRecoverableDraftFlush(
   function failed(error: unknown) {
     if (!isCurrent()) return;
     if (!reject(error)) onError(formatUserError(error));
-    if (outcomeUnknown(error)) {
-      noteWrite(id, result.rowVersion);
+    if (outcomeUnknown(error) || target.forked || result.rowVersion > target.rowVersion)
       void onRefresh().catch(() => undefined);
-    } else if (target.forked || result.rowVersion > target.rowVersion) {
-      void onRefresh().catch(() => {
-        if (isCurrent()) noteWrite(id, Math.max(0, result.rowVersion - 1));
-      });
-    }
   }
 
   async function saveCover() {
@@ -203,7 +194,7 @@ export async function runRecoverableDraftFlush(
         : effective;
     const before = result.rowVersion;
     const previous = await metadataBeforePatch(entry, versionId, before);
-    if (!isCurrent()) return false;
+    if (!scope.mayWrite(before)) return false;
     function apply(rowVersion: number) {
       advance(rowVersion);
       setSavedForm(JSON.stringify(patch));
@@ -241,75 +232,47 @@ export async function runRecoverableDraftFlush(
     try {
       const command = queue[index];
       if (!command) {
+        result.savedFiles = queue.map(({ kind }) => kind);
         await onComplete(result, readback);
         return;
       }
-      const { kind, file } = command;
-      const before = result.rowVersion;
-      const upload = () => sendDraftWrite(id, before, () => api.uploadFile(id, versionId, before, kind, file));
-      function apply(
-        receipt: Pick<AuthorProject, "rowVersion" | "authorTokenEstimate"> & { unmatchedTokenEntries?: number },
-        recovered = false,
-      ) {
-        advance(receipt.rowVersion);
-        const notice =
-          unmatchedTokenNotice(receipt) ||
-          (recovered ? readbackTokenNotice(kind, saved.authorTokenEstimate, receipt) : "");
-        markDraftUpload(operation, selectionVer, kind, receipt.authorTokenEstimate, notice);
-        if (kind === "worldbook") {
-          result.savedWorldbook = true;
-          if (notice) result.tokenNotice = notice;
-          if (receipt.authorTokenEstimate !== undefined)
-            saved = { ...saved, authorTokenEstimate: authorTokenEstimateToForm(receipt.authorTokenEstimate) };
-        } else if (kind === "regex") result.savedRegex = true;
-        else result.savedStart = true;
-      }
-
-      let receipt: Awaited<ReturnType<typeof upload>>;
-      try {
-        receipt = await upload();
-      } catch (error) {
-        if (!isCurrent()) return;
-        if (!outcomeUnknown(error)) throw error;
-        const moreFiles = index + 1 < queue.length;
-        recoverDraftWrite(operation, scope, {
-          command,
-          continuation: submitAfterSave
-            ? moreFiles
-              ? "确认已上传后会继续上传剩余文件并送审。"
-              : "确认已上传后会继续送审。"
-            : moreFiles
-              ? "确认已上传后会继续上传剩余文件。"
-              : "",
-          versionId,
-          before,
-          saved,
-          coverUrl,
-          retry: async () => {
-            const retried = await upload();
-            if (!isCurrent()) return;
-            operation.setRecovery(null);
-            apply(retried, true);
-            await saveFiles(index + 1);
-          },
-          onConfirmed: async (draft) => {
-            apply(draft, true);
-            await onRefresh({ confirmed: draft });
-            if (isCurrent()) await saveFiles(index + 1, draft);
-          },
-        });
-        return;
-      }
-      if (!isCurrent()) return;
-      apply(receipt);
-      return saveFiles(index + 1);
+      const { kind } = command;
+      const moreFiles = index + 1 < queue.length;
+      await runCommand(operation, scope, {
+        command,
+        versionId,
+        before: result.rowVersion,
+        saved,
+        coverUrl,
+        continuation: submitAfterSave
+          ? moreFiles
+            ? "确认已上传后会继续上传剩余文件并送审。"
+            : "确认已上传后会继续送审。"
+          : moreFiles
+            ? "确认已上传后会继续上传剩余文件。"
+            : "",
+        accept: async (receipt, recovered) => {
+          advance(receipt.rowVersion);
+          const notice =
+            unmatchedTokenNotice(receipt) ||
+            (recovered ? readbackTokenNotice(kind, saved.authorTokenEstimate, receipt) : "");
+          markDraftUpload(operation, selectionVer, kind, receipt.authorTokenEstimate, notice);
+          if (kind === "worldbook") {
+            if (notice) result.tokenNotice = notice;
+            if (receipt.authorTokenEstimate !== undefined)
+              saved = { ...saved, authorTokenEstimate: authorTokenEstimateToForm(receipt.authorTokenEstimate) };
+          }
+          if (recovered) await onRefresh({ confirmed: recovered });
+          if (isCurrent()) await saveFiles(index + 1, recovered);
+        },
+      });
     } catch (error) {
       failed(error);
     }
   }
 
   try {
-    if (cover.pending && !(await saveCover())) return;
+    if (!scope.mayWrite(result.rowVersion) || (cover.pending && !(await saveCover()))) return;
     if (!isCurrent() || !(await saveMetadata()) || !isCurrent()) return;
     return saveFiles(0);
   } catch (error) {

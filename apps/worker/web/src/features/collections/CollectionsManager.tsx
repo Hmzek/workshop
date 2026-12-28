@@ -65,7 +65,8 @@ export function CollectionProjectsFieldset({
               title={item.project.title}
               info={item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
               checked={selectedIds.includes(item.project.id)}
-              disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
+              disabled={saving}
+              full={projectsFull}
               onChange={() => onToggleProject(item.project.id)}
             />
           ))}
@@ -110,6 +111,7 @@ export function CollectionsManager({
     confirmDelete,
   } = useCollectionManager(options);
   const { editing, title, description, selectedIds, conflict } = draft;
+  const checkingCreate = editing === "create" && !!conflict;
   const dialogOpen = editing !== null || deleting !== null;
   useLayoutEffect(() => {
     if (!dialogOpen) return;
@@ -231,15 +233,29 @@ export function CollectionsManager({
           <div className="grid max-h-[65dvh] min-h-0 flex-[0_1_auto] content-start gap-3 overflow-y-auto px-5 py-4 max-md:max-h-none max-md:flex-1">
             {conflict ? (
               <CollectionConflict key={conflict} className="wrap-anywhere">
-                合集已在其他地方更新。本次未保存，下方仍是你的草稿。
+                {checkingCreate
+                  ? "未收到创建回执。请核对已有合集，即使列表中没有，上次创建也可能已成功。"
+                  : "未能确认本次保存，可能已在其他地方更新。下方仍是你的草稿。"}
                 <br />
                 {conflict === "loading"
                   ? "正在读取最新版…"
                   : conflict === "failed"
                     ? "读取失败，请重试。"
-                    : latest
-                      ? `最新版：《${latest.title}》，共 ${latest.projectIds.length} 个项目。请载入后重新核对。`
-                      : "该合集已不可用，请先复制需要保留的内容。"}
+                    : checkingCreate
+                      ? collections.map((item) => (
+                          <Button
+                            key={item.id}
+                            type="button"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => loadLatest(item)}
+                          >
+                            核对《{item.title}》 · {item.projectIds.length} 个项目
+                          </Button>
+                        ))
+                      : latest
+                        ? `最新版：《${latest.title}》，共 ${latest.projectIds.length} 个项目。请载入后重新核对。`
+                        : "该合集已不可用，请先复制需要保留的内容。"}
               </CollectionConflict>
             ) : null}
             {editing === "create" && collectionsFull ? (
@@ -255,7 +271,7 @@ export function CollectionsManager({
                 className="bg-bg"
                 maxLength={COLLECTION_LIMITS.title}
                 value={title}
-                disabled={busy}
+                disabled={busy || checkingCreate}
                 placeholder="例如：北境编年史系列"
                 onChange={(event) => dispatch({ type: "title", value: event.target.value })}
               />
@@ -268,7 +284,7 @@ export function CollectionsManager({
                 rows={3}
                 maxLength={COLLECTION_LIMITS.description}
                 value={description}
-                disabled={busy}
+                disabled={busy || checkingCreate}
                 placeholder="简要说明本合集包含的内容脉络或推荐搭配顺序"
                 onChange={(event) => dispatch({ type: "description", value: event.target.value })}
               />
@@ -278,7 +294,7 @@ export function CollectionsManager({
               projectsError={projectsError}
               loading={loading}
               selectedIds={selectedIds}
-              saving={busy}
+              saving={busy || checkingCreate}
               projectsFull={projectsFull}
               onToggleProject={toggleProject}
               onReload={() => void onReload()}
@@ -293,7 +309,7 @@ export function CollectionsManager({
             >
               取消
             </Button>
-            {conflict ? (
+            {conflict && !(checkingCreate && conflict === "ready") ? (
               <Button
                 type="button"
                 variant="default"
@@ -304,7 +320,7 @@ export function CollectionsManager({
               </Button>
             ) : (
               <Button type="button" variant="default" disabled={!canSave} onClick={() => void saveCollection()}>
-                {busy ? "保存中…" : "保存合集"}
+                {busy ? "保存中…" : checkingCreate ? "另建一份…" : "保存合集"}
               </Button>
             )}
           </div>

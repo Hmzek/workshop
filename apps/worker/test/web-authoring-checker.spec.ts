@@ -1,9 +1,8 @@
 import { evaluateBaselineBlockingExemption } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
-import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
+import { buildReportMarkdown, runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
-import { buildProjectExternalLinksSummaryAsync } from "../web/src/features/projects/project-external-links";
 import type { ProjectForm } from "../web/src/features/projects/projectMetadata";
 
 function sampleForm(overrides: Partial<ProjectForm> = {}): ProjectForm {
@@ -28,6 +27,23 @@ function sampleForm(overrides: Partial<ProjectForm> = {}): ProjectForm {
   };
 }
 
+const readyDraft = {
+  checkingFiles: false,
+  inventoryLoading: false,
+  inventoryError: null,
+  inventoryProvenance: "confirmed" as const,
+  savedEntryCount: 1,
+  pendingFileLabels: [],
+  fileError: false,
+  pendingCover: false,
+  pendingGallery: false,
+  metadataDirty: false,
+  metadataInvalid: false,
+  metadataError: null,
+  metadataIssue: null,
+  form: sampleForm(),
+};
+
 describe("authoring local check synchronization and blocking separation", () => {
   it("separates blocking findings, advisories, and info maintenance items while hiding reviewer-only details", async () => {
     const content = `<%
@@ -50,11 +66,9 @@ describe("authoring local check synchronization and blocking separation", () => 
     );
     expect(check?.advisoryFindings.map((item) => item.ruleId)).toEqual(expect.arrayContaining(["VAR2", "SCRIPT-RISK"]));
     expect(check?.infoFindings.map((item) => item.ruleId)).toEqual(expect.arrayContaining(["L1"]));
-    expect(check?.advisoryGroups.flatMap((group) => group.findings).some((item) => item.severity === "info")).toBe(
-      false,
-    );
-    expect(check?.infoGroups.flatMap((group) => group.findings).every((item) => item.severity === "info")).toBe(true);
-    expect(check?.report.findings.map((item) => item.ruleId)).not.toContain("U2");
+    expect(check?.advisoryFindings.some((item) => item.severity === "info")).toBe(false);
+    expect(check?.infoFindings.every((item) => item.severity === "info")).toBe(true);
+    expect(buildReportMarkdown(check!)).not.toContain("U2");
     expect(variablePreview).toMatchObject({
       status: "ready",
       fileCount: 1,
@@ -188,22 +202,7 @@ describe("submission readiness preview", () => {
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
     );
     const readiness = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check,
     });
     expect(readiness.outcome).toBe("auto_publish");
@@ -222,22 +221,7 @@ describe("submission readiness preview", () => {
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
     );
     const readiness = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check,
     });
     expect(readiness.outcome).toBe("manual_review");
@@ -250,46 +234,21 @@ describe("submission readiness preview", () => {
 
   it("blocks submission when required metadata or content is missing, and warns manual review when local check is absent", () => {
     const missingContent = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
+      ...readyDraft,
       savedEntryCount: 0,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
       pendingGallery: true,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
       form: sampleForm({ title: "" }),
       check: null,
     });
+    expect(missingContent.intent).toBeNull();
     expect(missingContent.outcome).toBe("cannot_submit");
     expect(missingContent.requirements.map((item) => item.id)).toEqual(["metadata", "no-content", "pending-gallery"]);
 
     const missingCheck = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check: null,
     });
+    expect(missingCheck.intent?.body).toEqual({});
     expect(missingCheck.outcome).toBe("manual_review");
     expect(missingCheck.requirements.map((item) => item.id)).toEqual(["missing-local-check"]);
   });
@@ -308,22 +267,7 @@ describe("submission readiness preview", () => {
 
     // Without baseline and without remote checker -> must NOT falsely claim auto_publish
     const noRemote = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check,
       remoteCheckerEnabled: false,
     });
@@ -332,22 +276,7 @@ describe("submission readiness preview", () => {
 
     // With remote checker enabled (<6 MiB) -> server can fall back to remote checker and auto-publish
     const withRemote = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check,
       remoteCheckerEnabled: true,
     });
@@ -368,22 +297,7 @@ describe("submission readiness preview", () => {
     expect(tier0Exemption.eligible).toBe(true);
     expect(tier0Exemption.tier).toBe("tier0_content_identical");
     const tier0Exempt = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check,
       remoteCheckerEnabled: false,
       baselineExemption: tier0Exemption,
@@ -407,22 +321,7 @@ describe("submission readiness preview", () => {
     });
     expect(tier0Changed.eligible).toBe(false);
     const changedReadiness = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
-      savedEntryCount: 1,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
+      ...readyDraft,
       check,
       remoteCheckerEnabled: false,
       baselineExemption: tier0Changed,
@@ -467,25 +366,12 @@ describe("submission readiness preview", () => {
     });
 
     const exempted = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
+      ...readyDraft,
       savedEntryCount: 2,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
       check: currCheck,
       baselineExemption: tier1Exemption,
     });
+    expect(exempted.intent?.body.gate).toBe("block");
     expect(exempted.outcome).toBe("auto_publish");
     expect(exempted.baselineExemptionTier).toBe("tier1_blocking_unchanged");
 
@@ -513,22 +399,8 @@ describe("submission readiness preview", () => {
     });
     expect(tier1HugeExemption.tier).toBe("tier1_blocking_unchanged");
     const tier1HugeReadiness = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
+      ...readyDraft,
       savedEntryCount: 2,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
       check: currHugeCheck,
       remoteCheckerEnabled: false,
       baselineExemption: tier1HugeExemption,
@@ -573,22 +445,8 @@ describe("submission readiness preview", () => {
     });
 
     const notExempted = evaluateSubmissionReadiness({
-      hasWorkingVersion: true,
-      frozen: false,
-      checkingFiles: false,
-      inventoryLoading: false,
-      inventoryError: null,
-      inventoryProvenance: "confirmed",
+      ...readyDraft,
       savedEntryCount: 2,
-      pendingFileLabels: [],
-      fileError: false,
-      pendingCover: false,
-      pendingGallery: false,
-      metadataDirty: false,
-      metadataInvalid: false,
-      metadataError: null,
-      metadataIssue: null,
-      form: sampleForm(),
       check: currM1Check,
       baselineExemption: m1Exemption,
     });
@@ -597,32 +455,9 @@ describe("submission readiness preview", () => {
   });
 });
 
-describe("project detail external links summary", () => {
-  it("groups links by hostname and distinguishes trusted wsrv.nl media from unlisted hosts", async () => {
-    const summary = await buildProjectExternalLinksSummaryAsync({
-      description: "参考攻略：https://docs.example.org/guide",
-      requirements: { notes: "见 https://wiki.example.net/faq" },
-      worldbookEntries: [
-        {
-          content: '<img src="https://wsrv.nl/?url=files.catbox.moe/isagz7.png">',
-        },
-      ],
-    });
-
-    expect(summary.totalLinks).toBe(3);
-    const byHost = new Map(summary.hostGroups.map((group) => [group.hostname, group]));
-    expect(byHost.get("wsrv.nl")?.trustedOnly).toBe(true);
-    expect(byHost.get("docs.example.org")?.trustedOnly).toBe(false);
-    expect(byHost.get("wiki.example.net")?.trustedOnly).toBe(false);
-  });
-});
-
 it("counts astral code points accurately on worldbook load and preserves rawName", async () => {
   const raw = { entries: [{ uid: 0, comment: "入口", content: "冒险🌟记录", constant: true, enabled: true }] };
-  const loaded = await loadWorldbookAsset(new File([JSON.stringify(raw)], "book.json", { type: "application/json" }), {
-    projectType: "玩法机制",
-    projectTitle: "星海",
-  });
+  const loaded = await loadWorldbookAsset(new File([JSON.stringify(raw)], "book.json", { type: "application/json" }));
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) return;
   expect(loaded.value.entries[0]?.contentChars).toBe(5);

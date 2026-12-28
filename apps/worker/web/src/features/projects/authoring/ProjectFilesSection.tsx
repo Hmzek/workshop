@@ -1,6 +1,6 @@
 import type { ProjectType } from "@workshop/domain";
 import type { ReactNode } from "react";
-import { AssetPicker, type AssetPickerSelection, type AssetPickerWrites } from "./AssetPicker";
+import { AssetPicker, type AssetRows } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
@@ -26,7 +26,7 @@ export function ProjectFilesSection({
   onOpenVariables,
   onOpenReadiness,
   onNotice,
-}: {
+}: AssetRows & {
   inventory: SavedEntries | null;
   projectTitle: string;
   projectType: ProjectType | "";
@@ -35,8 +35,6 @@ export function ProjectFilesSection({
   frozen: boolean;
   readOnlyReason?: string | null;
   dirty: boolean;
-  assets: AssetPickerSelection;
-  writes: AssetPickerWrites;
   check: LocalCheck | null;
   checkPending?: boolean;
   tokenPreview?: ReactNode;
@@ -60,7 +58,7 @@ export function ProjectFilesSection({
             projectType={projectType}
             metadataUnsaved={metadataUnsaved}
             savedRegexCount={inventory.entries.filter((entry) => entry.kind === "regex").length}
-            busy={writeState.disabled || frozen}
+            busy={writeState.disabled}
           />
           {tokenPreview}
         </section>

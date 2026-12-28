@@ -5,7 +5,6 @@ import {
   type AuthorCollection,
   api,
   formatUserErrorDetail,
-  getSessionGeneration,
   type ReportRequiredError,
   type UserFacingError,
 } from "../../api";
@@ -15,10 +14,12 @@ import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../compone
 import { WS_MUTED, WS_STATE } from "../../components/ui/workspace-styles";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import { outcomeUnknown } from "../../lib/api-errors";
 import { CollectionChoice, CollectionConflict } from "./CollectionFields";
 import { collectionMembership } from "./collectionMembership";
 
 type MembershipOptions = {
+  accountIsCurrent: () => boolean;
   canAuthor?: boolean;
   projectId: string;
   initialCollectionIds: string[];
@@ -45,6 +46,7 @@ function useProjectMembership({
   onDirtyChange,
   onNotice,
   onError,
+  accountIsCurrent,
   canAuthor = true,
 }: MembershipOptions) {
   const { begin } = useSessionRequestGuard();
@@ -73,7 +75,7 @@ function useProjectMembership({
   const canSave = canAuthor && !busy && !conflict && canApply;
 
   async function reload(): Promise<void> {
-    if (busy) return;
+    if (busy || !accountIsCurrent()) return;
     const request = begin();
     setBusy(true);
     try {
@@ -88,9 +90,8 @@ function useProjectMembership({
   }
 
   async function saveMembership(): Promise<void> {
-    if (!canSave) return;
+    if (!canSave || !accountIsCurrent()) return;
     const request = begin();
-    const session = getSessionGeneration();
     setBusy(true);
     try {
       const { collectionIds } = await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
@@ -100,10 +101,10 @@ function useProjectMembership({
         onNotice("项目所属合集已更新。");
       }
       // The author's list can outlive this editor and still needs the confirmed membership.
-      if (session === getSessionGeneration()) await onSaved(collectionIds);
+      if (accountIsCurrent()) await onSaved(collectionIds);
     } catch (reason) {
       if (!request.isCurrent()) return;
-      if (reason instanceof ApiError && reason.status === 412) {
+      if (outcomeUnknown(reason) || (reason instanceof ApiError && reason.status === 412)) {
         setRecovery("stale");
       } else {
         onError(formatUserErrorDetail(reason));
@@ -147,7 +148,7 @@ export function ProjectCollectionsField(options: MembershipOptions) {
       {conflict ? (
         <CollectionConflict key={conflict} className="flex flex-col gap-1.5">
           <span>
-            项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
+            无法确认本次保存结果，归属可能已在其他地方更新。仍保留你的勾选修改。
             <br />
             {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
           </span>
@@ -204,7 +205,8 @@ export function ProjectCollectionsField(options: MembershipOptions) {
                     : undefined
                 }
                 checked={selected.has(collection.id)}
-                disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.has(collection.id))}
+                disabled={busy || !canAuthor}
+                full={unavailable.has(collection.id)}
                 onChange={(checked) => toggle(collection.id, checked)}
               />
             ))}

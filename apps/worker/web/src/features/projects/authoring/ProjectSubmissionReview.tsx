@@ -6,7 +6,7 @@ import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import type { EditorWriteState } from "./editorState";
-import { describeLocalCheck, type SubmissionReadiness } from "./submissionReadiness";
+import { describeLocalCheck, type evaluateSubmissionReadiness } from "./submissionReadiness";
 import type { SavedEntries } from "./useSavedEntries";
 
 const MAX_INLINE_FINDINGS = 8;
@@ -137,13 +137,10 @@ export function ProjectSubmissionReview({
   inventory,
   projectTitle,
   versionLabel,
-  checking,
   pendingCover,
   pendingGallery,
   pendingFileLabels,
   fileError,
-  frozen,
-  hasWorkingVersion,
   replacementWarning,
   confirm,
   onJumpToMetadataIssue,
@@ -156,7 +153,7 @@ export function ProjectSubmissionReview({
 }: {
   isFirstPublication: boolean;
   check: LocalCheck | null;
-  readiness?: SubmissionReadiness | null;
+  readiness?: ReturnType<typeof evaluateSubmissionReadiness> | null;
   writeState: EditorWriteState;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
@@ -167,13 +164,10 @@ export function ProjectSubmissionReview({
   inventory: SavedEntries;
   projectTitle: string;
   versionLabel: string;
-  checking: boolean;
   pendingCover: boolean;
   pendingGallery: boolean;
   pendingFileLabels: string[];
   fileError: boolean;
-  frozen: boolean;
-  hasWorkingVersion: boolean;
   replacementWarning: string | null;
   confirm: boolean;
   onJumpToMetadataIssue: (issue: MetadataIssue | null) => void;
@@ -191,25 +185,14 @@ export function ProjectSubmissionReview({
   const profileBlocked = titleMissing || projectTypeMissing || metadataInvalid || Boolean(metadataIssue);
   const filesBlocked =
     inventory.loading || inventory.provenance === "changed" || Boolean(inventory.error) || !hasAnyContent;
-  const needsAutoSave = metadataDirty || pendingCover || pendingFileLabels.length > 0;
-  const canConfirm =
-    !frozen &&
-    hasWorkingVersion &&
-    !checking &&
-    !profileBlocked &&
-    !filesBlocked &&
-    !pendingGallery &&
-    !fileError &&
-    readiness?.outcome !== "cannot_submit" &&
-    readiness?.outcome !== "loading";
+  const needsAutoSave = Boolean(readiness?.hasUnsavedChanges);
+  const canConfirm = Boolean(readiness?.intent);
 
   const isCheckBlocked = check?.gate === "block";
   const blockingFindings = check?.blockingFindings ?? [];
   const advisoryFindings = check?.advisoryFindings ?? [];
-  const hasConfirmableVariableBlocker = blockingFindings.some(
-    (item) => item.ruleId === "VAR1" && item.riskEvidence?.wideScopeTier !== "red",
-  );
-  const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
+  const hasConfirmableVariableBlocker = !!check?.blockers.confirm;
+  const hasVariableBlocker = hasConfirmableVariableBlocker || !!check?.blockers.red;
   const manualReview = readiness?.outcome === "manual_review";
   const confirmBlockers = manualReview && isCheckBlocked;
 

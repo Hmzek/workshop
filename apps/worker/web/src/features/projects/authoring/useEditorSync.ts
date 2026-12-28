@@ -18,7 +18,7 @@ import {
   parseAuthorTokenEstimateForm,
   projectForm,
 } from "../projectMetadata";
-import { captureDraftFlushScope, type DraftFlushContext } from "./draftFlush";
+import type { DraftFlushContext } from "./draftFlush";
 import { confirmedDraftVersion } from "./draftWrite";
 import { coverAssetUrl } from "./useCoverWrites";
 
@@ -46,6 +46,7 @@ export function useDraftConfirmation({
   accountIsCurrent,
   busy,
   rowVersion,
+  workingVersionId,
   entry,
   assets,
   cover,
@@ -54,28 +55,48 @@ export function useDraftConfirmation({
 }: Pick<DraftFlushContext, "accountIsCurrent" | "entry" | "assets" | "cover" | "form"> & {
   busy: boolean;
   rowVersion: number;
+  workingVersionId: string | null;
   readOnly: boolean;
-}): ConfirmDraftAction {
+}) {
   const confirm = useConfirm();
-  const current = useRef({ busy, rowVersion, form, readOnly, image: cover.pending });
+  const occupied = useRef(false);
+  const draft = useMemo(
+    () => ({ busy, rowVersion, listed: entry.rowVersion, workingVersionId, form, readOnly, image: cover.pending }),
+    [busy, rowVersion, entry.rowVersion, workingVersionId, form, readOnly, cover.pending],
+  );
+  const current = useRef(draft);
   useLayoutEffect(() => {
-    current.current = { busy, rowVersion, form, readOnly, image: cover.pending };
-  }, [busy, rowVersion, form, readOnly, cover.pending]);
+    current.current = draft;
+  }, [draft]);
 
-  return async (prompt) => {
-    const draft = current.current;
-    if (draft.busy) return false;
-    const scope = captureDraftFlushScope({ assets, accountIsCurrent });
+  const authorized = () =>
+    !busy && draft === current.current && accountIsCurrent() && confirmedDraftVersion(entry.project.id) <= rowVersion;
+  // Two click handlers can run before React commits busy. Reserve the editor
+  // before opening a confirmation and keep it through the final request.
+  async function begin(action: () => Promise<void>) {
+    if (occupied.current || !authorized()) return;
+    occupied.current = true;
+    try {
+      await action();
+    } finally {
+      occupied.current = false;
+    }
+  }
+
+  const confirmDraft: ConfirmDraftAction = async (prompt) => {
+    if (!authorized()) return false;
+    const generation = assets.assetGeneration.current;
+    const selection = assets.selectionVersion.current;
     const ok = await (typeof prompt === "function" ? prompt() : confirm(prompt));
     return (
       ok &&
-      draft === current.current &&
-      scope.isCurrent() &&
-      scope.selectionVer === assets.selectionVersion.current &&
-      (!cover.pending || cover.isCurrent()) &&
-      confirmedDraftVersion(entry.project.id) <= Math.max(rowVersion, entry.rowVersion)
+      authorized() &&
+      generation === assets.assetGeneration.current &&
+      selection === assets.selectionVersion.current &&
+      (!cover.pending || cover.isCurrent())
     );
   };
+  return { begin, confirmDraft };
 }
 
 // Project identity and an explicit full reload remount the editor in MyProjects.
@@ -125,7 +146,7 @@ export function useEditorProjectSync(input: {
 
   useEffect(() => {
     if (busy || conflict || entry.rowVersion <= rowVersion) return;
-    const snapshot = projectForm(entry.project, entry);
+    const snapshot = projectForm(entry);
     const saved = JSON.stringify(snapshot);
     const estimate = JSON.stringify(entry.tokenEstimate ?? null);
     // A review can freeze the same version after another editor replaced files

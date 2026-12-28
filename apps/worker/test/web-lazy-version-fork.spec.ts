@@ -1,9 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  createLazyVersionForker,
-  type LazyForkState,
-  resolveEditorVersionAccess,
-} from "../web/src/features/projects/authoring/lazyVersionFork";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../web/src/api";
+import { needsDraftRead, sendDraftWrite } from "../web/src/features/projects/authoring/draftWrite";
+import { resolveEditorVersionAccess } from "../web/src/features/projects/authoring/lazyVersionFork";
 
 describe("resolveEditorVersionAccess", () => {
   const base = {
@@ -93,75 +91,17 @@ describe("resolveEditorVersionAccess", () => {
   });
 });
 
-describe("createLazyVersionForker", () => {
-  const frozenState: LazyForkState = {
-    projectId: "proj-1",
-    workingVersionId: "ver-1",
-    rowVersion: 5,
-    workingVersionFrozen: true,
-    lazyForkEligible: true,
-  };
-
-  it("does not fork when already on an editable draft or when ineligible", async () => {
-    const forker = createLazyVersionForker();
-    const create = vi.fn(async () => ({ versionId: "ver-2", rowVersion: 6 }));
-
-    const draftTarget = await forker.ensureEditableVersion(
-      { ...frozenState, workingVersionFrozen: false, lazyForkEligible: false },
-      create,
-    );
-    expect(draftTarget).toEqual({ versionId: "ver-1", rowVersion: 5, forked: false });
-    expect(create).not.toHaveBeenCalled();
-
-    const lockedTarget = await forker.ensureEditableVersion(
-      { ...frozenState, workingVersionFrozen: true, lazyForkEligible: false },
-      create,
-    );
-    expect(lockedTarget).toBeNull();
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it("deduplicates concurrent fork calls and reuses the forked version before state catches up", async () => {
-    const forker = createLazyVersionForker();
-    let resolveCreate!: (value: { versionId: string; rowVersion: number }) => void;
-    const create = vi.fn(
-      () =>
-        new Promise<{ versionId: string; rowVersion: number }>((resolve) => {
-          resolveCreate = resolve;
-        }),
-    );
-    const onForked = vi.fn();
-
-    const first = forker.ensureEditableVersion(frozenState, create, onForked);
-    const second = forker.ensureEditableVersion(frozenState, create, onForked);
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(create).toHaveBeenCalledWith("proj-1", 5);
-
-    resolveCreate({ versionId: "ver-2", rowVersion: 6 });
-    const [firstResult, secondResult] = await Promise.all([first, second]);
-
-    expect(firstResult).toEqual({ versionId: "ver-2", rowVersion: 6, forked: true });
-    expect(secondResult).toEqual({ versionId: "ver-2", rowVersion: 6, forked: false });
-    expect(onForked).toHaveBeenCalledTimes(1);
-    expect(onForked).toHaveBeenCalledWith({ versionId: "ver-2", rowVersion: 6 });
-
-    // A follow-up call fired before React re-renders with ver-2 reuses the forked version without creating a third.
-    const staleStateResult = await forker.ensureEditableVersion(frozenState, create, onForked);
-    expect(staleStateResult).toEqual({ versionId: "ver-2", rowVersion: 6, forked: false });
-    expect(create).toHaveBeenCalledTimes(1);
-  });
-
-  it("clears in-flight state on failure so the author can retry", async () => {
-    const forker = createLazyVersionForker();
-    const create = vi
-      .fn<() => Promise<{ versionId: string; rowVersion: number }>>()
-      .mockRejectedValueOnce(new Error("transient network error"))
-      .mockResolvedValueOnce({ versionId: "ver-2", rowVersion: 6 });
-
-    await expect(forker.ensureEditableVersion(frozenState, create)).rejects.toThrow("transient network error");
-
-    const retryResult = await forker.ensureEditableVersion(frozenState, create);
-    expect(retryResult).toEqual({ versionId: "ver-2", rowVersion: 6, forked: true });
-    expect(create).toHaveBeenCalledTimes(2);
-  });
+it("keeps the original uncertain dispatch across another same-row rejection, until a newer row is known", async () => {
+  const id = "unconfirmed";
+  const listed = { project: { id }, rowVersion: 5 };
+  const rejected = new ApiError(412, "", null, "stale", null);
+  const send = (error: Error) => sendDraftWrite(id, 5, () => Promise.reject(error));
+  await expect(send(rejected)).rejects.toBe(rejected);
+  expect(needsDraftRead(listed)).toBe(false);
+  await expect(send(new Error("offline"))).rejects.toThrow("offline");
+  await expect(send(rejected)).rejects.toBe(rejected);
+  expect(needsDraftRead(listed)).toBe(true);
+  await sendDraftWrite(id, 5, async () => ({ rowVersion: 6 }));
+  expect(needsDraftRead(listed)).toBe(true);
+  expect(needsDraftRead({ ...listed, rowVersion: 6 })).toBe(false);
 });

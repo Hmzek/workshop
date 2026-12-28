@@ -20,12 +20,14 @@ export function CollectionChoice({
   info,
   checked,
   disabled,
+  full,
   onChange,
 }: {
   title: string;
   info?: string;
   checked: boolean;
   disabled: boolean;
+  full: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -34,7 +36,7 @@ export function CollectionChoice({
         type="checkbox"
         className="m-0 size-4 flex-none accent-[var(--accent)]"
         checked={checked}
-        disabled={disabled}
+        disabled={disabled || (!checked && full)}
         onChange={(event) => onChange(event.target.checked)}
       />
       <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{title}</span>

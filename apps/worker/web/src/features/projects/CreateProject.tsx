@@ -1,7 +1,8 @@
 import { Bot, KeyRound } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { formatUserError } from "../../api";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
+import { outcomeUnknown } from "../../lib/api-errors";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
   CREATE_TABS,
@@ -11,7 +12,6 @@ import {
   fieldToCreateTab,
   resolveCreateStatus,
 } from "./authoring/CreateProjectPanels";
-import { outcomeUnknown } from "./authoring/draftWrite";
 import {
   AUTHORING_MOBILE_TABS_CLASS,
   AuthoringHeaderFrame,
@@ -25,40 +25,20 @@ import { ProjectAdvancedTab } from "./authoring/ProjectAdvancedTab";
 import { ProjectProfileTab } from "./authoring/ProjectProfileTab";
 import type { useCoverWrites } from "./authoring/useCoverWrites";
 import { useCreateIntent } from "./authoring/useCreateIntent";
+import { useIssueFocus } from "./authoring/useEditorNavigation";
 import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
 import {
   countCodePoints,
-  EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM,
-  findIncompleteRequirementIssue,
   findTokenEstimateIssue,
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
-  metadataPayload,
   type ProjectForm,
-  type RequirementIssue,
+  projectForm,
   requirementStatus,
-  type TokenEstimateIssue,
 } from "./projectMetadata";
 
-const emptyForm: ProjectForm = {
-  title: "",
-  summary: "",
-  changelog: "",
-  description: "",
-  requirements: { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
-  variableUsage: { schemaVersion: 1, entries: [] },
-  authorTokenEstimate: { ...EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM },
-  versionLabel: "",
-  projectType: "",
-  includedTypes: [],
-  schemaVersion: "",
-  discordThreadUrl: "",
-  coverPositionX: "50",
-  coverPositionY: "50",
-  coverZoom: "1",
-  tags: [],
-};
+const emptyForm = projectForm();
 
 export function CreateProject({
   authorId,
@@ -94,29 +74,23 @@ export function CreateProject({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLElement | null>(null);
   const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
-  const focusNonceRef = useRef(0);
-  const handledFieldFocusNonce = useRef(0);
-  const [fieldFocusRequest, setFieldFocusRequest] = useState<{ nonce: number; fieldId: string } | null>(null);
-  const [tokenFocusRequest, setTokenFocusRequest] = useState<{ nonce: number; issue: TokenEstimateIssue } | null>(null);
-  const [requirementFocusRequest, setRequirementFocusRequest] = useState<{
-    nonce: number;
-    issue: RequirementIssue;
-  } | null>(null);
+  const { tokenFocusRequest, requirementFocusRequest, clearTokenFocus, clearRequirementFocus, request } =
+    useIssueFocus();
   const cover = usePendingImage();
-  const intent = useCreateIntent(authorId, accountIsCurrent);
+  const intent = useCreateIntent(authorId, accountIsCurrent, form, cover.pending?.file);
   const readOnly = busy || !!createdId || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
-  useReportDirtyState(!createdId && (dirty || busy), onDirtyChange);
+  useReportDirtyState(busy || (!createdId && dirty), onDirtyChange);
 
   const summaryCount = countCodePoints(form.summary);
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
   const changelogCount = countCodePoints(form.changelog);
   const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
   const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate);
-  const requirementIssue = findIncompleteRequirementIssue(form.requirements);
-  const requirementError = requirementStatus(form.requirements).firstError;
-  const feedback = useMetadataFeedback(form, "create", undefined, (field) => {
+  const relations = requirementStatus(form.requirements);
+  const { issue: requirementIssue, firstError: requirementError } = relations;
+  const feedback = useMetadataFeedback(form, "create", relations, undefined, (field) => {
     if (field === "authorTokenEstimate" && tokenIssue) {
       jumpToTarget({ tab: "advanced", kind: "tokenEstimate", tokenIssue });
       return "handled";
@@ -149,6 +123,7 @@ export function CreateProject({
   });
   const canSubmit =
     !readOnly &&
+    (!intent.uncertain || intent.canRetry) &&
     Boolean(form.title.trim()) &&
     Boolean(form.projectType) &&
     !cover.checking &&
@@ -161,8 +136,9 @@ export function CreateProject({
     setBusy(true);
     const active = intent.isCurrent;
     try {
-      const created = await intent.create(metadataPayload({ ...form, title: form.title.trim() }));
+      const created = await intent.create();
       if (!created || !active()) return;
+      setCreatedId(created.project.id);
       if (cover.pending && created.workingVersionId) {
         try {
           await uploadCoverFile(created.project.id, created.workingVersionId, created.rowVersion, cover.pending.file, {
@@ -184,7 +160,6 @@ export function CreateProject({
       } else {
         onNotice("草稿已创建，可直接在此上传世界书、正则与开局设定。");
       }
-      setCreatedId(created.project.id);
     } catch (reason) {
       if (!active()) return;
       if (!feedback.reject(reason)) onError(formatUserError(reason));
@@ -197,44 +172,17 @@ export function CreateProject({
   // The creation receipt clears this form's dirty state before requesting navigation.
   const openCreated = useEffectEvent(onCreated);
   useEffect(() => {
-    if (createdId) openCreated(createdId);
-  }, [createdId]);
+    if (createdId && !busy) openCreated(createdId);
+  }, [createdId, busy]);
 
   function selectTab(id: CreateTabId): void {
     setActiveTab(id);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const clearTokenFocus = useCallback((nonce: number) => {
-    setTokenFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
-  }, []);
-  const clearRequirementFocus = useCallback((nonce: number) => {
-    setRequirementFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
-  }, []);
-
-  useEffect(() => {
-    if (!fieldFocusRequest || fieldFocusRequest.nonce === handledFieldFocusNonce.current) return;
-    const target = document.getElementById(fieldFocusRequest.fieldId);
-    handledFieldFocusNonce.current = fieldFocusRequest.nonce;
-    setFieldFocusRequest((prev) => (prev?.nonce === fieldFocusRequest.nonce ? null : prev));
-    if (!target) return;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-    target.focus();
-  }, [fieldFocusRequest]);
-
-  function jumpToTarget(target: CreateJumpTarget): void {
-    focusNonceRef.current += 1;
-    const nonce = focusNonceRef.current;
+  function jumpToTarget(target: CreateJumpTarget) {
     setActiveTab(target.tab);
-    if (target.tab === "advanced") {
-      if (target.kind === "tokenEstimate") {
-        setTokenFocusRequest({ nonce, issue: target.tokenIssue });
-      } else {
-        setRequirementFocusRequest({ nonce, issue: target.requirementIssue });
-      }
-      return;
-    }
-    setFieldFocusRequest({ nonce, fieldId: target.fieldId });
+    request(target);
   }
 
   return (
@@ -273,10 +221,18 @@ export function CreateProject({
           <button
             type="button"
             onClick={() => (createdId ? onCreated(createdId) : void create())}
-            disabled={!createdId && !canSubmit}
+            disabled={busy || (!createdId && !canSubmit)}
             className={EDITOR_PRIMARY_BTN_CLASS}
           >
-            {createdId ? "打开已建草稿" : busy ? "创建中…" : intent.uncertain ? "重试创建" : "创建草稿"}
+            {busy
+              ? createdId
+                ? "正在保存封面…"
+                : "创建中…"
+              : createdId
+                ? "打开已建草稿"
+                : intent.uncertain
+                  ? "重试创建"
+                  : "创建草稿"}
           </button>
         }
         mobileTabs={

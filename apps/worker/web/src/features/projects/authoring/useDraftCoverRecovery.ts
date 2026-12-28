@@ -66,7 +66,7 @@ export function useDraftCoverRecovery({
       const { items } = await api.myProjects();
       if (!active()) return;
       const fresh = items.find((item) => item.project.id === projectId);
-      const next = fresh && coverAndRest(projectForm(fresh.project, fresh));
+      const next = fresh && coverAndRest(projectForm(fresh));
       // A read may advance a write lock only together with the metadata it
       // represents. Never let an old editor overwrite other changed fields.
       if (

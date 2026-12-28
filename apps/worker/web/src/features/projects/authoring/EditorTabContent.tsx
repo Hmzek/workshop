@@ -227,6 +227,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
         hidden={activeTab !== "manage"}
       >
         <ProjectManageTab
+          accountIsCurrent={inputs.accountIsCurrent}
           onMembershipDirtyChange={setMembershipDirty}
           canAuthor={canAuthor}
           entry={entry}

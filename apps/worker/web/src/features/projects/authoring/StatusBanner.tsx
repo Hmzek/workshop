@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import type { AuthorProject, AuthorSubmission } from "../../../api";
 import { Button } from "../../../components/ui/button";
+import { projectState } from "../projectList";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
 const BANNER_BASE_CLASS =
@@ -85,7 +86,6 @@ function HiddenPublishedBanner({
 function SubmissionStatusBanner({
   entry,
   submission,
-  publishedWorking,
   canAuthor,
   busy,
   onWithdrawAndEdit,
@@ -93,15 +93,14 @@ function SubmissionStatusBanner({
 }: {
   entry: AuthorProject;
   submission: AuthorSubmission;
-  publishedWorking: boolean;
   canAuthor: boolean;
   busy: boolean;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
-  const frozen = publishedWorking || submission.versionId === entry.workingVersionId;
+  const { draft: hasDraft } = projectState(entry);
+  const frozen = Boolean(entry.workingVersionId) && !hasDraft;
   const underReview = submission.status === "pending" || submission.status === "checking";
-  const hasDraft = Boolean(entry.workingVersionId) && !frozen;
   const rejected = submission.status === "rejected";
   if (!frozen && !underReview && !rejected) return null;
   const approved = submission.status === "approved" && submission.versionId === entry.workingVersionId;
@@ -260,7 +259,6 @@ export function ProjectStatusBanner({
     <SubmissionStatusBanner
       entry={entry}
       submission={submission}
-      publishedWorking={publishedWorking}
       canAuthor={canAuthor}
       busy={busy}
       onWithdrawAndEdit={onWithdrawAndEdit}

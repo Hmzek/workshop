@@ -1,5 +1,7 @@
+import { CONTENT_CARRIER_LABELS } from "@workshop/domain";
 import type { AuthorProject } from "../../../api";
 import { formatUserError, getSessionGeneration } from "../../../api";
+import type { requirementStatus } from "../projectMetadata";
 import {
   captureDraftFlushScope,
   type DraftFlushOperation,
@@ -13,11 +15,7 @@ import type { ConfirmDraftAction } from "./useEditorSync";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
 
 function saveSuccessNotice(result: DraftFlushResult): string {
-  const savedFiles = [
-    result.savedWorldbook ? "世界书" : null,
-    result.savedRegex ? "正则" : null,
-    result.savedStart ? "开局设定" : null,
-  ].filter(Boolean);
+  const savedFiles = result.savedFiles.map((kind) => CONTENT_CARRIER_LABELS[kind]);
   if (result.savedMetadata && result.savedCover && savedFiles.length > 0) return "草稿资料、封面与内容文件已保存。";
   if (result.savedMetadata && savedFiles.length > 0) return "草稿资料与内容文件已保存。";
   if (result.savedCover && savedFiles.length > 0) return "封面与内容文件已保存。";
@@ -28,6 +26,7 @@ function saveSuccessNotice(result: DraftFlushResult): string {
 
 export function useDraftMetadataActions(
   options: DraftFlushOperation & {
+    relations: ReturnType<typeof requirementStatus>;
     confirmDraft: ConfirmDraftAction;
     previousEstimate: AuthorProject["authorTokenEstimate"];
     workingVersionId: string | null;
@@ -57,6 +56,7 @@ export function useDraftMetadataActions(
   const feedback = useMetadataFeedback(
     form,
     `${entry.project.id}:${workingVersionId}`,
+    options.relations,
     previousEstimate,
     onBeforeLocate,
   );
@@ -69,7 +69,7 @@ export function useDraftMetadataActions(
     }
     if (feedback.first) return feedback.locate();
     if (assets.pending.regex) {
-      const regexBlock = regexUploadBlockReason({ regexError: assets.regexError, hasPendingRegex: true });
+      const regexBlock = regexUploadBlockReason({ regexError: assets.slots.regex.error, hasPendingRegex: true });
       if (regexBlock) {
         onError(regexBlock);
         return;

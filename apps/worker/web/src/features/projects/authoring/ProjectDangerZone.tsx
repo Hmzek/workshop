@@ -3,7 +3,8 @@ import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneratio
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { Input } from "../../../components/ui/input";
-import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
+import { outcomeUnknown } from "../../../lib/api-errors";
+import { type EditorRefresh, noteWrite, readDraft, sendDraftWrite } from "./draftWrite";
 import type { EditorWriteState } from "./editorState";
 
 import { useActionConflict } from "./useActionConflict";
@@ -186,7 +187,9 @@ export function ProjectDangerZone({
     if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
-      const result = await api.setArchive(entry.project.id, rowVersion, nextArchived);
+      const result = await sendDraftWrite(entry.project.id, rowVersion, () =>
+        api.setArchive(entry.project.id, rowVersion, nextArchived),
+      );
       onRowVersionChange(result.rowVersion);
       setArchiveOpen(false);
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
@@ -221,7 +224,9 @@ export function ProjectDangerZone({
         }
         return;
       }
-      const result = await api.setVisibility(entry.project.id, rowVersion, nextVisibility);
+      const result = await sendDraftWrite(entry.project.id, rowVersion, () =>
+        api.setVisibility(entry.project.id, rowVersion, nextVisibility),
+      );
       onRowVersionChange(result.rowVersion);
       closeVisibility();
       onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已公开展示。");
@@ -265,7 +270,11 @@ export function ProjectDangerZone({
         );
         return;
       }
-      await api.deleteProject(entry.project.id, rowVersion);
+      const settle = noteWrite(entry.project.id, rowVersion);
+      await api.deleteProject(entry.project.id, rowVersion).catch((reason: unknown) => {
+        if (!outcomeUnknown(reason)) settle();
+        throw reason;
+      });
       if (session !== getSessionGeneration()) return;
       setDeleteOpen(false);
       setConfirmTitle("");
@@ -278,7 +287,6 @@ export function ProjectDangerZone({
         setDeleteIssue("暂时无法核对。请稍后再试，核对不会删除项目。");
         return;
       }
-      noteWrite(entry.project.id, rowVersion);
       setDeleteIssue(
         outcomeUnknown(reason)
           ? "未收到删除结果。请先核对项目，不要重复删除。"
@@ -387,7 +395,7 @@ export function ProjectDangerZone({
         }
         confirmDisabled={disabled || blocked}
         busy={inFlight}
-        onConfirm={() => void toggleVisibility()}
+        onConfirm={() => void writeState.begin(toggleVisibility)}
         onCancel={closeVisibility}
       >
         {message ? (
@@ -402,7 +410,7 @@ export function ProjectDangerZone({
         {...archiveDialog}
         busy={inFlight || archiveConflict.loading}
         confirmDisabled={disabled}
-        onConfirm={() => void toggleArchive()}
+        onConfirm={() => void writeState.begin(toggleArchive)}
         // Closing the modal keeps the known conflict. Reopening is still read-only.
         onCancel={() => setArchiveOpen(false)}
       >
@@ -425,7 +433,7 @@ export function ProjectDangerZone({
         danger={!deleteIssue}
         busy={inFlight}
         confirmDisabled={disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)}
-        onConfirm={() => void confirmDeleteProject()}
+        onConfirm={() => void writeState.begin(confirmDeleteProject)}
         onCancel={() => {
           setDeleteOpen(false);
           setConfirmTitle("");

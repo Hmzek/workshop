@@ -106,11 +106,8 @@ export function TokenEstimateEditor({
     if (!focusRequest || focusRequest.nonce === handledFocusNonce.current) return;
     const { issue, nonce } = focusRequest;
     if (hasWorldbookEntries && issue.scope === "entry") {
-      if (entrySearch) {
+      if (entrySearch || !entriesOpen) {
         setEntrySearch("");
-        return;
-      }
-      if (!entriesOpen) {
         setEntriesOpen(true);
         return;
       }

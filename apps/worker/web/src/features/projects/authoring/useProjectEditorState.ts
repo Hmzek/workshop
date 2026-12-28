@@ -1,6 +1,15 @@
 import type { CoverCrop } from "@workshop/contracts";
 import { CONTENT_CARRIER_LABELS } from "@workshop/domain";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   type AuthorCollection,
   type AuthorProject,
@@ -9,10 +18,10 @@ import {
   type UserFacingError,
 } from "../../../api";
 import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
-import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
+import { findEditorMetadataIssue, type ProjectForm, projectForm, requirementStatus } from "../projectMetadata";
 import { hasPendingDraftChanges } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
-import type { EditorTabId, EditorWriteState } from "./editorState";
+import type { EditorTabId } from "./editorState";
 import {
   editorActions,
   formatVersionBadge,
@@ -26,6 +35,7 @@ import {
   resolveRefreshReason,
   resolveTabBadge,
 } from "./editorState";
+import { useEditorVersion, type VersionOrigin } from "./lazyVersionFork";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
 import { evaluateSubmissionReadiness } from "./submissionReadiness";
 import { type useCoverWrites, useEditorCoverWrite } from "./useCoverWrites";
@@ -45,7 +55,6 @@ import {
   useRowConfirmation,
   useWorldbookTokenPreview,
 } from "./useEditorSync";
-import { useLazyVersionFork } from "./useLazyVersionFork";
 import { usePendingCover } from "./usePendingImage";
 import { usePublishedBaseline } from "./usePublishedBaseline";
 import { type SavedEntries, useSavedEntries } from "./useSavedEntries";
@@ -58,8 +67,7 @@ export interface ProjectEditorProps {
   communityInviteUrl?: string | null;
   entry: AuthorProject;
   projectMissing: boolean;
-  initialTab?: EditorTabId;
-  initialTabNonce?: number;
+  editorRequest: { tab: EditorTabId } | null;
   badges?: ReactNode;
   collections?: AuthorCollection[];
   collectionsError?: UserFacingError | null;
@@ -102,95 +110,6 @@ function useEditorInteractions(rowVersion: number, { entry, onNotice }: ProjectE
   };
 }
 
-function buildEditorPresentation(input: {
-  activeTab: EditorTabId;
-  lock: ReturnType<typeof resolveEditorLockContext>;
-  readOnly: boolean;
-  allowNewVersion: boolean;
-  offerFork: boolean;
-  workingVersionId: string | null;
-  form: ProjectForm;
-  writeState: EditorWriteState;
-  checkingFiles: boolean;
-  recovering: boolean;
-  verifyingCover: boolean;
-  outdated: boolean;
-  metadataDirty: boolean;
-  metadataInvalid: boolean;
-  metadataError: string | null;
-  metadataIssue: ReturnType<typeof findEditorMetadataIssue>;
-  dirtyTabs: ReturnType<typeof resolveEditorDirtyState>["dirtyTabs"];
-  inventory: SavedEntries;
-  assets: ReturnType<typeof useDraftAssetSelection>;
-  coverPending: boolean;
-  galleryPending: boolean;
-  pendingFileLabels: readonly string[];
-  check: ReturnType<typeof useDraftChecks>["check"];
-  checkPending: boolean;
-  remoteCheckerEnabled: boolean;
-  baseline: ReturnType<typeof usePublishedBaseline>;
-}) {
-  const advancedFilled = hasAdvancedContent(input.form);
-  const draftVersionLabel = formatVersionBadge(input.form.versionLabel, input.workingVersionId ? "编辑中" : "未建版本");
-  const readiness =
-    !input.readOnly && input.workingVersionId
-      ? evaluateSubmissionReadiness({
-          hasWorkingVersion: true,
-          frozen: input.readOnly,
-          checkingFiles: input.checkingFiles || input.checkPending,
-          inventoryLoading: input.inventory.loading,
-          inventoryError: input.inventory.error,
-          inventoryProvenance: input.inventory.provenance,
-          savedEntryCount: input.inventory.entries.length,
-          pendingFileLabels: input.pendingFileLabels,
-          fileError: Boolean(input.assets.worldbookError || input.assets.regexError || input.assets.startError),
-          pendingCover: input.coverPending,
-          pendingGallery: input.galleryPending,
-          metadataDirty: input.metadataDirty,
-          metadataInvalid: input.metadataInvalid,
-          metadataError: input.metadataError,
-          metadataIssue: input.metadataIssue,
-          form: input.form,
-          check: input.check,
-          remoteCheckerEnabled: input.remoteCheckerEnabled,
-          baselineLoading: input.baseline.loading,
-          baselineError: input.baseline.error,
-          baselineExemption: input.baseline.exemption,
-        })
-      : null;
-  return {
-    draftVersionLabel,
-    readiness,
-    topActions: editorActions({
-      lock: input.lock,
-      readOnly: input.readOnly,
-      allowNewVersion: input.allowNewVersion,
-      offerFork: input.offerFork,
-      workingVersionId: input.workingVersionId,
-      hasProjectType: Boolean(input.form.projectType),
-      busy: input.writeState.disabled,
-      checkingFiles: input.checkingFiles,
-      checkPending: input.checkPending,
-      metadataInvalid: input.metadataInvalid,
-    }),
-    status: resolveEditorStatus({
-      anyBusy: input.writeState.inFlight,
-      recovering: input.recovering,
-      verifyingCover: input.verifyingCover,
-      outdated: input.outdated,
-      readOnly: input.readOnly,
-      lock: input.lock,
-      metadataError: input.metadataError,
-      metadataInvalid: input.metadataInvalid,
-      draftDirtyCount: input.dirtyTabs.draft.size,
-      livePending: input.dirtyTabs.livePending,
-    }),
-    subtitle: resolveEditorSubtitle({ activeTab: input.activeTab, lock: input.lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) =>
-      resolveTabBadge(id, input.inventory.loading, input.inventory.entries.length, advancedFilled, input.check),
-  };
-}
-
 function useEditorChecksAndBaseline(
   entry: AuthorProject,
   ctx: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
@@ -222,8 +141,18 @@ function useEditorChecksAndBaseline(
     check,
     variablePreview,
     checkPending,
-    remoteCheckerEnabled,
-    baseline,
+    evidence: {
+      inventoryLoading: inventory.loading,
+      inventoryError: inventory.error,
+      inventoryProvenance: inventory.provenance,
+      savedEntryCount: inventory.entries.length,
+      check: checkPending ? null : check,
+      fileError: assets.fileError,
+      remoteCheckerEnabled,
+      baselineLoading: baseline.loading,
+      baselineError: baseline.error,
+      baselineExemption: baseline.exemption,
+    },
     refreshCheck,
   };
 }
@@ -234,7 +163,21 @@ function useCloseReadinessWhenLocked(locked: boolean, setReadinessOpen: (open: b
   }, [locked, setReadinessOpen]);
 }
 
-function useEditorWrites(entry: AuthorProject) {
+function useEditorWrites(entry: AuthorProject, canAuthor: boolean) {
+  const [form, setForm] = useState<ProjectForm>(() => projectForm(entry));
+  // User edits invalidate a suspended queue. Updating the saved estimate
+  // or cover crop from our own receipt must not invalidate the next file.
+  const edits = useRef(0);
+  const editForm = useCallback((update: Parameters<typeof setForm>[0]) => {
+    edits.current++;
+    setForm(update);
+  }, []);
+  const original = edits.current;
+  const latest = useRef({ canAuthor, row: entry.rowVersion });
+  useLayoutEffect(() => {
+    latest.current = { canAuthor: canAuthor, row: entry.rowVersion };
+  }, [canAuthor, entry.rowVersion]);
+
   const [writing, setBusy] = useState(false);
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
@@ -245,38 +188,41 @@ function useEditorWrites(entry: AuthorProject) {
     subscribeDraftWrites,
     () => confirmedDraftVersion(entry.project.id) > Math.max(rowVersion, entry.rowVersion),
   );
-  return { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, staleWrite };
+  return {
+    form,
+    setForm,
+    editForm,
+    mayWrite: (before: number) =>
+      original === edits.current &&
+      latest.current.canAuthor &&
+      latest.current.row <= before &&
+      confirmedDraftVersion(entry.project.id) <= before,
+    writing,
+    setBusy,
+    recovery,
+    setRecovery,
+    rowVersion,
+    setRowVersion,
+    pending,
+    staleWrite,
+  };
 }
 
 export function useProjectEditorState(props: ProjectEditorProps) {
   const { canAuthor = true, entry, onRefresh, onError, onNotice, onDirtyChange } = props;
-  const navigation = useEditorNavigation(props.initialTab, props.initialTabNonce);
+  const navigation = useEditorNavigation(props.editorRequest);
   const { activeTab, setActiveTab, issueFocus } = navigation;
-  const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
-  const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
-  const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
+  const history = useSubmissionHistory(entry, onRefresh, props.refreshing);
+  const refreshReason = resolveRefreshReason(props.projectMissing, history.reviewOutdated);
+  const writes = useEditorWrites(entry, canAuthor && !refreshReason);
+  const { form, setForm, writing, recovery, rowVersion, setRowVersion, pending, staleWrite } = writes;
+  const [savedForm, setSavedForm] = useState(() => JSON.stringify(form));
   const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
-  const { writing, setBusy, recovery, setRecovery, rowVersion, setRowVersion, pending, staleWrite } =
-    useEditorWrites(entry);
   const interactions = useEditorInteractions(rowVersion, props);
-  const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const cover = usePendingCover();
   const { verifyingCover, confirmCover, uploadCoverFile } = useEditorCoverWrite(props);
-  const clearCover = cover.clear;
-  const archived = Boolean(entry.project.archivedAt);
-  const access = useLazyVersionFork({
-    entry,
-    workingVersionId,
-    rowVersion,
-    archived,
-    canAuthor,
-    submittedVersionId,
-    setWorkingVersionId,
-    setRowVersion,
-  });
-  const history = useSubmissionHistory(entry, onRefresh, props.refreshing);
-  const { ensureEditableVersion } = access;
-  const refreshReason = resolveRefreshReason(props.projectMissing, history.reviewOutdated);
+  const access = useEditorVersion(entry, rowVersion, setRowVersion, canAuthor);
+  const { workingVersionId, setWorkingVersionId, setSubmittedVersionId, archived, ensureEditableVersion } = access;
   const readOnly = access.readOnly || !!refreshReason;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
   const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
@@ -296,15 +242,15 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     () => readSavedMetadata(savedForm),
     [savedForm],
   );
-  const { check, variablePreview, checkPending, remoteCheckerEnabled, baseline, refreshCheck } =
-    useEditorChecksAndBaseline(
-      entry,
-      { workingVersionId, rowVersion, readOnly, syncing: writing },
-      assets,
-      inventory,
-      form,
-    );
-  const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
+  const { check, variablePreview, checkPending, evidence, refreshCheck } = useEditorChecksAndBaseline(
+    entry,
+    { workingVersionId, rowVersion, readOnly, syncing: writing },
+    assets,
+    inventory,
+    form,
+  );
+  const relations = requirementStatus(form.requirements);
+  const metadataIssue = findEditorMetadataIssue(form, relations, previousEstimate, liveWorldbookEntries);
   const pendingFileLabels = assets.pendingKinds.map((kind) => CONTENT_CARRIER_LABELS[kind]);
   const { dirty, dirtyTabs } = resolveEditorDirtyState({
     form,
@@ -331,7 +277,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setRowVersion,
     resetAssets,
     discardSavedPreviews: assets.discardSavedPreviews,
-    clearCover,
+    clearCover: cover.clear,
     setCoverSource,
     setForm,
     setSavedForm,
@@ -348,9 +294,9 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const worldbookEstimateDirty =
     metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
   const draftWrite = {
+    ...writes,
     accountIsCurrent: props.accountIsCurrent,
     entry,
-    form,
     saved: savedFormObj,
     verifiedFiles: inventory.verifiedFiles,
     coverUrl: openedCoverUrl.current,
@@ -363,11 +309,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     workingVersionId,
     busy: writeDisabled,
     readOnly,
-    setBusy,
-    rowVersion,
-    setRowVersion,
     setSavedForm,
-    setRecovery,
     cover,
     assets,
     uploadCoverFile,
@@ -376,25 +318,45 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   };
-  const confirmDraft = useDraftConfirmation({ ...draftWrite, busy: blocked });
+  const { begin, confirmDraft } = useDraftConfirmation({ ...draftWrite, busy: blocked });
   const sharedDraftWrite = {
     ...draftWrite,
+    begin,
     confirmDraft,
-    ensureEditableVersion: (manual = false) => ensureEditableVersion(draftWrite, manual),
+    ensureEditableVersion: (origin?: VersionOrigin) => ensureEditableVersion(draftWrite, origin),
   };
   const { save, feedback } = useDraftMetadataActions({
+    relations,
     ...sharedDraftWrite,
     onBeforeLocate: (field) =>
       beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, issueFocus.jumpToMetadataIssue),
   });
+  const checkingFiles = parsingAssets > 0 || cover.checking;
+  const metadataInvalid = Boolean(feedback.first);
+  const advancedFilled = hasAdvancedContent(form);
+  const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
+  const readiness =
+    !readOnly && workingVersionId
+      ? evaluateSubmissionReadiness({
+          checkingFiles: checkingFiles || checkPending,
+          ...evidence,
+          pendingFileLabels,
+          pendingCover: Boolean(cover.pending),
+          pendingGallery: interactions.galleryPending,
+          metadataDirty,
+          metadataInvalid,
+          metadataError: feedback.first,
+          metadataIssue,
+          form,
+        })
+      : null;
   const actions = useDraftSubmissionActions({
     ...sharedDraftWrite,
     offerFork,
     metadataFeedback: feedback,
     dirty,
-    galleryPending: interactions.galleryPending,
     onEntryDeleted: access.acceptVersion,
-    check,
+    intent: readiness?.intent ?? null,
     checkPending,
     submissions: history.submissions,
     refreshSubmissions: history.retrySubmissions,
@@ -404,14 +366,10 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const coverBlocked = blocked || actions.bannerBusy;
   const readSavedCover = useDraftCoverRecovery({
-    confirmDraft,
+    ...sharedDraftWrite,
     projectId: entry.project.id,
-    workingVersionId,
-    rowVersion,
-    form,
     savedForm,
     busy: coverBlocked || cover.checking,
-    setBusy,
     pending: Boolean(cover.pending),
     openedCoverUrl: openedCoverUrl.current,
     pendingContent: assets.pendingKinds.length > 0 || parsingAssets > 0 || interactions.galleryPending,
@@ -424,48 +382,16 @@ export function useProjectEditorState(props: ProjectEditorProps) {
       confirmCover();
       applyRecoveredCover(fresh, fields);
     },
-    onNotice,
-    onError,
   });
-  const writeState = { inFlight: writing || actions.bannerBusy, disabled: writeDisabled || actions.bannerBusy };
-  const checkingFiles = parsingAssets > 0 || cover.checking;
-  const metadataInvalid = Boolean(feedback.first);
-  const presentation = buildEditorPresentation({
-    activeTab,
-    lock,
-    readOnly,
-    allowNewVersion: Boolean(props.confirmNewVersion),
-    offerFork,
-    workingVersionId,
-    form,
-    writeState,
-    checkingFiles,
-    recovering: Boolean(recovery),
-    verifyingCover,
-    outdated: outdated && !writeState.inFlight,
-    metadataDirty,
-    metadataInvalid,
-    metadataError: feedback.first,
-    metadataIssue,
-    dirtyTabs,
-    inventory,
-    assets,
-    coverPending: Boolean(cover.pending),
-    galleryPending: interactions.galleryPending,
-    pendingFileLabels,
-    check,
-    checkPending,
-    remoteCheckerEnabled,
-    baseline,
-  });
+  const writeState = { begin, inFlight: writing || actions.bannerBusy, disabled: writeDisabled || actions.bannerBusy };
   return {
     ...navigation,
     form,
-    setForm,
+    setForm: writes.editForm,
     workingVersionId,
     writing,
     writeState,
-    setBusy,
+    setBusy: writes.setBusy,
     recovery,
     ...interactions,
     cover,
@@ -493,7 +419,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     pendingFileLabels,
     dirty,
     dirtyTabs,
-    save,
+    save: () => begin(save),
     feedback,
     actions,
     readSavedCover,
@@ -501,7 +427,35 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     metadataInvalid,
     checkingFiles,
     hasUnsavedDraftChanges,
-    ...presentation,
+    draftVersionLabel,
+    readiness,
+    topActions: editorActions({
+      lock,
+      readOnly,
+      allowNewVersion: Boolean(props.confirmNewVersion),
+      offerFork,
+      workingVersionId,
+      hasProjectType: Boolean(form.projectType),
+      busy: writeState.disabled,
+      checkingFiles,
+      checkPending,
+      metadataInvalid,
+    }),
+    status: resolveEditorStatus({
+      anyBusy: writeState.inFlight,
+      recovering: Boolean(recovery),
+      verifyingCover,
+      outdated: outdated && !writeState.inFlight,
+      readOnly,
+      lock,
+      metadataError: feedback.first,
+      metadataInvalid,
+      draftDirtyCount: dirtyTabs.draft.size,
+      livePending: dirtyTabs.livePending,
+    }),
+    subtitle: resolveEditorSubtitle({ activeTab, lock, draftVersionLabel }),
+    tabBadge: (id: EditorTabId) =>
+      resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled, check),
   };
 }
 export type ProjectEditorState = ReturnType<typeof useProjectEditorState>;

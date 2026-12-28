@@ -8,6 +8,7 @@ import {
   parseAuthorTokenEstimateForm,
 } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
+import type { DraftCommand } from "./draftWrite";
 
 export type ReadinessOutcome = "loading" | "cannot_submit" | "manual_review" | "auto_publish";
 
@@ -38,8 +39,6 @@ export interface SubmissionReadiness {
 }
 
 export interface SubmissionReadinessInput {
-  hasWorkingVersion: boolean;
-  frozen: boolean;
   checkingFiles: boolean;
   inventoryLoading: boolean;
   inventoryError: string | null;
@@ -235,30 +234,12 @@ function collectAutoPublishBlockers(
 
   if (!check || check.gate !== "block") return requirements;
 
-  const blockingFindings = check.blockingFindings;
-  const variableBlockers = blockingFindings.filter((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
-  const redVariableBlockers = variableBlockers.filter(
-    (item) => item.ruleId === "VAR3" || item.riskEvidence?.wideScopeTier === "red",
-  );
-  const confirmableVariableBlockers = variableBlockers.filter(
-    (item) => item.ruleId !== "VAR3" && item.riskEvidence?.wideScopeTier !== "red",
-  );
-  const policyReviewBlockers = blockingFindings.filter(
-    (item) => item.ruleId === "SCRIPT-RISK" || item.ruleId === "SCRIPT-REVIEW",
-  );
-  const codeBlockers = blockingFindings.filter(
-    (item) =>
-      item.ruleId !== "VAR1" &&
-      item.ruleId !== "VAR3" &&
-      item.ruleId !== "SCRIPT-RISK" &&
-      item.ruleId !== "SCRIPT-REVIEW",
-  );
-
-  if (confirmableVariableBlockers.length > 0) {
+  const { confirm, red, script, codeRules } = check.blockers;
+  if (confirm > 0) {
     requirements.push({
       id: "variable-blockers",
       kind: "manual_fixable",
-      title: `确认 ${confirmableVariableBlockers.length} 处宽范围变量写入`,
+      title: `确认 ${confirm} 处宽范围变量写入`,
       detail:
         "检测到共享容器、复合状态块、批量动态路径或单个角色完整对象写入（清空主角核心容器需逐项单独确认）。确认后阻断立即解除并可直接自动过审。",
       action: "variables",
@@ -266,11 +247,11 @@ function collectAutoPublishBlockers(
     });
   }
 
-  if (redVariableBlockers.length > 0) {
+  if (red > 0) {
     requirements.push({
       id: "variable-red-blockers",
       kind: "manual_policy",
-      title: `含 ${redVariableBlockers.length} 处过宽变量写入（固定转人工审核）`,
+      title: `含 ${red} 处过宽变量写入（固定转人工审核）`,
       detail:
         "写入全部游戏状态、核心顶层域或主角动态顶层字段无法通过自行确认自动过审。建议优先在代码中缩小到具体子路径；如确需使用，可直接提交交由人工审核。",
       action: "variables",
@@ -278,23 +259,23 @@ function collectAutoPublishBlockers(
     });
   }
 
-  if (codeBlockers.length > 0) {
-    const summary = summarizeRuleIds(codeBlockers.map((item) => item.ruleId));
+  if (codeRules.length > 0) {
+    const summary = summarizeRuleIds(codeRules);
     requirements.push({
       id: "code-blockers",
       kind: "manual_fixable",
-      title: `修复 ${codeBlockers.length} 项代码 / 结构阻断（${summary}）`,
+      title: `修复 ${codeRules.length} 项代码 / 结构阻断（${summary}）`,
       detail: "修复这些阻断项（可一键复制给 AI 修复）后重新上传，即可满足自动发布条件。",
       action: "check",
       actionLabel: "查看阻断项",
     });
   }
 
-  if (policyReviewBlockers.length > 0) {
+  if (script > 0) {
     requirements.push({
       id: "script-review-blockers",
       kind: "manual_policy",
-      title: `含 ${policyReviewBlockers.length} 项需人工复核的脚本能力`,
+      title: `含 ${script} 项需人工复核的脚本能力`,
       detail:
         "检测到动态执行或需额外审核的脚本行为；此类写法会固定送往人工审核。如需自动通过，请移除相关写法并改用常规实现。",
       action: "check",
@@ -320,15 +301,15 @@ function collectAutoPublishBlockers(
  * Mirrors server submission and auto-publish routing (`authoring-submissions.ts`, `content-service.ts`,
  * `metadata.ts`, and `report.mjs`) so creators see an accurate preview before submitting.
  */
-export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): SubmissionReadiness {
+function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness {
   const hasUnsavedChanges = input.metadataDirty || input.pendingCover || input.pendingFileLabels.length > 0;
   const blockingFindings = input.check?.blockingFindings ?? [];
   const advisoryCount = input.check?.advisoryFindings.length ?? 0;
   const infoCount = input.check?.infoFindings.length ?? 0;
   const blockingCount = blockingFindings.length;
-  const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
+  const hasVariableBlocker = Boolean(input.check?.blockers.confirm || input.check?.blockers.red);
   const serverBudget = input.check
-    ? evaluateServerBudgetUsage(input.check.budgetUsage, {
+    ? evaluateServerBudgetUsage(input.check.rawReport.budgetUsage, {
         totalBytes: input.check.totalBytes ?? 0,
         remoteCheckerEnabled: input.remoteCheckerEnabled ?? false,
       })
@@ -342,19 +323,6 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
     baselineExemptionTier: input.baselineExemption?.eligible ? input.baselineExemption.tier : null,
     serverBudget,
   };
-
-  if (!input.hasWorkingVersion || input.frozen) {
-    return {
-      ...base,
-      outcome: "cannot_submit",
-      pillLabel: "当前不可送审",
-      headline: "当前状态暂无法送审",
-      summary: input.hasWorkingVersion
-        ? "当前版本已冻结或处于只读状态，请先解锁或新建版本。"
-        : "请先创建首个版本后再上传内容文件并送审。",
-      requirements: [],
-    };
-  }
 
   if (input.checkingFiles || input.inventoryLoading || input.baselineLoading) {
     return {
@@ -433,4 +401,18 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
         : `所有必检项与代码规则均已通过，送审后服务端复检一致即自动发布。${depthNote}`,
     requirements: [],
   };
+}
+
+export function evaluateSubmissionReadiness(input: SubmissionReadinessInput) {
+  const review = predictSubmission(input);
+  const { check } = input;
+  // A baseline exemption changes the prediction, never the raw gate sent to the Worker.
+  const intent: Extract<DraftCommand, { kind: "submit" }> | null =
+    review.outcome === "auto_publish" || review.outcome === "manual_review"
+      ? {
+          kind: "submit",
+          body: check ? { gate: check.gate, checkerVersion: check.engine + "/" + check.policyVersion } : {},
+        }
+      : null;
+  return { ...review, intent };
 }

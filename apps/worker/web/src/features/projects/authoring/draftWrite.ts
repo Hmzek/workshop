@@ -1,5 +1,6 @@
 import { markWorldbookNames, normalizeUploadedProjectContent, type ProjectEntryKind } from "@workshop/domain";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
+import { outcomeUnknown } from "../../../lib/api-errors";
 import { metadataPayload, type ProjectForm, projectForm } from "../projectMetadata";
 import type { SavedRawAssets } from "./useSavedEntries";
 
@@ -27,13 +28,9 @@ export type Recovery = {
   retry?: (() => Promise<void>) | undefined;
 };
 
-export function outcomeUnknown(reason: unknown) {
-  return !(reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 408);
-}
-
 // A receipt can arrive before the list catches up. Keep only its version
 // floor across editors, never the author's files or form.
-const checking = new Map<string, { session: number; minimum: number; pending: boolean }>();
+const checking = new Map<string, { session: number; minimum: number; pending: number }>();
 const listeners = new Set<() => void>();
 export function subscribeDraftWrites(listener: () => void) {
   listeners.add(listener);
@@ -42,17 +39,32 @@ export function subscribeDraftWrites(listener: () => void) {
   };
 }
 
+function announce() {
+  for (const listener of listeners) listener();
+}
+
+// Advancing the row rules out every outstanding If-Match on the old row.
+// A rejection on the same row accounts for that dispatch alone.
+function advance(id: string, confirmed: number) {
+  const current = checking.get(id);
+  if (!current || current.session !== getSessionGeneration() || confirmed <= current.minimum) return;
+  current.minimum = confirmed;
+  current.pending = 0;
+  announce();
+}
+
 export function noteWrite(id: string, before: number) {
   const session = getSessionGeneration();
-  const marker = { session, minimum: Math.max(before, confirmedDraftVersion(id)), pending: true };
-  checking.set(id, marker);
-  for (const listener of listeners) listener();
+  let marker = checking.get(id);
+  if (marker?.session !== session || marker.minimum < before) {
+    marker = { session, minimum: before, pending: 0 };
+    checking.set(id, marker);
+  }
+  if (marker.minimum === before) marker.pending++;
   return (confirmed = before) => {
-    const current = checking.get(id);
-    if (current?.session !== session || (current !== marker && confirmed <= current.minimum)) return;
-    current.minimum = Math.max(current.minimum, confirmed);
-    current.pending = false;
-    for (const listener of listeners) listener();
+    if (session !== getSessionGeneration()) return;
+    if (confirmed > before) advance(id, confirmed);
+    else if (marker.minimum === before) marker.pending--;
   };
 }
 
@@ -80,10 +92,10 @@ export function confirmedDraftVersion(id: string) {
   return marker?.session === getSessionGeneration() ? marker.minimum : 0;
 }
 
-export function needsDraftRead(item: AuthorProject) {
+export function needsDraftRead(item: { project: { id: string }; rowVersion: number }) {
   const marker = checking.get(item.project.id);
   if (marker?.session !== getSessionGeneration()) return false;
-  return item.rowVersion < marker.minimum || (marker.pending && item.rowVersion === marker.minimum);
+  return item.rowVersion < marker.minimum || (marker.pending > 0 && item.rowVersion === marker.minimum);
 }
 
 export function reconcileDraftWrites(items: readonly AuthorProject[]) {
@@ -141,9 +153,7 @@ function savedMetadata(form: ProjectForm) {
 // The editor may retain unsorted selections or untrimmed fields after a save.
 export async function metadataBeforePatch(entry: AuthorProject, versionId: string, before: number) {
   const prior = entry.rowVersion === before ? entry : await readDraft(entry.project.id).catch(() => undefined);
-  return prior?.workingVersionId === versionId && prior.rowVersion === before
-    ? projectForm(prior.project, prior)
-    : null;
+  return prior?.workingVersionId === versionId && prior.rowVersion === before ? projectForm(prior) : null;
 }
 
 // A matching file that was already present cannot explain a newer row. The
@@ -223,7 +233,7 @@ async function readBack(
     )
       return "changed";
     const expected = savedMetadata(saved);
-    if (savedMetadata(projectForm(draft.project, draft)) !== expected) return "changed";
+    if (savedMetadata(projectForm(draft)) !== expected) return "changed";
     if (command.kind === "version") return draft;
     const difference = metadataDifference(command.previous, saved, expected);
     if (difference === "unproven") return "changed";
@@ -247,7 +257,7 @@ async function readBack(
     draft.project.coverUrl !== coverUrl
   )
     return "changed";
-  const form = projectForm(draft.project, draft);
+  const form = projectForm(draft);
   if (command.kind === "worldbook") form.authorTokenEstimate = saved.authorTokenEstimate;
   if (savedMetadata(form) !== savedMetadata(saved)) return "changed";
   // Compare the content the Worker actually stores (including name and start-pack
@@ -270,39 +280,70 @@ const receiptLabels = {
   metadata: ["保存结果", "继续编辑", "未收到资料保存结果。请先核对，避免重复保存。"],
 } as const;
 
-export function recoverDraftWrite(
-  context: DraftSource & {
-    setRecovery: (next: Recovery | null) => void;
-    setBusy: (busy: boolean) => void;
-    onError: (message: string) => void;
-  },
-  scope: { session: number; isCurrent: () => boolean },
-  request: {
-    command: DraftWrite;
-    versionId: string | null;
-    before: number;
-    saved: ProjectForm;
-    coverUrl: string | null;
-    onConfirmed: (draft: AuthorProject) => Promise<void>;
-    retry?: () => Promise<void>;
-    continuation?: string;
-  },
-) {
+type DraftOperation = DraftSource & {
+  setRecovery: (next: Recovery | null) => void;
+  setBusy: (busy: boolean) => void;
+  onError: (message: string) => void;
+};
+type WriteScope = { session: number; isCurrent: () => boolean; mayWrite: (before: number) => boolean };
+type Evidence = { before: number; saved: ProjectForm; coverUrl: string | null };
+type CommandStep = Evidence & {
+  command: DraftCommand;
+  versionId: string;
+  continuation?: string;
+  accept: (
+    receipt: Pick<AuthorProject, "rowVersion" | "authorTokenEstimate"> & { unmatchedTokenEntries?: number },
+    readback?: AuthorProject,
+  ) => Promise<void>;
+};
+type StopStep = Evidence & {
+  command: Exclude<DraftWrite, DraftCommand>;
+  versionId: string | null;
+  onConfirmed: (draft: AuthorProject) => Promise<void>;
+};
+
+// A retry re-enters this exact step, including its original If-Match and
+// authorization. The recovery UI does not carry a second transport path.
+export async function runCommand(context: DraftOperation, scope: WriteScope, step: CommandStep) {
+  const { versionId, before, command } = step;
+  const id = context.entry.project.id;
+  if (!scope.mayWrite(before)) {
+    if (scope.isCurrent()) {
+      context.setRecovery(null);
+      context.onError("草稿或当前权限已变化，未继续操作。请核对后再保存或送审。");
+    }
+    return;
+  }
+  const receipt = await sendDraftWrite(id, before, async () =>
+    command.kind === "submit"
+      ? api.submitProject(id, versionId, before, command.body)
+      : api.uploadFile(id, versionId, before, command.kind, command.file),
+  ).catch((error: unknown) => {
+    if (!scope.isCurrent()) return;
+    if (!outcomeUnknown(error)) throw error;
+    recoverDraftWrite(context, scope, step);
+  });
+  if (!receipt || !scope.isCurrent()) return;
+  context.setRecovery(null);
+  await step.accept(receipt);
+}
+
+export function recoverDraftWrite(context: DraftOperation, scope: WriteScope, request: CommandStep | StopStep) {
   const { entry, setRecovery, setBusy, onError } = context;
   const { session, isCurrent } = scope;
-  const { command, versionId, before, saved, coverUrl, onConfirmed, retry } = request;
+  const { command, versionId, before, saved, coverUrl } = request;
+  const repeatable = "accept" in request;
   const kind =
     command.kind === "worldbook" || command.kind === "regex" || command.kind === "start" ? "upload" : command.kind;
   const [subject, retryLabel, message] = receiptLabels[kind];
-  const settle = noteWrite(entry.project.id, before);
   let running = false;
   const verify = () => run(false);
   const prompt = (message: string, unchanged = false) =>
     setRecovery({
       verifyLabel: "核对" + subject,
-      resumeOnly: !retry,
+      resumeOnly: !repeatable,
       retryLabel,
-      message: message + (request.continuation ?? ""),
+      message: message + (repeatable ? (request.continuation ?? "") : ""),
       verify,
       retry: unchanged ? () => run(true) : undefined,
     });
@@ -315,12 +356,12 @@ export function recoverDraftWrite(
       if (repeat) {
         // Version and metadata writes only unlock editing. Any further action
         // needs a new click and remains conditional on the original rowVersion.
-        if (!retry) {
+        if (!repeatable) {
           setRecovery(null);
           return;
         }
         try {
-          await retry();
+          await runCommand(context, scope, request);
         } catch {
           if (isCurrent()) prompt("重试后仍需核对服务器记录，请勿重复操作。");
         }
@@ -336,7 +377,7 @@ export function recoverDraftWrite(
       if (!isCurrent()) return;
       if (result === "unchanged") {
         prompt(
-          "仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本" + (retry ? "重试。" : retryLabel + "。"),
+          "仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本" + (repeatable ? "重试。" : retryLabel + "。"),
           true,
         );
       } else if (result === "changed") {
@@ -344,9 +385,10 @@ export function recoverDraftWrite(
       } else if ("history" in result) {
         prompt(result.history);
       } else {
-        settle(result.rowVersion);
+        advance(entry.project.id, result.rowVersion);
         setRecovery(null);
-        await onConfirmed(result);
+        if (repeatable) await request.accept(result, result);
+        else await request.onConfirmed(result);
       }
     } finally {
       running = false;

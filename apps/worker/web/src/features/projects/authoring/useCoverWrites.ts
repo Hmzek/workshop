@@ -1,6 +1,7 @@
 import type { UploadResponse } from "@workshop/contracts";
 import { useState } from "react";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
+import { outcomeUnknown } from "../../../lib/api-errors";
 import { reconcileProjectRead } from "../projectRefresh";
 
 export type CoverWrite = {
@@ -44,13 +45,8 @@ export function useCoverWrites() {
       return receipt;
     } catch (reason) {
       // The server may have saved even when the client never received the response.
-      const refused =
-        reason instanceof ApiError &&
-        reason.status >= 400 &&
-        reason.status < 500 &&
-        reason.status !== 408 &&
-        reason.status !== 412;
-      settle(refused ? "rejected" : "unverified");
+      const uncertain = outcomeUnknown(reason) || (reason instanceof ApiError && reason.status === 412);
+      settle(uncertain ? "unverified" : "rejected");
       throw reason;
     }
   }

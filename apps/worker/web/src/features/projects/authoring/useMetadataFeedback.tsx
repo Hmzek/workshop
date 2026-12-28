@@ -8,7 +8,7 @@ import {
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   type ProjectForm,
-  requirementStatus,
+  type requirementStatus,
   tokenEstimateError,
 } from "../projectMetadata";
 
@@ -125,6 +125,7 @@ function firstMetadataError(
 export function useMetadataFeedback(
   form: ProjectForm,
   identity: string,
+  relations: ReturnType<typeof requirementStatus>,
   previous?: AuthorTokenEstimateContract | null,
   onBeforeLocate?: (field: Field | null) => BeforeLocateResult,
 ) {
@@ -141,7 +142,6 @@ export function useMetadataFeedback(
       if (form[field] === rejection.form[field]) errors[field] = rejection.errors[field];
     }
   }
-  const relations = requirementStatus(form.requirements);
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previous);
   if (identity !== "create") {
     if (!form.title.trim()) errors.title = "请填写作品标题。";

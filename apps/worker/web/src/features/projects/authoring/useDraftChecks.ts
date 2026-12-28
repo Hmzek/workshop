@@ -25,7 +25,7 @@ export function useDraftChecks(
     entry.rowVersion !== context.rowVersion ||
     inventory.provenance === "changed";
   const loading = inventory.loading || assets.parsingAssets > 0 || Boolean(context.syncing && changed);
-  const fileError = Boolean(assets.worldbookError || assets.startError || assets.regexError);
+  const fileError = assets.fileError;
   const saved = inventory.verifiedFiles;
   const { worldbook, regex, start } = assets.pending;
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;

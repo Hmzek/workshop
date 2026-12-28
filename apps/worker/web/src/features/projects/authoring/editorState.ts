@@ -74,7 +74,11 @@ function collectDirtyTabs(input: {
 }
 
 // A newer draft or a pending recovery blocks writes but must not trap an open confirmation.
-export type EditorWriteState = { inFlight: boolean; disabled: boolean };
+export type EditorWriteState = {
+  inFlight: boolean;
+  disabled: boolean;
+  begin: (action: () => Promise<void>) => Promise<void>;
+};
 
 export type EditorActions =
   | { kind: "none" }

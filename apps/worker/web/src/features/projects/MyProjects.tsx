@@ -59,8 +59,7 @@ export function MyProjects({
     selected,
     projectMissing,
     selectedId,
-    initialTab,
-    initialTabNonce,
+    editorRequest,
     checkCover,
     coverControls,
     setCollectionDialogOpen,
@@ -83,6 +82,7 @@ export function MyProjects({
     visibilityRecovery,
     recordWithdrawal,
   } = useProjectList({
+    accountIsCurrent,
     coverWrites,
     initialSelection,
     onError,
@@ -132,6 +132,7 @@ export function MyProjects({
     return true;
   }
 
+  const listReady = hasLoaded && !loading && !loadError;
   const statusCounts = useMemo(() => countProjects(items, visibilityFilter), [items, visibilityFilter]);
   const visibleItems = useMemo(
     () => filterProjects(items, search, statusFilter, visibilityFilter),
@@ -167,8 +168,7 @@ export function MyProjects({
             communityInviteUrl={communityInviteUrl}
             entry={selected}
             projectMissing={projectMissing}
-            initialTab={initialTab}
-            initialTabNonce={initialTabNonce}
+            editorRequest={editorRequest}
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
             collectionsError={collectionsError}
@@ -242,11 +242,10 @@ export function MyProjects({
                 title="无法加载我的项目"
                 description="这只是暂时读取失败，您已创建的作品与草稿不会因此丢失。"
                 error={loadError}
-                retrying={loading}
                 onRetry={() => void refresh()}
               />
             ) : null}
-            {!loading && !loadError && hasLoaded && items.length === 0 ? (
+            {listReady && items.length === 0 ? (
               <div className={WS_EMPTY}>
                 <strong className="text-base text-ink">还没有发布或草稿项目</strong>
                 <span>
@@ -261,7 +260,7 @@ export function MyProjects({
                 ) : null}
               </div>
             ) : null}
-            {!loading && items.length > 0 && visibleItems.length === 0 ? (
+            {listReady && items.length > 0 && visibleItems.length === 0 ? (
               <p className={WS_STATE}>没有匹配当前筛选条件的项目。</p>
             ) : null}
             {visibleItems.length > 0 ? (
@@ -311,6 +310,7 @@ export function MyProjects({
           </section>
 
           <CollectionsManager
+            accountIsCurrent={accountIsCurrent}
             onDialogOpenChange={setCollectionDialogOpen}
             onDirtyChange={setCollectionDirty}
             canAuthor={canAuthor}

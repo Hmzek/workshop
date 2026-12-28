@@ -15,7 +15,7 @@ import {
   TOKEN_PEAK_BOUND_ERROR,
   type WorldbookEntryTokenSummary,
 } from "@workshop/domain";
-import type { AuthorProject, ProjectSummary } from "../../api";
+import type { AuthorProject } from "../../api";
 
 export const MAX_SUMMARY_LENGTH = 50;
 export { MAX_CHANGELOG_LENGTH };
@@ -275,30 +275,6 @@ export function missingTargetHint(target: Target): string | null {
   return target.text.trim() ? null : "请填写对象说明";
 }
 
-export function findIncompleteRequirementIssue(requirements?: Requirements): RequirementIssue | null {
-  if (!requirements) return null;
-  for (let index = 0; index < requirements.dependencies.length; index += 1) {
-    const target = requirements.dependencies[index];
-    if (target && missingTargetHint(target)) {
-      return { group: "dependencies", index, targetKind: target.kind };
-    }
-  }
-  for (let index = 0; index < requirements.conflicts.length; index += 1) {
-    const target = requirements.conflicts[index]?.target;
-    if (target && missingTargetHint(target)) {
-      return { group: "conflicts", index, targetKind: target.kind };
-    }
-  }
-  const recommended = requirements.recommended ?? [];
-  for (let index = 0; index < recommended.length; index += 1) {
-    const target = recommended[index]?.target;
-    if (target && missingTargetHint(target)) {
-      return { group: "recommended", index, targetKind: target.kind };
-    }
-  }
-  return null;
-}
-
 export type MetadataIssue =
   | { tab: "profile"; fieldId: string; message: string }
   | { tab: "release"; fieldId: string; message: string }
@@ -307,6 +283,7 @@ export type MetadataIssue =
 
 export function findEditorMetadataIssue(
   form: ProjectForm,
+  relations: ReturnType<typeof requirementStatus>,
   previousEstimate?: AuthorTokenEstimateContract | null,
   worldbookEntries?: readonly WorldbookEntryTokenSummary[],
 ): MetadataIssue | null {
@@ -330,14 +307,12 @@ export function findEditorMetadataIssue(
       message: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字，请精简后再继续`,
     };
   }
-  const requirementIssue = findIncompleteRequirementIssue(form.requirements);
-  if (requirementIssue) {
-    const detail = requirementStatus(form.requirements).firstError;
+  if (relations.issue) {
     return {
       tab: "advanced",
       kind: "requirements",
-      requirementIssue,
-      message: detail ?? "请补全前置依赖、冲突或推荐搭配中的空白项",
+      requirementIssue: relations.issue,
+      message: relations.issue.message,
     };
   }
   const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate, previousEstimate, worldbookEntries);
@@ -349,42 +324,44 @@ export function findEditorMetadataIssue(
 
 export function requirementStatus(requirements: Requirements) {
   let completed = 0;
-  let firstError: string | null = null;
-  function check(label: string, target: Target, index: number) {
-    const hint = missingTargetHint(target);
-    if (hint && firstError === null) firstError = `${label}第 ${index + 1} 条：${hint}，或移除此条。`;
-    else completed++;
+  const labels = { dependencies: "前置依赖", conflicts: "冲突与覆盖", recommended: "推荐搭配" };
+  let issue: (RequirementIssue & { message: string }) | null = null;
+  for (const group of ["dependencies", "conflicts", "recommended"] as const) {
+    for (const [index, item] of (requirements[group] ?? []).entries()) {
+      const target = "target" in item ? item.target : item;
+      const hint = missingTargetHint(target);
+      if (hint && !issue)
+        issue = {
+          group,
+          index,
+          targetKind: target.kind,
+          message: labels[group] + "第 " + (index + 1) + " 条：" + hint + "，或移除此条。",
+        };
+      else completed++;
+    }
   }
-  requirements.dependencies.forEach((target, i) => {
-    check("前置依赖", target, i);
-  });
-  requirements.conflicts.forEach(({ target }, i) => {
-    check("冲突与覆盖", target, i);
-  });
-  requirements.recommended?.forEach(({ target }, i) => {
-    check("推荐搭配", target, i);
-  });
-  return { completed, firstError };
+  return { completed, issue, firstError: issue?.message ?? null };
 }
 
-export function projectForm(project: ProjectSummary, entry?: AuthorProject): ProjectForm {
+export function projectForm(entry?: AuthorProject): ProjectForm {
+  const project = entry?.project;
   return {
-    title: project.title,
-    summary: project.summary ?? "",
-    changelog: project.changelog ?? "",
-    description: project.description ?? "",
+    title: project?.title ?? "",
+    summary: project?.summary ?? "",
+    changelog: project?.changelog ?? "",
+    description: project?.description ?? "",
     requirements: entry?.requirements ?? { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
     variableUsage: entry?.variableUsage ?? { schemaVersion: 1, entries: [] },
     authorTokenEstimate: authorTokenEstimateToForm(entry?.authorTokenEstimate),
-    versionLabel: project.versionLabel ?? "",
-    projectType: project.projectType,
-    includedTypes: [...project.includedTypes],
-    schemaVersion: project.schemaVersion ?? "",
-    discordThreadUrl: project.discordThreadUrl ?? "",
-    coverPositionX: String(project.coverPositionX ?? 50),
-    coverPositionY: String(project.coverPositionY ?? 50),
-    coverZoom: String(project.coverZoom ?? 1),
-    tags: [...project.tags],
+    versionLabel: project?.versionLabel ?? "",
+    projectType: project?.projectType ?? "",
+    includedTypes: [...(project?.includedTypes ?? [])],
+    schemaVersion: project?.schemaVersion ?? "",
+    discordThreadUrl: project?.discordThreadUrl ?? "",
+    coverPositionX: String(project?.coverPositionX ?? 50),
+    coverPositionY: String(project?.coverPositionY ?? 50),
+    coverZoom: String(project?.coverZoom ?? 1),
+    tags: [...(project?.tags ?? [])],
   };
 }
 

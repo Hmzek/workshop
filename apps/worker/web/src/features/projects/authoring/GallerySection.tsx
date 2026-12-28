@@ -3,7 +3,8 @@ import { ApiError, api, formatUserError, getSessionGeneration } from "../../../a
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
-import { noteWrite, outcomeUnknown } from "./draftWrite";
+import { outcomeUnknown } from "../../../lib/api-errors";
+import { noteWrite } from "./draftWrite";
 import type { EditorWriteState } from "./editorState";
 import { ImagePicker } from "./ImagePicker";
 import { usePendingImage } from "./usePendingImage";

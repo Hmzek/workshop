@@ -174,13 +174,10 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             inventory={state.inventory}
             projectTitle={form.title}
             versionLabel={form.versionLabel}
-            checking={state.checkingFiles || state.checkPending}
             pendingCover={Boolean(state.cover.pending)}
             pendingGallery={state.galleryPending}
             pendingFileLabels={state.pendingFileLabels}
-            fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
-            frozen={state.readOnly}
-            hasWorkingVersion={Boolean(state.workingVersionId)}
+            fileError={assets.fileError}
             replacementWarning={state.confirm ? replacementWarning(entry, form.versionLabel) : null}
             confirm={state.confirm}
             onJumpToMetadataIssue={issueFocus.jumpToMetadataIssue}

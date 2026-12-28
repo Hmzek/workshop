@@ -175,7 +175,7 @@ export function usePublishedBaseline(input: {
   const serverBudget = useMemo(
     () =>
       check
-        ? evaluateServerBudgetUsage(check.budgetUsage, {
+        ? evaluateServerBudgetUsage(check.rawReport.budgetUsage, {
             totalBytes: check.totalBytes,
             remoteCheckerEnabled,
           })
@@ -312,14 +312,12 @@ export function usePublishedBaseline(input: {
     extractionComplete,
   ]);
 
-  const metadataBlocked = useMemo(
-    () => (contentExemption ? inspectFormMetadata(form).gate === "block" : false),
-    [contentExemption, form],
-  );
-
   const exemption = useMemo(
-    () => applyMetadataGateToExemption(contentExemption, metadataBlocked),
-    [contentExemption, metadataBlocked],
+    () =>
+      contentExemption
+        ? applyMetadataGateToExemption(contentExemption, inspectFormMetadata(form).gate === "block")
+        : null,
+    [contentExemption, form],
   );
 
   return {

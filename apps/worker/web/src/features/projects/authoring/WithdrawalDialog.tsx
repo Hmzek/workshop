@@ -2,7 +2,7 @@ import { useState } from "react";
 import { formatUserError } from "../../../api";
 import { Alert } from "../../../components/ui/alert";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
-import { outcomeUnknown } from "./draftWrite";
+import { outcomeUnknown } from "../../../lib/api-errors";
 import type { EditorWriteState } from "./editorState";
 import { useActionConflict } from "./useActionConflict";
 import type { WithdrawalAction } from "./useDraftSubmissionActions";
