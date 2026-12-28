@@ -1,19 +1,20 @@
 import type { RegexManagerSnapshot, RegexManagerSummary } from "@workshop/contracts";
 import { hasWorkshopRegexPrefix } from "@workshop/domain";
 import { clsx } from "clsx";
-import { AlertTriangle, Info, RefreshCcw, RotateCcw, Save, Search } from "lucide-react";
+import { AlertTriangle, Info, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
-import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import { LocalFilter, LocalSearch, PendingToggles, TOGGLE_STATUSES, ToggleFeedback } from "./LocalToggleControls";
 import { useLocalToggles } from "./useLocalToggles";
 import {
   detectActiveRegexConflicts,
   filterRegexSummaries,
   projectToggles,
+  type RegexFilterState,
   reconcilePendingToggle,
   uniqueToggleTargets,
 } from "./worldbookManagerModel";
@@ -213,16 +214,16 @@ export function RegexManagerTab({
   const { snapshot, pending, setPending, load, commit, loading, saving, busy, error, saveNotice, setSaveNotice } =
     useLocalToggles<RegexManagerSnapshot>(bridge, onDirtyChange, onHostMutated);
   const [cardCheck, setCardCheck] = useState<"probe" | "refresh" | null>(null);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
-  const [workshopOnly, setWorkshopOnly] = useState(false);
+  const [filters, setFilters] = useState<RegexFilterState>({ search: "", status: "all", workshopOnly: false });
 
   useEffect(() => {
     if (!initialFilter) return;
     onClearInitialFilter?.();
-    setSearch(initialFilter.search ?? "");
-    setWorkshopOnly(Boolean(initialFilter.workshopOnly));
-    setStatusFilter("all");
+    setFilters({
+      search: initialFilter.search ?? "",
+      workshopOnly: Boolean(initialFilter.workshopOnly),
+      status: "all",
+    });
   }, [initialFilter, onClearInitialFilter]);
 
   const loadSnapshot = useCallback(async () => {
@@ -276,7 +277,6 @@ export function RegexManagerTab({
   );
   const globalRegexes = snapshot?.globalRegexes ?? [];
 
-  const filters = useMemo(() => ({ search, status: statusFilter, workshopOnly }), [search, statusFilter, workshopOnly]);
   const filteredCharRegexes = useMemo(
     () => filterRegexSummaries(effectiveCharRegexes, filters),
     [effectiveCharRegexes, filters],
@@ -336,25 +336,7 @@ export function RegexManagerTab({
           保存后无法确认当前角色。已保留原卡结果，请点击「刷新正则列表」核对。
         </Alert>
       ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-warning p-3 text-compact text-warning [overflow-wrap:anywhere]"
-        >
-          <p className="m-0">{error.message}</p>
-          <DiagnosticDetails detail={error.detail} tone="warning" />
-        </div>
-      ) : null}
-
-      {saveNotice ? (
-        <div
-          role="status"
-          className="rounded-lg border border-[#6ab57e]/40 bg-[#6ab57e]/10 px-3 py-2 text-compact text-[#a8d8b5]"
-        >
-          {saveNotice}
-        </div>
-      ) : null}
-
+      <ToggleFeedback error={error} saveNotice={saveNotice} wrap />
       {snapshot?.rewriteWarning ? (
         <div
           role="status"
@@ -380,80 +362,40 @@ export function RegexManagerTab({
       ) : null}
 
       {pending.size > 0 ? (
-        <section
-          aria-label="待保存的正则改动"
-          className="sticky top-[calc(var(--header-height)_+_8px)] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent bg-surface-raised px-4 py-2.5 shadow-lg"
+        <PendingToggles
+          label="待保存的正则改动"
+          busy={busy}
+          saving={saving}
+          saveDisabled={readOnly || !snapshot?.character}
+          onUndo={() => setPending(new Map())}
+          onSave={() => void handleSave()}
         >
-          <span className="text-compact font-medium text-accent-strong">
-            待保存 {pending.size} 项角色正则改动（{readOnly ? "需连接原角色卡后保存" : "仅修改当前角色卡"}）
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              撤销改动
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="default"
-              disabled={editingDisabled || !snapshot?.character}
-              onClick={() => void handleSave()}
-            >
-              <Save className="size-3.5" aria-hidden="true" />
-              {saving ? "保存中…" : "确认保存"}
-            </Button>
-          </div>
-        </section>
+          待保存 {pending.size} 项角色正则改动（{readOnly ? "需连接原角色卡后保存" : "仅修改当前角色卡"}）
+        </PendingToggles>
       ) : null}
 
       <section
         className="flex flex-wrap items-center gap-2.5 rounded-[10px] border border-border bg-surface p-3.5 text-xs"
         aria-label="正则筛选"
       >
-        <div className="relative min-w-[200px] flex-1">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-dim"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            className="w-full rounded-md border border-border bg-bg py-1.5 pr-3 pl-8 text-compact text-ink placeholder:text-dim"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="搜索正则名称或匹配表达式…"
-            aria-label="搜索正则"
-          />
-        </div>
-        <fieldset className="m-0 flex flex-wrap items-center gap-1 border-0 p-0" aria-label="正则状态筛选">
-          {(
-            [
-              ["all", "全部"],
-              ["enabled", "已启用"],
-              ["disabled", "已关闭"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={statusFilter === value}
-              className={clsx(
-                "rounded-full border px-2.5 py-0.5 transition-colors",
-                statusFilter === value
-                  ? "border-accent-border bg-accent-soft font-medium text-accent-strong"
-                  : "border-border bg-transparent text-muted hover:text-ink",
-              )}
-              onClick={() => setStatusFilter(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </fieldset>
+        <LocalSearch
+          value={filters.search}
+          onChange={(search) => setFilters({ ...filters, search })}
+          label="搜索正则"
+          placeholder="搜索正则名称或匹配表达式…"
+        />
+        <LocalFilter
+          label="正则状态筛选"
+          options={TOGGLE_STATUSES}
+          selected={filters.status}
+          onChange={(status) => setFilters({ ...filters, status })}
+        />
         <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted">
           <input
             type="checkbox"
             className="accent-[var(--accent)]"
-            checked={workshopOnly}
-            onChange={(event) => setWorkshopOnly(event.target.checked)}
+            checked={filters.workshopOnly}
+            onChange={(event) => setFilters({ ...filters, workshopOnly: event.target.checked })}
           />
           <span>仅看工坊来源</span>
         </label>
@@ -495,7 +437,7 @@ export function RegexManagerTab({
                     projectTitleMap={projectTitleMap}
                     onToggle={(enabled) => {
                       setSaveNotice(null);
-                      setPending((prev) => reconcilePendingToggle(baseCharRegexes, prev, [{ id: item.id, enabled }]));
+                      setPending((prev) => reconcilePendingToggle(targets, prev, [{ id: item.id, enabled }]));
                     }}
                   />
                 ))}

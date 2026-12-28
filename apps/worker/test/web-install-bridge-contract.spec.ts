@@ -185,10 +185,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function bridgeReplies(replies: Record<string, unknown>) {
+function bridgeReplies(replies: Record<string, unknown>, timeoutMs?: number) {
   return setupBridgeHarness({
+    timeoutMs,
     onPostMessage: ({ payload }, dispatch, hostSource) => {
       const type = String(payload.type);
+      if (!Object.hasOwn(replies, type)) throw new Error(`Unexpected host request: ${type}`);
       dispatch({
         origin: HOST_ORIGIN,
         source: hostSource,
@@ -226,20 +228,7 @@ describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
     });
     expect(isInstallScan(legacyMinimalScan)).toBe(true);
 
-    const { bridge, sent } = setupBridgeHarness({
-      onPostMessage: ({ payload }, dispatch, hostSource) => {
-        dispatch({
-          origin: HOST_ORIGIN,
-          source: hostSource,
-          data: {
-            type: "cw:scan-result",
-            requestId: payload.requestId,
-            ok: true,
-            result: fullScan,
-          },
-        });
-      },
-    });
+    const { bridge, sent } = bridgeReplies({ "cw:scan": fullScan });
     try {
       const result = await bridge.scan(["命定之诗"]);
       expect(result).toEqual(fullScan);
@@ -306,22 +295,10 @@ describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
     }
 
     // Bridge rejects malformed cw:scan-result payloads as invalid format.
-    const { bridge } = setupBridgeHarness({
-      onPostMessage: ({ payload }, dispatch, hostSource) => {
-        dispatch({
-          origin: HOST_ORIGIN,
-          source: hostSource,
-          data: {
-            type: "cw:scan-result",
-            requestId: payload.requestId,
-            ok: true,
-            result: { ...base, scope: { ...base.scope, regex: "invalid" } },
-          },
-        });
-      },
-    });
+    const { bridge, sent } = bridgeReplies({ "cw:scan": { ...base, scope: { ...base.scope, regex: "invalid" } } });
     try {
       await expect(bridge.scan()).rejects.toThrow("格式无效");
+      expect(sent[0]?.payload.type).toBe("cw:scan");
     } finally {
       bridge.dispose();
     }
@@ -451,25 +428,13 @@ describe("cw:preview-install contract", () => {
       { ...basePreview, notices: [{ kind: "toString", message: "bad" }] },
       { ...basePreview, notices: [{ kind: "unknown_ownership", message: 123 }] },
     ];
-    let currentPayload: unknown = malformedPreviews[0];
-    const { bridge } = setupBridgeHarness({
-      onPostMessage: ({ payload }, dispatch, hostSource) => {
-        dispatch({
-          origin: HOST_ORIGIN,
-          source: hostSource,
-          data: {
-            type: "cw:preview-install-result",
-            requestId: payload.requestId,
-            ok: true,
-            result: currentPayload,
-          },
-        });
-      },
-    });
+    const replies: Record<string, unknown> = {};
+    const { bridge, sent } = bridgeReplies(replies);
     try {
       for (const bad of malformedPreviews) {
-        currentPayload = bad;
+        replies["cw:preview-install"] = bad;
         await expect(bridge.preview({ action: "update", instanceId: "inst-1" })).rejects.toThrow("格式无效");
+        expect(sent.at(-1)?.payload.type).toBe("cw:preview-install");
       }
     } finally {
       bridge.dispose();
@@ -960,28 +925,13 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
         },
       ],
     };
-    const captured: Record<string, unknown>[] = [];
-    const { bridge } = setupBridgeHarness({
-      timeoutMs: 100,
-      onPostMessage: ({ payload }, emit, trustedHost) => {
-        captured.push(payload);
-        if (payload.type === "cw:preview-install") {
-          emit({
-            origin: HOST_ORIGIN,
-            source: trustedHost,
-            data: { type: "cw:preview-install-result", requestId: payload.requestId, ok: true, result: previewPayload },
-          });
-        } else if (payload.type === "cw:confirm-install") {
-          emit({
-            origin: HOST_ORIGIN,
-            source: trustedHost,
-            data: { type: "cw:confirm-install-result", requestId: payload.requestId, ok: true, result: confirmPayload },
-          });
-        }
-      },
-    });
+    const { bridge, sent } = bridgeReplies(
+      { "cw:preview-install": previewPayload, "cw:confirm-install": confirmPayload },
+      100,
+    );
     try {
       const preview = await bridge.preview({ action: "install" } as InstallIntent);
+      expect(sent[0]?.payload.type).toBe("cw:preview-install");
       expect(preview.conflictPlan).toEqual(previewPayload.conflictPlan);
       expect(preview.conflictCandidates).toEqual(previewPayload.conflictCandidates);
 
@@ -992,7 +942,7 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
         ],
       });
       expect(confirmed.conflictReport).toEqual(confirmPayload.conflictReport);
-      expect(captured[1]).toMatchObject({
+      expect(sent[1]?.payload).toMatchObject({
         type: "cw:confirm-install",
         previewId: "pv-conflict",
         conflictOptions: {
@@ -1195,43 +1145,24 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
       { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, kind: "start" }] },
       { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, count: 0 }] },
     ];
-    let badIndex = 0;
-    const captured: Record<string, unknown>[] = [];
-    const { bridge } = setupBridgeHarness({
-      timeoutMs: 100,
-      onPostMessage: ({ payload }, emit, trustedHost) => {
-        captured.push(payload);
-        if (payload.type === "cw:preview-install") {
-          const result = badIndex < badCollisions.length ? badCollisions[badIndex++] : wireClone(previewPayload);
-          emit({
-            origin: HOST_ORIGIN,
-            source: trustedHost,
-            data: { type: "cw:preview-install-result", requestId: payload.requestId, ok: true, result },
-          });
-        } else if (payload.type === "cw:confirm-install") {
-          emit({
-            origin: HOST_ORIGIN,
-            source: trustedHost,
-            data: {
-              type: "cw:confirm-install-result",
-              requestId: payload.requestId,
-              ok: true,
-              result: { instanceId: "inst-new", action: "install", scan: validScan },
-            },
-          });
-        }
-      },
-    });
+    const replies: Record<string, unknown> = {
+      "cw:confirm-install": { instanceId: "inst-new", action: "install", scan: validScan },
+    };
+    const { bridge, sent } = bridgeReplies(replies, 100);
     try {
-      for (let i = 0; i < badCollisions.length; i += 1) {
-        await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      for (const bad of badCollisions) {
+        replies["cw:preview-install"] = bad;
+        await expect(bridge.preview({ action: "install" })).rejects.toThrow("格式无效");
+        expect(sent.at(-1)?.payload.type).toBe("cw:preview-install");
       }
-      const preview = await bridge.preview({ action: "install" } as InstallIntent);
+      replies["cw:preview-install"] = wireClone(previewPayload);
+      const preview = await bridge.preview({ action: "install" });
+      expect(sent.at(-1)?.payload.type).toBe("cw:preview-install");
       expect(preview.anomalies?.[0]?.kind).toBe("duplicate_name_overwrite");
       expect(preview.duplicateCollisions).toEqual(previewPayload.duplicateCollisions);
 
       await bridge.confirm("pv-dup", { overwriteDuplicateTokens: ["dup-wb-1"] });
-      expect(captured.at(-1)).toMatchObject({
+      expect(sent.at(-1)?.payload).toMatchObject({
         type: "cw:confirm-install",
         previewId: "pv-dup",
         conflictOptions: { overwriteDuplicateTokens: ["dup-wb-1"] },

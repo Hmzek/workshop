@@ -191,9 +191,11 @@ export function useHostConnection({
         : previous,
     );
   }
+  const scan = context?.installationScan;
+  const { installationState, copiesFor } = useMemo(() => createInstallationStateLookup(scan), [scan]);
   const mutations = useHostMutations(
     {
-      instances: context?.installationScan?.instances,
+      copiesFor,
       getInstallBlock: () => getInstallBlock() ?? scanWriteBlock(),
       getClientAuth,
       bridge,
@@ -326,8 +328,6 @@ export function useHostConnection({
       });
     return () => controller.abort();
   }, [unverifiedChannel]);
-  const scan = context?.installationScan;
-  const installationState = useMemo(() => createInstallationStateLookup(scan), [scan]);
   // Older hosts may report a chat speaker even though the scan explicitly found no character.
   const displayContext = useMemo(
     () =>
@@ -343,6 +343,7 @@ export function useHostConnection({
   const worldbookManagerSupported = isWorldbookManagerSupported(displayContext);
   return {
     installationState,
+    copiesFor,
     hostOrigin,
     context: displayContext,
     connectionStatus,

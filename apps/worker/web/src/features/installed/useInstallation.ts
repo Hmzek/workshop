@@ -1,5 +1,5 @@
 import type { InstallUnmanagedGroup } from "@workshop/contracts";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { displayWorldbookName } from "../../lib/worldbookNames";
 import type {
@@ -9,17 +9,16 @@ import type {
 } from "../worldbook-manager/WorldbookManager";
 import type { BatchInstallOptions, BatchUpdateOptions } from "./batchQueue";
 import type { InstalledItem } from "./installedStats";
-import type { HostContext, useHostConnection } from "./useHostConnection";
+import type { useHostConnection } from "./useHostConnection";
 import { useInstalledProjects } from "./useInstalledProjects";
 import { buildWorldbookGroups } from "./worldbookTarget";
 
 export type InstalledWorkspaceTab = "mods" | WorldbookManagerTabId;
 
-type Destination =
+export type InstalledWorkspaceCommand =
   | { tab: "mods" }
   | { tab: "worldbooks"; jump?: WorldbookInitialProjectFilter }
   | { tab: "regexes"; jump: RegexInitialFilter };
-export type InstalledWorkspaceCommand = Destination & { nonce: number };
 
 function useInstalledWorkspaceCommands({
   setView,
@@ -31,19 +30,15 @@ function useInstalledWorkspaceCommands({
   prepareInstallInspection: () => void;
 }) {
   const [command, setCommand] = useState<InstalledWorkspaceCommand | null>(null);
-  const sequence = useRef(0);
-  const onClearCommand = useCallback(
-    () => setCommand((active) => (active?.nonce === command?.nonce ? null : active)),
-    [command?.nonce],
-  );
+  const onClearCommand = useCallback(() => setCommand((active) => (active === command ? null : active)), [command]);
 
-  async function openTab(destination: Destination) {
+  async function openTab(destination: InstalledWorkspaceCommand) {
     if (!(await setView("installed"))) return;
     if (destination.tab === "mods") {
       closeInstall?.();
       prepareInstallInspection();
     }
-    setCommand({ ...destination, nonce: ++sequence.current });
+    setCommand(destination);
   }
 
   return {
@@ -79,19 +74,6 @@ function formatHostContextError(rawError: string | undefined): { message: string
     message: "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。",
     detail: rawError,
   };
-}
-
-function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
-  return (
-    context?.installationScan?.instances
-      .filter((instance) => instance.projectId === projectId)
-      .map(
-        (instance) =>
-          displayWorldbookName(instance.location.worldbook) ||
-          (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
-      )
-      .join("、") || null
-  );
 }
 
 // The shell owns navigation and the connection. Each surface gets only its own
@@ -145,7 +127,15 @@ export function useInstallation({
   return {
     installedAvailable,
     installedUpdateCount,
-    installedWorldbook: (id: string) => formatInstalledWorldbook(context, id),
+    installedWorldbook: (id: string) =>
+      host
+        .copiesFor(id)
+        .map(
+          ({ location }) =>
+            displayWorldbookName(location.worldbook) ||
+            (location.character ? `角色卡「${location.character}」` : "当前角色卡"),
+        )
+        .join("、") || null,
     projectActions: {
       installationState: host.installationState,
       installing: mutating,
@@ -167,7 +157,6 @@ export function useInstallation({
         }),
     },
     workspace: {
-      available: installedAvailable,
       command: commands.command,
       onClearCommand: commands.onClearCommand,
       manager: {
@@ -228,7 +217,7 @@ export function useInstallation({
         installing: host.installing,
         installBlock,
         begin: host.begin,
-        installedItems,
+        copiesFor: host.copiesFor,
       },
     },
   };

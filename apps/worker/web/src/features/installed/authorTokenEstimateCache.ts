@@ -1,8 +1,6 @@
 import type { AuthorTokenEstimateContract, InstallInstance, TokenRangeContract } from "@workshop/contracts";
 import { parseAuthorTokenEstimate, projectAuthorTokenEstimateSummary } from "@workshop/domain";
-import type { ProjectSummary } from "../../api";
 import { isRecord } from "../../lib/isRecord";
-import { isInstalledVersionCurrent } from "./version-match";
 
 const CACHE_STORAGE_KEY = "cw_author_token_estimates_v1";
 const MAX_CACHE_ENTRIES = 500;
@@ -123,7 +121,7 @@ export function writeCachedAuthorTokenEstimate(
  */
 export function resolveInstanceAuthorTokenEstimate(
   instance: InstallInstance,
-  project: ProjectSummary | null | undefined,
+  sameVersionEstimate: AuthorTokenEstimateContract | null | undefined,
   cache: AuthorTokenEstimateCacheMap,
 ): AuthorTokenEstimateContract | null {
   const fromHost = normalizeAuthorTokenEstimate(instance.authorTokenEstimate);
@@ -132,10 +130,5 @@ export function resolveInstanceAuthorTokenEstimate(
     instance.projectId && instance.version && instance.version !== "unknown"
       ? cache[cacheKey(instance.projectId, instance.version)]
       : null;
-  if (cached) return cached;
-  if (project && isInstalledVersionCurrent(instance, project)) {
-    const fromProject = normalizeAuthorTokenEstimate(project.authorTokenEstimate);
-    if (fromProject) return fromProject;
-  }
-  return null;
+  return cached ?? normalizeAuthorTokenEstimate(sameVersionEstimate);
 }

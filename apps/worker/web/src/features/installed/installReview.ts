@@ -13,12 +13,7 @@ import { legacyInstallWarnings } from "@workshop/domain/conflict-detection";
 import { type InstallBridge, InstallNotStartedError, UncertainInstallError } from "../../lib/install-bridge";
 import { displayWorldbookName } from "../../lib/worldbookNames";
 
-import {
-  hasPublishedUpdate,
-  isInstalledVersionCurrent,
-  isInstalledVersionUnknown,
-  normalizeVersionLabel,
-} from "./version-match";
+import { installedVersionState, normalizeVersionLabel } from "./version-match";
 
 function sameInstallSource(source: InstallInstance, current: InstallInstance | null): boolean {
   return (
@@ -271,30 +266,31 @@ function repeatedValues(values: string[]) {
 
 // A scan has counts and identity, not rule names. Keep identifiers out of the normal path;
 // only add a stable, unique reference when readable location, version and counts still collide.
-export function installedCopyChoices<T extends { instance: InstallInstance }>(
-  items: T[],
+export function installedCopyChoices(
+  instances: readonly InstallInstance[],
   project: Pick<ProjectSummary, "publishedVersionId" | "versionLabel">,
 ) {
   const current = project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
-  const choices = items.map((item) => {
-    const { instance } = item;
+  const choices = instances.map((instance) => {
     const local = normalizeVersionLabel(instance.version);
-    const version = isInstalledVersionCurrent(instance, project)
-      ? current
-      : isInstalledVersionUnknown(instance)
-        ? "本地版本未知"
-        : local && /^\d+(?:[.\-+][\w.-]+)*$/.test(local)
-          ? `已装 v${local}`
-          : hasPublishedUpdate(instance, project)
-            ? `待更新（线上最新 ${current}）`
-            : "本地已装版本";
-    return { item, label: `${installedCopyLabel(instance)} · ${version}` };
+    const versionState = installedVersionState(instance, project);
+    const version =
+      versionState === "current"
+        ? current
+        : versionState === "unknown"
+          ? "本地版本未知"
+          : local && /^\d+(?:[.\-+][\w.-]+)*$/.test(local)
+            ? `已装 v${local}`
+            : versionState === "update"
+              ? `待更新（线上最新 ${current}）`
+              : "本地已装版本";
+    return { instance, versionState, label: `${installedCopyLabel(instance)} · ${version}` };
   });
   let duplicates = repeatedValues(choices.map(({ label }) => label));
   if (!duplicates.size) return choices;
   for (const choice of choices) {
     if (!duplicates.has(choice.label)) continue;
-    const { entryCount, regexCount, startCount } = choice.item.instance;
+    const { entryCount, regexCount, startCount } = choice.instance;
     const counts = [
       entryCount && `${entryCount} 条世界书条目`,
       regexCount && `${regexCount} 条正则`,
@@ -305,9 +301,9 @@ export function installedCopyChoices<T extends { instance: InstallInstance }>(
   duplicates = repeatedValues(choices.map(({ label }) => label));
   if (!duplicates.size) return choices;
   const ties = choices.filter((c) => duplicates.has(c.label));
-  const sharedTails = repeatedValues(ties.map((c) => c.item.instance.instanceId.slice(-8)));
+  const sharedTails = repeatedValues(ties.map((c) => c.instance.instanceId.slice(-8)));
   for (const choice of ties) {
-    const id = choice.item.instance.instanceId;
+    const id = choice.instance.instanceId;
     const tail = id.slice(-8);
     choice.label += ` · 副本编号 ${sharedTails.has(tail) ? id : tail}`;
   }

@@ -45,18 +45,8 @@ export function conflictSelectionKey(selection: InstallConflictSelection): strin
   return `${selection.ruleIndex ?? "extra"}:${conflictTargetId(selection)}`;
 }
 
-export function isConflictTargetSelected(selection: ConflictSelection, target: ConflictTargetLocator): boolean {
-  const targetId = conflictTargetId(target);
-  return selection.some((item) => conflictTargetId(item) === targetId);
-}
-
 export function autoDisablePlanItems(preview: InstallPreview | null | undefined): InstallConflictPlanItem[] {
   return (preview?.conflictPlan ?? []).filter((item) => item.status === "will_disable" && Boolean(item.matches?.[0]));
-}
-
-export function countDistinctAutoTargets(preview: InstallPreview | null | undefined): number {
-  const autoItems = autoDisablePlanItems(preview);
-  return new Set(autoItems.map((item) => conflictTargetId(item.matches![0]!))).size;
 }
 
 function automaticSelections(preview: InstallPreview | null | undefined) {
@@ -69,7 +59,7 @@ function automaticSelections(preview: InstallPreview | null | undefined) {
 }
 export function initialConflictSelection(preview: InstallPreview | null | undefined): ConflictSelection {
   const selections = automaticSelections(preview);
-  return countDistinctSelectedTargets(selections) > CONFLICT_AUTO_SELECT_LIMIT ? [] : selections;
+  return selectedConflictTargetIds(selections).size > CONFLICT_AUTO_SELECT_LIMIT ? [] : selections;
 }
 
 export function toggleConflictSelection(
@@ -96,8 +86,8 @@ export function setAllAutoConflictSelections(
   return current.filter((item) => !ids.has(conflictTargetId(item)));
 }
 
-export function countDistinctSelectedTargets(selection: ConflictSelection) {
-  return new Set(selection.map(conflictTargetId)).size;
+export function selectedConflictTargetIds(selection: ConflictSelection) {
+  return new Set(selection.map(conflictTargetId));
 }
 
 export function toConfirmConflictOptions(
@@ -120,17 +110,17 @@ export function filterConflictCandidates(
   query: string,
   preferred?: readonly InstallConflictCandidate[],
   options?: { entryKind?: InstallConflictEntryKind; onlyPreferredWhenQueryEmpty?: boolean },
-): InstallConflictCandidate[] {
+) {
   const scoped = options?.entryKind
     ? candidates.filter((item) => (item.entryKind === "regex" ? "regex" : "worldbook") === options.entryKind)
     : [...candidates];
-  const preferredKeys = new Set((preferred ?? []).map((item) => conflictTargetId(item)));
+  const preferredKeys = new Set(preferred?.map(conflictTargetId));
+  const available = scoped.length > 0 || preferredKeys.size > 0;
   const trimmed = query.trim().toLowerCase();
 
   if (!trimmed && options?.onlyPreferredWhenQueryEmpty && preferredKeys.size > 0) {
     const matchedPreferred = scoped.filter((item) => preferredKeys.has(conflictTargetId(item)));
-    if (matchedPreferred.length > 0) return matchedPreferred;
-    if (preferred && preferred.length > 0) return [...preferred];
+    return { filtered: matchedPreferred.length ? matchedPreferred : (preferred ?? []), preferredKeys, available };
   }
 
   const filtered = trimmed
@@ -141,12 +131,13 @@ export function filterConflictCandidates(
           (item.entryKind !== "regex" && displayWorldbookName(item.location).toLowerCase().includes(trimmed)),
       )
     : scoped;
-  if (preferredKeys.size === 0) return filtered;
-  return filtered.sort((a, b) => {
-    const aPreferred = preferredKeys.has(conflictTargetId(a)) ? 1 : 0;
-    const bPreferred = preferredKeys.has(conflictTargetId(b)) ? 1 : 0;
-    return bPreferred - aPreferred;
-  });
+  if (preferredKeys.size)
+    filtered.sort((a, b) => {
+      const aPreferred = preferredKeys.has(conflictTargetId(a)) ? 1 : 0;
+      const bPreferred = preferredKeys.has(conflictTargetId(b)) ? 1 : 0;
+      return bPreferred - aPreferred;
+    });
+  return { filtered, preferredKeys, available };
 }
 
 export function summarizeConflictReport(report: readonly InstallConflictReportItem[] | undefined) {

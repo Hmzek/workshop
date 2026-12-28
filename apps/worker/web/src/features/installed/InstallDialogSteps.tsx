@@ -10,7 +10,7 @@ import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { displayWorldbookName } from "../../lib/worldbookNames";
-import { type ConflictSelection, countDistinctSelectedTargets } from "./conflictSelection";
+import { type ConflictSelection, selectedConflictTargetIds } from "./conflictSelection";
 import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import { INSTALL_LEGEND_CLASS, INSTALL_TARGETS_CLASS, INSTALLED_META_CLASS } from "./installDialogStyles";
 import {
@@ -21,7 +21,7 @@ import {
   previewAnomalies,
   previewNotices,
 } from "./installReview";
-import { isInstalledVersionUnknown, normalizeVersionLabel } from "./version-match";
+import { installedVersionState } from "./version-match";
 import { WorldbookTargetFields, type WorldbookTargetProps } from "./WorldbookTargetFields";
 
 const kindLabels: Record<InstallDiff["kind"], string> = {
@@ -54,11 +54,9 @@ export function formatInstalledVersionStatus(
   project: InstallIntent["project"],
 ): string {
   if (!installedVersion) return "请以预览为准";
-  if (isInstalledVersionUnknown({ version: installedVersion })) return "本地版本未知";
-  if (project && installedVersion === project.version) return formatTargetVersionLabel(project);
-  const installedLabel = normalizeVersionLabel(installedVersion);
-  const currentLabel = normalizeVersionLabel(project?.versionLabel);
-  if (installedLabel && currentLabel && installedLabel === currentLabel) return formatTargetVersionLabel(project);
+  const state = installedVersionState({ version: installedVersion }, project);
+  if (state === "unknown") return "本地版本未知";
+  if (state === "current") return formatTargetVersionLabel(project);
   return project ? "待更新的旧版本" : "本地已装版本";
 }
 
@@ -308,7 +306,7 @@ export function InstallPreviewStep({
   const sharedScopeNotices = notices.filter((notice) => notice.kind === "shared_scope");
   const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
   const addCount = visibleChanges.filter((change) => change.before === null).length;
-  const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
+  const selectedIds = selectedConflictTargetIds(conflictSelection);
   const isUninstall = intent.action === "uninstall";
   const targets = changedTargets(preview, visibleChanges);
   const hasWorldbookDuplicateOverwrite = anomalies.some(
@@ -327,7 +325,7 @@ export function InstallPreviewStep({
       : duplicateCollisions.length > 0
         ? `（含 ${duplicateCollisions.length} 项跨作品同名冲突，默认保留）`
         : "";
-  const conflictSuffix = selectedConflictCount > 0 ? `，并将停用 ${selectedConflictCount} 条原卡条目` : "";
+  const conflictSuffix = selectedIds.size > 0 ? `，并将停用 ${selectedIds.size} 条原卡条目` : "";
   const bannerText = `${baseBannerText}${duplicateSuffix}${conflictSuffix}`;
   const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
@@ -509,6 +507,7 @@ export function InstallPreviewStep({
         intent={intent}
         preview={preview}
         selection={conflictSelection}
+        selectedIds={selectedIds}
         disabled={stale || busy}
         onToggle={onToggleConflict}
         onSetAllAuto={onSetAllAutoConflicts}

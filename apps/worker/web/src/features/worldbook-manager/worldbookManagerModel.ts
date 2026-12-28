@@ -34,6 +34,7 @@ export interface WorldbookFilterState {
   origin: WorldbookOriginFilter;
   status: WorldbookStatusFilter;
   projectId: string | null;
+  projectTitle?: string;
   showInternalAndControl: boolean;
 }
 
@@ -166,7 +167,7 @@ function toggleKey(item: ToggleTarget) {
 }
 // A filter can hide the second row. Resolve write targets from the entire
 // original book or card, and never use the last occurrence as a tie-breaker.
-export function uniqueToggleTargets<T extends WorldbookManagerEntrySummary | RegexManagerSummary>(rows: readonly T[]) {
+export function uniqueToggleTargets<T extends Row>(rows: readonly T[]) {
   const unique = new Map<string, T>();
   const seen = new Set<string>();
   for (const row of rows) {
@@ -213,15 +214,14 @@ export function projectToggles(
 }
 
 export function reconcilePendingToggle(
-  baseEntries: readonly Row[],
+  targets: ReadonlyMap<string, Row>,
   currentPending: Edits,
   updates: ReadonlyArray<ToggleTarget & { enabled: boolean }>,
 ) {
-  const base = uniqueToggleTargets(baseEntries);
   const next = new Map(currentPending);
   for (const update of updates) {
     const key = toggleKey(update);
-    const row = base.get(key);
+    const row = targets.get(key);
     if (!row) continue;
     if (row.enabled === update.enabled) next.delete(key);
     else next.set(key, update.enabled);
@@ -244,71 +244,41 @@ export function collectSubtreeEntryKeys(node: WorldbookTreeNode): Array<{ bookNa
   return list;
 }
 
-export function buildParsedWorldbookEntryMap(
-  entries: readonly WorldbookManagerEntrySummary[],
-): Map<string, ParsedWorldbookEntryName> {
-  const map = new Map<string, ParsedWorldbookEntryName>();
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]!;
-    map.set(
-      worldbookEntryKey(entry.bookName, entry.uid),
-      parseWorldbookEntrySegments(entry.name, { workshopProjectId: entry.workshopProjectId }),
-    );
-  }
-  return map;
-}
-
-export function buildWorldbookRelationCountMap(entries: readonly WorldbookManagerEntrySummary[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]!;
+export function worldbookEntryMetadata(entries: readonly WorldbookManagerEntrySummary[]) {
+  const parsedMap = new Map<string, ParsedWorldbookEntryName>();
+  const relationCountMap = new Map<string, number>();
+  for (const entry of entries) {
+    const key = worldbookEntryKey(entry.bookName, entry.uid);
+    parsedMap.set(key, parseWorldbookEntrySegments(entry.name, { workshopProjectId: entry.workshopProjectId }));
     const relations = resolveEffectiveRelations(entry.name, entry.destinedMeta);
     const count = relations.conflicts.length + relations.dependencies.length;
-    if (count > 0) {
-      map.set(worldbookEntryKey(entry.bookName, entry.uid), count);
-    }
+    if (count > 0) relationCountMap.set(key, count);
   }
-  return map;
-}
 
-export function countHiddenWorldbookEntries(
-  entries: readonly WorldbookManagerEntrySummary[],
-  parsedMap: ReadonlyMap<string, ParsedWorldbookEntryName>,
-): { internal: number; control: number } {
-  let internal = 0;
-  let control = 0;
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]!;
+  // Display uses the last parsed name for a repeated UID. Keep every row in
+  // the counts, independent of the unique targets allowed for editing.
+  const hidden = { internal: 0, control: 0 };
+  const coreIndices: number[] = [];
+  for (const [index, entry] of entries.entries()) {
     if (entry.isInternal) {
-      internal += 1;
+      hidden.internal++;
       continue;
     }
-    const parsed =
-      parsedMap.get(worldbookEntryKey(entry.bookName, entry.uid)) ??
-      parseWorldbookEntrySegments(entry.name, { workshopProjectId: entry.workshopProjectId });
-    if (parsed.isControlEntry) {
-      control += 1;
-    }
+    const parsed = parsedMap.get(worldbookEntryKey(entry.bookName, entry.uid))!;
+    if (parsed.isControlEntry) hidden.control++;
+    if (parsed.isCoreSystem) coreIndices.push(index);
   }
-  return { internal, control };
+  return { parsedMap, relationCountMap, hidden, coreIndices };
 }
 
-export function findMultiCoreEntriesFromParsed(
-  entries: readonly WorldbookManagerEntrySummary[],
-  parsedMap: ReadonlyMap<string, ParsedWorldbookEntryName>,
-): WorldbookManagerEntrySummary[] {
-  const enabledCores: WorldbookManagerEntrySummary[] = [];
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]!;
-    if (!entry.enabled || entry.isInternal) continue;
-    const parsed =
-      parsedMap.get(worldbookEntryKey(entry.bookName, entry.uid)) ??
-      parseWorldbookEntrySegments(entry.name, { workshopProjectId: entry.workshopProjectId });
-    if (parsed.isCoreSystem) {
-      enabledCores.push(entry);
-    }
+// projectToggles preserves the original order even when a row is disabled.
+export function findMultiCoreEntries(entries: readonly WorldbookManagerEntrySummary[], coreIndices: readonly number[]) {
+  const enabled: WorldbookManagerEntrySummary[] = [];
+  for (const index of coreIndices) {
+    const entry = entries[index]!;
+    if (entry.enabled) enabled.push(entry);
   }
-  return enabledCores.length >= 2 ? enabledCores : [];
+  return enabled.length >= 2 ? enabled : [];
 }
 
 export function filterWorldbookEntries(
@@ -370,22 +340,14 @@ export function collectAllTreeNodeIds(roots: readonly WorldbookTreeNode[], maxDe
   return ids;
 }
 
-/**
- * Find indent-attached child entries whose parent is being newly disabled by pending changes.
- */
 export function findNewlyBrokenIndentWarnings(
   baseEntries: readonly WorldbookManagerEntrySummary[],
-  pending: ReadonlyMap<string, boolean>,
+  afterWarnings: readonly IndentAttachWarning[],
 ): IndentAttachWarning[] {
-  if (pending.size === 0) return [];
-  const beforeWarnings = findIndentAttachWarnings(baseEntries);
-  const beforeKeys = new Set(beforeWarnings.map((w) => `${w.bookName}\0${w.childUid}\0${w.parentUid}`));
-  const simulated = projectToggles(baseEntries, pending).rows;
-  const afterWarnings = findIndentAttachWarnings(simulated);
-  return afterWarnings.filter((w) => {
-    const key = `${w.bookName}\0${w.childUid}\0${w.parentUid}`;
-    return !beforeKeys.has(key);
-  });
+  if (!afterWarnings.length) return [];
+  const key = (w: IndentAttachWarning) => `${w.bookName}\0${w.childUid}\0${w.parentUid}`;
+  const before = new Set(findIndentAttachWarnings(baseEntries).map(key));
+  return afterWarnings.filter((warning) => !before.has(key(warning)));
 }
 
 export function filterRegexSummaries(
@@ -424,10 +386,9 @@ export interface LinkedToggleSuggestion {
 export function buildWorldbookLinkedSuggestions(
   impact: WorldbookToggleImpact,
   brokenIndents: readonly IndentAttachWarning[],
-  baseEntries: readonly WorldbookManagerEntrySummary[],
-  pending: ReadonlyMap<string, boolean>,
+  targets: ReadonlyMap<string, WorldbookManagerEntrySummary>,
+  pending: Edits,
 ): LinkedToggleSuggestion[] {
-  const targets = uniqueToggleTargets(baseEntries);
   const seen = new Set<string>();
   const suggestions: LinkedToggleSuggestion[] = [];
   const add = (bookName: string, uid: number, name: string, targetEnabled: boolean, label: string) => {
@@ -482,15 +443,17 @@ export function buildWorldbookLinkedSuggestions(
 }
 
 export function mergeWorldbookLinkedSuggestions(
-  baseEntries: readonly WorldbookManagerEntrySummary[],
-  pending: ReadonlyMap<string, boolean>,
+  targets: ReadonlyMap<string, WorldbookManagerEntrySummary>,
+  pending: Edits,
   suggestions: readonly LinkedToggleSuggestion[],
   checkedSuggestionKeys: ReadonlySet<string>,
-): Map<string, boolean> {
-  const extraUpdates = suggestions
-    .filter((item) => checkedSuggestionKeys.has(item.key))
-    .map((item) => ({ bookName: item.bookName, uid: item.uid, enabled: item.enabled }));
-  return reconcilePendingToggle(baseEntries, pending, extraUpdates);
+): Edits {
+  if (!checkedSuggestionKeys.size) return pending;
+  return reconcilePendingToggle(
+    targets,
+    pending,
+    suggestions.filter((item) => checkedSuggestionKeys.has(item.key)),
+  );
 }
 
 // A book may be replaced between a partial save and its automatic reread.
@@ -500,10 +463,11 @@ export function reconcilePendingAfterSnapshotRefresh(
   refreshedEntries: readonly Row[],
   remainingPending: ReadonlyMap<string, boolean>,
 ) {
+  const pending = new Map<string, boolean>();
+  if (!remainingPending.size) return { pending, unverified: 0 };
   const identity = (row: Row) => ("uid" in row ? worldbookEntryIdentity(row) : row.scriptName);
   const original = uniqueToggleTargets(originalEntries);
   const refreshed = uniqueToggleTargets(refreshedEntries);
-  const pending = new Map<string, boolean>();
   let unverified = 0;
   for (const [key, enabled] of remainingPending) {
     const before = original.get(key);
@@ -614,11 +578,15 @@ export function settleToggles<S extends ToggleSnapshot>(source: S, edits: Edits,
     }
     seen.add(key);
   }
+  function applyConfirmed<T extends Row>(row: T) {
+    const enabled = updated.get(toggleKey(row));
+    return enabled === undefined || enabled === row.enabled ? row : { ...row, enabled };
+  }
   const nextSnapshot = !updated.size
     ? source
     : "entries" in source
-      ? { ...source, entries: projectToggles(source.entries, updated).rows }
-      : { ...source, characterRegexes: projectToggles(source.characterRegexes, updated).rows };
+      ? { ...source, entries: source.entries.map(applyConfirmed) }
+      : { ...source, characterRegexes: source.characterRegexes.map(applyConfirmed) };
   return { nextSnapshot, nextPending, invalid: invalid || (!result.failures.length && nextPending.size > 0) };
 }
 

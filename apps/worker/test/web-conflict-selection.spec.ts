@@ -2,11 +2,10 @@ import type { InstallConflictCandidate, InstallConflictPlanItem, InstallPreview 
 import { requiresManualConflictReview } from "@workshop/domain/conflict-detection";
 import { describe, expect, it } from "vitest";
 import {
-  countDistinctAutoTargets,
-  countDistinctSelectedTargets,
   filterConflictCandidates,
   formatConflictCompletionToast,
   initialConflictSelection,
+  selectedConflictTargetIds,
   setAllAutoConflictSelections,
   toConfirmConflictOptions,
   toggleConflictSelection,
@@ -55,20 +54,19 @@ describe("conflict selection state and option A safety guard", () => {
       ...Array.from({ length: 6 }, (_, i) => makeAutoItem(i, 200 + i)),
       ...Array.from({ length: 5 }, (_, i) => makeAutoRegexItem(6 + i, `r${i}`)),
     ];
-    expect(countDistinctSelectedTargets(initialConflictSelection(makePreview(mixed.slice(0, 10))))).toBe(10);
+    expect(selectedConflictTargetIds(initialConflictSelection(makePreview(mixed.slice(0, 10)))).size).toBe(10);
     const mixedOver = makePreview(mixed);
     const initialMixed = initialConflictSelection(mixedOver);
-    expect(countDistinctSelectedTargets(initialMixed)).toBe(0);
+    expect(selectedConflictTargetIds(initialMixed).size).toBe(0);
     const allMixed = setAllAutoConflictSelections(mixedOver, initialMixed, true);
-    expect(countDistinctSelectedTargets(allMixed)).toBe(11);
-    expect(countDistinctSelectedTargets(setAllAutoConflictSelections(mixedOver, allMixed, false))).toBe(0);
+    expect(selectedConflictTargetIds(allMixed).size).toBe(11);
+    expect(selectedConflictTargetIds(setAllAutoConflictSelections(mixedOver, allMixed, false)).size).toBe(0);
   });
 
   it("counts distinct physical targets rather than duplicate rule rows against CONFLICT_AUTO_SELECT_LIMIT", () => {
     // 12 rule rows pointing to only 6 distinct physical targets (<= 10) must still auto-select
     const duplicateRulesWithinLimit = makePreview(Array.from({ length: 12 }, (_, i) => makeAutoItem(i, 500 + (i % 6))));
-    expect(countDistinctAutoTargets(duplicateRulesWithinLimit)).toBe(6);
-    expect(countDistinctSelectedTargets(initialConflictSelection(duplicateRulesWithinLimit))).toBe(6);
+    expect(selectedConflictTargetIds(initialConflictSelection(duplicateRulesWithinLimit)).size).toBe(6);
 
     const current = initialConflictSelection(duplicateRulesWithinLimit);
     const remaining = toggleConflictSelection(current, current[0]!);
@@ -99,7 +97,7 @@ describe("conflict selection state and option A safety guard", () => {
       uid: 42,
       ruleIndex: 2,
     });
-    expect(countDistinctSelectedTargets(selected)).toBe(3);
+    expect(selectedConflictTargetIds(selected).size).toBe(3);
     const options = toConfirmConflictOptions(preview, selected);
     expect(options?.disableConflictTargets).toEqual(
       expect.arrayContaining([
@@ -119,7 +117,7 @@ describe("conflict selection state and option A safety guard", () => {
       regexId: "orig-rx-1",
       ruleIndex: 9,
     });
-    expect(countDistinctSelectedTargets(afterRegexUncheck)).toBe(1);
+    expect(selectedConflictTargetIds(afterRegexUncheck).size).toBe(1);
 
     // Toggling a physical worldbook target via another rule immediately unchecks the pre-selected rule
     const afterWorldbookUncheck = toggleConflictSelection(afterRegexUncheck, {
@@ -128,7 +126,7 @@ describe("conflict selection state and option A safety guard", () => {
       uid: 10,
       ruleIndex: 2,
     });
-    expect(countDistinctSelectedTargets(afterWorldbookUncheck)).toBe(0);
+    expect(selectedConflictTargetIds(afterWorldbookUncheck).size).toBe(0);
     expect(toConfirmConflictOptions(preview, afterWorldbookUncheck)).toEqual({ disableConflictTargets: [] });
   });
 
@@ -147,18 +145,21 @@ describe("conflict selection state and option A safety guard", () => {
       entryKind: "worldbook",
       onlyPreferredWhenQueryEmpty: true,
     });
-    expect(dupOnly.map((item) => (item.entryKind === "regex" ? item.regexId : item.uid))).toEqual([2, 3]);
+    expect(dupOnly.filtered.map((item) => (item.entryKind === "regex" ? item.regexId : item.uid))).toEqual([2, 3]);
 
     // Typing a keyword expands search across all worldbook candidates without leaking regex candidates
     const expanded = filterConflictCandidates(candidates, "无关", dupPreferred, {
       entryKind: "worldbook",
       onlyPreferredWhenQueryEmpty: true,
     });
-    expect(expanded.map((item) => (item.entryKind === "regex" ? item.regexId : item.uid))).toEqual([1]);
+    expect(expanded.filtered.map((item) => (item.entryKind === "regex" ? item.regexId : item.uid))).toEqual([1]);
 
     // Regex candidates stay isolated from worldbook candidates
     const regexOnly = filterConflictCandidates(candidates, "", undefined, { entryKind: "regex" });
-    expect(regexOnly.map((item) => (item.entryKind === "regex" ? item.regexId : item.uid))).toEqual(["rx-1", "rx-2"]);
+    expect(regexOnly.filtered.map((item) => (item.entryKind === "regex" ? item.regexId : item.uid))).toEqual([
+      "rx-1",
+      "rx-2",
+    ]);
   });
 
   it("downgrades completion toast to warning when any item is not disabled", () => {

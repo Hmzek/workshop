@@ -7,14 +7,30 @@ import type {
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
 import type { ProjectSummary } from "../../api";
-import { hasUsableAuthorTokenEstimate } from "./authorTokenEstimateCache";
-import { hasPublishedUpdate } from "./version-match";
+import {
+  type AuthorTokenEstimateCacheMap,
+  hasUsableAuthorTokenEstimate,
+  resolveInstanceAuthorTokenEstimate,
+} from "./authorTokenEstimateCache";
+import { installedVersionState } from "./version-match";
 
-export interface InstalledItem {
-  instance: InstallInstance;
-  project: ProjectSummary | null | undefined;
-  failed: boolean;
-  authorTokenEstimate?: AuthorTokenEstimateContract | null;
+export type InstalledItem = ReturnType<typeof installedItem>;
+
+export function installedItem(
+  instance: InstallInstance,
+  project: ProjectSummary | null | undefined,
+  failed: boolean,
+  cache: AuthorTokenEstimateCacheMap,
+) {
+  const versionState = installedVersionState(instance, project);
+  const online = versionState === "current" ? project?.authorTokenEstimate : null;
+  return {
+    instance,
+    project,
+    failed,
+    versionState,
+    authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, online, cache),
+  };
 }
 
 export type InstalledSortKey = "default" | "constant-desc" | "total-desc" | "entries-desc";
@@ -247,7 +263,7 @@ export function computeInstanceShare(
 
 export const installedFilters: Record<InstalledFilterKey, (item: InstalledItem) => boolean> = {
   all: () => true,
-  updates: ({ instance, project }) => hasPublishedUpdate(instance, project),
+  updates: (item) => item.versionState === "update",
   "local-changed": ({ instance }) => instance.state === "localChanged",
   legacy: ({ instance }) => instance.source === "legacy",
   disabled: ({ instance }) => isInstanceAllDisabled(instance),

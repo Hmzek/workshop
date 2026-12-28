@@ -14,7 +14,6 @@ import {
   isInstanceAllDisabled,
   resolveEffectiveTokenEstimate,
 } from "./installedStats";
-import { hasPublishedUpdate, isInstalledVersionCurrent, isInstalledVersionUnknown } from "./version-match";
 
 const BADGE_BASE = "rounded-full border border-border px-2 py-0.5 text-xs";
 
@@ -117,17 +116,18 @@ export function InstalledRow({
 }: InstalledRowProps) {
   const instance = item.instance;
   const unavailable = !item.failed && item.project === null;
-  const update = hasPublishedUpdate(instance, item.project);
-  const versionUnknown = isInstalledVersionUnknown(instance);
+  const update = item.versionState === "update";
+  const versionUnknown = item.versionState === "unknown";
   const applyCurrent = versionUnknown && Boolean(item.project?.publishedVersionId);
   const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
-  const installedVersionText = isInstalledVersionCurrent(instance, item.project)
-    ? currentVersionText
-    : update
-      ? "已装旧版本"
-      : versionUnknown
-        ? "版本未知"
-        : "本地记录版本";
+  const installedVersionText =
+    item.versionState === "current"
+      ? currentVersionText
+      : update
+        ? "已装旧版本"
+        : versionUnknown
+          ? "版本未知"
+          : "本地记录版本";
   const effective = resolveEffectiveTokenEstimate(item);
   const allDisabled = isInstanceAllDisabled(instance);
   const share = computeInstanceShare(item, overviewStats);

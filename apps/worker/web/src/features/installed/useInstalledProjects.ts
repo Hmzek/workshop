@@ -5,12 +5,10 @@ import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import {
   hasUsableAuthorTokenEstimate,
   readAuthorTokenEstimateCache,
-  resolveInstanceAuthorTokenEstimate,
   writeCachedAuthorTokenEstimates,
 } from "./authorTokenEstimateCache";
-import type { InstalledItem } from "./installedStats";
+import { type InstalledItem, installedFilters, installedItem } from "./installedStats";
 import type { HostContext } from "./useHostConnection";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
 const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
@@ -71,22 +69,17 @@ export function useInstalledProjects(context: HostContext | null, enabled: boole
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {
       const { project, failed = false } = registry.get(instance.projectId) ?? {};
-      return {
-        instance,
-        project,
-        failed,
-        authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
-      };
+      return installedItem(instance, project, failed, cache);
     });
   }, [instances, registry]);
   const cacheEstimates = useEffectEvent(() => {
     // Only host data or a same-version online summary may update the cache.
     const updates = [];
-    for (const { instance, project } of installedItems) {
+    for (const { instance, project, versionState } of installedItems) {
       const estimate = hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)
         ? instance.authorTokenEstimate
-        : project && isInstalledVersionCurrent(instance, project)
-          ? project.authorTokenEstimate
+        : versionState === "current"
+          ? project?.authorTokenEstimate
           : null;
       if (hasUsableAuthorTokenEstimate(estimate))
         updates.push({ projectId: instance.projectId, version: instance.version, estimate });
@@ -103,7 +96,7 @@ export function useInstalledProjects(context: HostContext | null, enabled: boole
   const installedUpdateCount =
     installedPending || installedItems.some((item) => item.failed)
       ? null
-      : installedItems.filter((item) => hasPublishedUpdate(item.instance, item.project)).length;
+      : installedItems.filter(installedFilters.updates).length;
   function reloadInstalledProjects(): void {
     checkRequested.current = true;
     setInstalledReload((value) => value + 1);

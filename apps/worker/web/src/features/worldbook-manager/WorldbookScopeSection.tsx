@@ -3,9 +3,7 @@ import type { IndentAttachWarning } from "@workshop/domain/worldbook-tree";
 import { clsx } from "clsx";
 import { AlertTriangle, RefreshCcw, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { WorldbookNameFilter } from "../../components/WorldbookNameFilter";
 import { filterNamedOptions, type NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
@@ -144,15 +142,11 @@ export function WorldbookScopeSection({
 }
 
 export function WorldbookStatusBanners({
-  error,
-  saveNotice,
   snapshot,
   bookLabels,
   multiCoreWarnings,
   indentWarnings,
 }: {
-  error: UserFacingError | null;
-  saveNotice: string | null;
   snapshot: WorldbookManagerSnapshot | null;
   bookLabels: NameLabels;
   multiCoreWarnings: readonly WorldbookManagerEntrySummary[];
@@ -160,22 +154,6 @@ export function WorldbookStatusBanners({
 }) {
   return (
     <>
-      {error ? (
-        <div role="alert" className="rounded-lg border border-warning p-3 text-compact text-warning">
-          <p className="m-0">{error.message}</p>
-          <DiagnosticDetails detail={error.detail} tone="warning" />
-        </div>
-      ) : null}
-
-      {saveNotice ? (
-        <div
-          role="status"
-          className="rounded-lg border border-[#6ab57e]/40 bg-[#6ab57e]/10 px-3 py-2 text-compact text-[#a8d8b5]"
-        >
-          {saveNotice}
-        </div>
-      ) : null}
-
       {snapshot && snapshot.failures.length > 0 ? (
         <div role="alert" className="rounded-lg border border-warning/45 bg-warning/10 p-3 text-xs text-warning">
           <strong>部分世界书读取失败</strong>

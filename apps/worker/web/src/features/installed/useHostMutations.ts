@@ -28,7 +28,7 @@ import { downloadRelease } from "./releaseFiles";
 import type { WorldbookTarget } from "./worldbookTarget";
 
 type HostMutationOptions = {
-  instances: InstallInstance[] | undefined;
+  copiesFor: (projectId: string) => readonly InstallInstance[];
   getInstallBlock: () => string | null;
   getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
   bridge: InstallBridge | null;
@@ -229,7 +229,7 @@ export function useHostMutations(
     if (!me) return active.login();
     active.dismissToastByKey(COMPLETION_TOAST_KEY);
     if (!source && project && (action === "update" || action === "uninstall")) {
-      const copies = active.instances?.filter((item) => item.projectId === project.id) ?? [];
+      const copies = active.copiesFor(project.id);
       if (!copies.length) return setError("没有找到已安装的副本，请在「已安装」重新扫描。");
       if (copies.length > 1) return setInstanceChoice({ project, action });
       source = copies[0]!;
@@ -413,7 +413,10 @@ function useUninstallOverrideHint(preview: InstallPreview | null) {
       .project(projectId)
       .then(({ requirements }) => {
         if (!cancelled)
-          setDetail({ id: preview.previewId, override: hasOverrideRelationInPreview(preview, requirements) });
+          setDetail({
+            id: preview.previewId,
+            override: Boolean(requirements?.conflicts?.some((item) => item.mode === "override")),
+          });
       })
       .catch(() => undefined);
     return () => {

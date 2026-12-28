@@ -269,15 +269,15 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
         },
       ],
     };
-    const lookupWithInstance = createInstallationStateLookup(withInstanceScan);
-    expect(lookupWithInstance(project)).toBe("needsRepair");
+    const { installationState } = createInstallationStateLookup(withInstanceScan);
+    expect(installationState(project)).toBe("needsRepair");
     const markupWithInstance = renderInstallCard(project.entries, "needsRepair", withInstanceScan);
     expect(markupWithInstance).toContain("修复并重新安装");
     expect(markupWithInstance).not.toContain('disabled=""');
     expect(markupWithInstance).toContain("卸载");
 
     const orphanAmbiguousScan = { ...withInstanceScan, instances: [] };
-    expect(createInstallationStateLookup(orphanAmbiguousScan)(project)).toBe("needsRepair");
+    expect(createInstallationStateLookup(orphanAmbiguousScan).installationState(project)).toBe("needsRepair");
     const markupOrphan = renderInstallCard(project.entries, "needsRepair", orphanAmbiguousScan);
     expect(markupOrphan).toContain("修复并重新安装");
     expect(markupOrphan).not.toContain("卸载");
@@ -447,8 +447,8 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     expect(markup).toContain(`世界书「${location}」`);
     expect(markup).toContain(label);
     const regex = { entryKind: "regex" as const, location, regexId: "r", entryName: "角色正则" };
-    expect(filterConflictCandidates([match, regex], label)).toEqual([match]);
-    expect(filterConflictCandidates([match], location)).toEqual([match]);
+    expect(filterConflictCandidates([match, regex], label).filtered).toEqual([match]);
+    expect(filterConflictCandidates([match], location).filtered).toEqual([match]);
   });
 
   it("labels ownership notices only for a unique book and avoids duplicating a legacy warning", () => {
@@ -550,35 +550,35 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
 describe("selecting among historical copies", () => {
   it("labels a scanned copy without needing a full directory or changing its identity", () => {
     const instance = makeInstance({ location: { worldbook: "远洋  航线", character: null } });
-    const [choice] = installedCopyChoices([{ instance }], { publishedVersionId: "next", versionLabel: "3" });
+    const [choice] = installedCopyChoices([instance], { publishedVersionId: "next", versionLabel: "3" });
     expect(choice?.label).toContain("远洋〔2个空格〕航线");
-    expect(choice?.item.instance).toBe(instance);
+    expect(choice?.instance).toBe(instance);
   });
 
   it("distinguishes same-card copies using local versions, or stable references when their descriptions coincide", () => {
     const project = { publishedVersionId: "next", versionLabel: "3" };
     const choices = (versions: string[]) =>
       installedCopyChoices(
-        versions.map((version, i) => ({
-          instance: makeInstance({
+        versions.map((version, i) =>
+          makeInstance({
             instanceId: `copy-${i}-sametail`,
             version,
             location: { worldbook: null, character: "旅人" },
             entryCount: 0,
             regexCount: 1,
           }),
-        })),
+        ),
         project,
       );
-    const emptyBook = installedCopyChoices([{ instance: makeInstance({ entryCount: 0, regexCount: 1 }) }], project)[0];
+    const emptyBook = installedCopyChoices([makeInstance({ entryCount: 0, regexCount: 1 })], project)[0];
     expect(emptyBook?.label).toMatch(/主世界书.*无条目/);
     const known = choices(["v1", "v2"]);
     expect(known[0]?.label).toContain("v1");
     expect(known[1]?.label).toContain("v2");
-    for (const { label, item } of known) expect(label).not.toContain(item.instance.instanceId);
+    for (const { label, instance } of known) expect(label).not.toContain(instance.instanceId);
     const unknown = choices(["unknown", "unknown"]);
     expect(new Set(unknown.map((c) => c.label)).size).toBe(2);
-    for (const { label, item } of unknown) expect(label).toContain(item.instance.instanceId);
+    for (const { label, instance } of unknown) expect(label).toContain(instance.instanceId);
   });
 });
 
