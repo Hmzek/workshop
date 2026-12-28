@@ -41,8 +41,7 @@ function mergeUniqueQueueItems(
 
 function nextVisibleItem(visibleItems: AdminSubmissionListItem[], currentId: string): AdminSubmissionListItem | null {
   const index = visibleItems.findIndex((item) => item.id === currentId);
-  const remaining = visibleItems.filter((item) => item.id !== currentId);
-  return remaining.length > 0 ? (remaining[Math.min(Math.max(index, 0), remaining.length - 1)] ?? null) : null;
+  return visibleItems[index + 1] ?? visibleItems[index - 1] ?? null;
 }
 
 type Queue = {
@@ -97,12 +96,15 @@ export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQu
     syncRow,
     onResolved: () => void refresh(),
     items,
-    visibleItems,
     onNotice,
     onError,
   });
   const { selected, clearSelection, select, selectedId, invalidateDetail } = selection;
   const position = selectedId ? visibleItems.findIndex((item) => item.id === selectedId) + 1 : 0;
+  function moveSelection(direction: -1 | 1) {
+    const next = visibleItems[Math.min(Math.max(position - 1 + direction, 0), visibleItems.length - 1)];
+    if (next) void select(next.id);
+  }
   const leaveHiddenRow = useEffectEvent(() => {
     if (!continuation || continuation.resolvedId !== selectedId) return clearSelection();
     if (continuation.nextId) void select(continuation.nextId);
@@ -231,6 +233,7 @@ export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQu
     loadingMore: loading !== null,
     loadMore,
     snooze,
+    moveSelection,
     position,
     advance,
     busy,

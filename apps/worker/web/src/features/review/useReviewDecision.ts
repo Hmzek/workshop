@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, formatUserError, getSessionGeneration } from "../../api";
-import { isBlockingFinding } from "./check-report";
 import { clearSubmissionSource } from "./source-files";
 import type { useReviewQueue } from "./useReviewQueue";
 
@@ -20,14 +19,13 @@ export function useReviewDecision({
   report,
   reason,
   decision,
-  setReason,
-  setDecision,
+  draft,
+  setDraft,
   selectedId,
   runReview,
   invalidateDetail,
   advance,
   select,
-  retryDecision,
   position,
   loadingQueue,
   checking,
@@ -55,7 +53,6 @@ export function useReviewDecision({
       checkFailed ||
       detail?.submission.clientGate === "missing" ||
       detail?.submission.clientGate === "block");
-  const blockingFindings = (report?.findings ?? []).filter(isBlockingFinding);
   const trimmedReason = reason.trim();
   const canDecide = !loadingQueue && !checking && position > 0 && detail?.submission.status === "pending";
   const reasonError = trimmedReason
@@ -68,14 +65,9 @@ export function useReviewDecision({
   const confirmDisabled = !canDecide || !!reasonError;
   function openDecision(kind: "approve" | "reject", prefillReason?: string): void {
     if (!canDecide) return;
-    const retry = retryDecision.current;
-    if (prefillReason !== undefined) {
-      setReason(prefillReason);
-    } else {
-      setReason(retry?.kind === kind && retry.versionId === detail.version.id ? retry.reason : "");
-    }
-    retryDecision.current = null;
-    setDecision(kind);
+    const versionId = detail.version.id;
+    const retry = draft?.phase === "retry" && draft.kind === kind && draft.versionId === versionId;
+    setDraft({ phase: "open", kind, versionId, reason: prefillReason ?? (retry ? draft.reason : "") });
   }
   async function submitDecision(): Promise<void> {
     if (!canDecide || !decision || !detail || !selectedId) return;
@@ -96,8 +88,7 @@ export function useReviewDecision({
           reportHash: detail.submission.checkReportHash ?? undefined,
         });
         if (!isCurrent()) return;
-        setDecision(null);
-        setReason("");
+        setDraft(null);
         setConflict(null);
         onNotice(currentDecision === "approve" ? "已通过审核。" : "已拒绝审核。");
         clearSubmissionSource(currentId);
@@ -106,7 +97,7 @@ export function useReviewDecision({
         if (!isCurrent()) return;
         if (value instanceof ApiError && value.status === 409) {
           if (selected.current?.id !== currentId) return;
-          retryDecision.current = { kind: currentDecision, versionId: detail.version.id, reason };
+          setDraft({ phase: "retry", kind: currentDecision, versionId: detail.version.id, reason });
           invalidateDetail(currentId);
           setConflict({
             submissionId: currentId,
@@ -131,7 +122,6 @@ export function useReviewDecision({
     confirmDisabled,
     submitDecision,
     checkFailed,
-    blockingFindings,
     trimmedReason,
   };
 }

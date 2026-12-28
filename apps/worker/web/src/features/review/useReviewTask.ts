@@ -34,12 +34,11 @@ type ReviewTaskOptions = {
   syncRow: (detail: AdminSubmissionDetail) => void;
   onResolved: () => void;
   items: AdminSubmissionListItem[];
-  visibleItems: AdminSubmissionListItem[];
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 };
 
-export function useReviewTask({ syncRow, onResolved, items, visibleItems, onError, onNotice }: ReviewTaskOptions) {
+export function useReviewTask({ syncRow, onResolved, items, onError, onNotice }: ReviewTaskOptions) {
   const [pane, setPane] = useState<Pane | null>(null);
   const open = pane?.kind === "open" ? pane : null;
   const detail = open?.detail ?? null;
@@ -51,9 +50,12 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
   const slots = useRef(new Map<string, Bundle | Promise<Bundle>>());
   const returnFocus = useRef<HTMLElement | null>(null);
   const taskScroll = useRef<HTMLDivElement | null>(null);
-  const [reason, setReason] = useState("");
-  const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
-  const retryDecision = useRef<{ kind: "approve" | "reject"; versionId: string; reason: string } | null>(null);
+  const [draft, setDraft] = useState<{
+    phase: "open" | "retry";
+    kind: "approve" | "reject";
+    versionId: string;
+    reason: string;
+  } | null>(null);
 
   function isCurrent(task: Task) {
     return selected.current === task && task.session === getSessionGeneration();
@@ -86,9 +88,7 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
     selected.current = null;
     comparing.current = null;
     setPane(null);
-    retryDecision.current = null;
-    setDecision(null);
-    setReason("");
+    setDraft(null);
   }
 
   const clearSession = useEffectEvent(clearSelection);
@@ -108,15 +108,13 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
     const previous = selected.current;
     if (!previous) returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (previous?.id !== id) {
-      retryDecision.current = null;
       const container = taskScroll.current?.closest(".review-detail-pane");
       if (container && container.getBoundingClientRect().top < 0) container.scrollIntoView({ block: "start" });
       taskScroll.current?.scrollTo({ top: 0 });
     }
     const task = { id, session: getSessionGeneration() };
     selected.current = task;
-    setDecision(null);
-    setReason("");
+    setDraft((current) => (previous?.id === id && current?.phase === "retry" ? current : null));
     try {
       const slot = loadDetail(id);
       if (slot instanceof Promise) setPane({ task, kind: "loading" });
@@ -266,13 +264,6 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
     };
   }, [watch]);
 
-  function moveSelection(direction: -1 | 1): void {
-    if (!visibleItems.length) return;
-    const index = selectedId ? visibleItems.findIndex((item) => item.id === selectedId) : -1;
-    const next = visibleItems[Math.min(Math.max(index + direction, 0), visibleItems.length - 1)];
-    if (next) void select(next.id);
-  }
-
   return {
     selected,
     returnFocus,
@@ -281,7 +272,6 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
     select,
     selectedId,
     prefetch,
-    moveSelection,
     clearCache: () => slots.current.clear(),
     invalidateDetail: (id: string) => slots.current.delete(id),
     detail,
@@ -293,10 +283,9 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
     detailError: pane?.kind === "failed" ? pane.message : null,
     acceptRecheck,
     checking: !!open && (open.watching || checking(open.detail)),
-    decision,
-    setDecision,
-    reason,
-    setReason,
-    retryDecision,
+    draft,
+    setDraft,
+    decision: draft?.phase === "open" ? draft.kind : null,
+    reason: draft?.phase === "open" ? draft.reason : "",
   };
 }

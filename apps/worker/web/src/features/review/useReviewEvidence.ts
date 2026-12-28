@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, formatUserError, subscribeSessionChange } from "../../api";
+import { useState } from "react";
+import { api, formatUserError } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { copyToClipboard } from "../../lib/clipboard";
 import { downloadFile, downloadMarkdown } from "../../lib/download";
@@ -28,14 +28,6 @@ export function useReviewEvidence({
   const [downloadKind, setDownloadKind] = useState<EvidenceKind | null>(null);
   const exportGuard = useSessionRequestGuard();
   const downloadGuard = useSessionRequestGuard();
-  useEffect(
-    () =>
-      subscribeSessionChange(() => {
-        setExporting(false);
-        setDownloadKind(null);
-      }),
-    [],
-  );
 
   async function exportMarkdown(): Promise<void> {
     if (!detail || !selectedId) return;

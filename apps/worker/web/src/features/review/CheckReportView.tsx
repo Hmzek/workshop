@@ -162,7 +162,7 @@ function FindingGroupBlock({
   onOpenSource: (open: OpenSource | null) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const blocking = group.findings.filter(isBlockingFinding).length;
+  const blocking = group.blockingCount;
   const entryKey = `${group.key}:entry`;
   const entryOpen = source?.groupKey === entryKey;
   const first = group.findings[0] ?? null;
@@ -174,7 +174,7 @@ function FindingGroupBlock({
     <div
       className={clsx(
         "overflow-hidden rounded-md border bg-surface-muted",
-        group.blocking ? "border-danger-border" : "border-border",
+        blocking ? "border-danger-border" : "border-border",
       )}
     >
       <button
@@ -327,7 +327,7 @@ export function ReviewFindingsPanel({ submissionId, findings }: { submissionId: 
             <FindingGroupBlock
               key={`${filter}:${group.key}`}
               group={group}
-              defaultOpen={filter === "blocking" || group.blocking || groups.length <= 3}
+              defaultOpen={filter === "blocking" || group.blockingCount > 0 || groups.length <= 3}
               submissionId={submissionId}
               source={source}
               onOpenSource={setSource}

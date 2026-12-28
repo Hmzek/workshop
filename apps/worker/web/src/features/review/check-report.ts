@@ -319,7 +319,7 @@ export interface FindingGroup {
   entry: string;
   entryId: string;
   findings: CheckFinding[];
-  blocking: boolean;
+  blockingCount: number;
 }
 
 /** Groups findings by checker entry id, falling back to book/entry labels. */
@@ -336,13 +336,13 @@ export function groupFindings(list: CheckFinding[]): FindingGroup[] {
         entry: item.entry,
         entryId: item.entryId,
         findings: [],
-        blocking: false,
+        blockingCount: 0,
       };
       index.set(key, group);
       groups.push(group);
     }
     group.findings.push(item);
-    if (isBlockingFinding(item)) group.blocking = true;
+    if (isBlockingFinding(item)) group.blockingCount++;
   }
   return groups;
 }
