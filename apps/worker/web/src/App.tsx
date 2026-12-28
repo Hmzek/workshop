@@ -1,13 +1,14 @@
 import { clsx } from "clsx";
-import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, subscribeSessionChange } from "./api";
-import { DeferredView } from "./components/DeferredView";
+import { DeferredBoundary, DeferredView } from "./components/DeferredView";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { InlineErrorBanner, RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport } from "./components/ui/toast";
+import { useMediaQuery } from "./components/ui/use-sheet-pull-dismiss";
 import { Discovery } from "./features/catalogue/Discovery";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { type HomeLoadState, useWorkshopHome } from "./features/catalogue/useWorkshopHome";
@@ -61,6 +62,24 @@ const CollectionsDirectory = lazy(() =>
 // Cover receipts survive workspace changes, but not leaving the normal site.
 function WorkspaceLifetime({ render }: { render: (writes: ReturnType<typeof useCoverWrites>) => ReactNode }) {
   return render(useCoverWrites());
+}
+
+/** Single toggle to enable or disable the desktop viewport longcat scrollbar site-wide. */
+const ENABLE_LONGCAT_SCROLLBAR = true;
+const LongcatViewportScrollbar = lazy(() =>
+  import("./components/ui/longcat-scrollbar").then((module) => ({ default: module.LongcatViewportScrollbar })),
+);
+
+function ViewportScrollbar() {
+  const desktop = useMediaQuery("(hover: hover) and (pointer: fine) and (min-width: 769px)");
+  if (!desktop) return null;
+  return (
+    <DeferredBoundary title="滚动条" fallback={() => null}>
+      <Suspense fallback={null}>
+        <LongcatViewportScrollbar />
+      </Suspense>
+    </DeferredBoundary>
+  );
 }
 
 const ProjectDetail = lazy(() =>
@@ -546,7 +565,7 @@ function WorkshopApp() {
       ) : null}
       <div
         className={clsx(
-          "min-w-0 lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
+          "min-w-0 pr-[max(0px,calc(var(--longcat-viewport-main-gutter,0px)_-_max(0px,(100vw_-_2320px)_/_2)))] lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
           direct || collapsedDesktop
             ? "lg:grid-cols-[minmax(0,1fr)]"
             : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
@@ -651,6 +670,7 @@ function WorkshopApp() {
       />
 
       {logoutProgress}
+      {ENABLE_LONGCAT_SCROLLBAR && <ViewportScrollbar />}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       {!direct ? <IntroSplash blocked={policyDialogOpen} /> : null}
       <TurnstileDialog />
