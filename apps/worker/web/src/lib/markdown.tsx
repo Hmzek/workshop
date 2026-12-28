@@ -308,46 +308,32 @@ function parseTableAt(lines: string[], startIndex: number): { block: Block; next
   };
 }
 
-function parseDetailsAt(lines: string[], startIndex: number, depth: number): { block: Block; nextIndex: number } {
-  const openMatch = DETAILS_OPEN_RE.exec(lines[startIndex] ?? "");
-  const summary = openMatch?.[1]?.trim() || "展开详情";
-  const inner: string[] = [];
+function parseDetailsAt(
+  lines: string[],
+  startIndex: number,
+  depth: number,
+  summary: string,
+): { block: Block; nextIndex: number } {
   let cursor = startIndex + 1;
   let nested = 0;
   let inCode = false;
-
-  while (cursor < lines.length) {
+  for (; cursor < lines.length; cursor++) {
     const current = lines[cursor] ?? "";
-    if (CODE_FENCE_RE.test(current)) {
-      inCode = !inCode;
-      inner.push(current);
-      cursor += 1;
-      continue;
+    if (CODE_FENCE_RE.test(current)) inCode = !inCode;
+    else if (!inCode && DETAILS_OPEN_RE.test(current)) nested++;
+    else if (!inCode && DETAILS_CLOSE_RE.test(current)) {
+      if (!nested) break;
+      nested--;
     }
-    if (!inCode && DETAILS_OPEN_RE.test(current)) {
-      nested += 1;
-      inner.push(current);
-      cursor += 1;
-      continue;
-    }
-    if (!inCode && DETAILS_CLOSE_RE.test(current)) {
-      if (nested === 0) {
-        cursor += 1;
-        break;
-      }
-      nested -= 1;
-    }
-    inner.push(current);
-    cursor += 1;
   }
-
+  const inner = lines.slice(startIndex + 1, cursor);
   return {
     block: {
       kind: "details",
       summary,
-      blocks: depth < 4 ? parseBlocks(inner.join("\n"), depth + 1) : [{ kind: "paragraph", lines: inner }],
+      blocks: depth < 4 ? parseBlocks(inner, depth + 1) : [{ kind: "paragraph", lines: inner }],
     },
-    nextIndex: cursor,
+    nextIndex: Math.min(cursor + 1, lines.length),
   };
 }
 
@@ -361,8 +347,7 @@ function parseListItem(raw: string, ordered: boolean): ListItem {
   return { text: raw };
 }
 
-function parseBlocks(source: string, depth = 0): Block[] {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+function parseBlocks(lines: string[], depth = 0): Block[] {
   const blocks: Block[] = [];
   let code: { language: string; lines: string[] } | null = null;
   for (let i = 0; i < lines.length; i += 1) {
@@ -388,8 +373,9 @@ function parseBlocks(source: string, depth = 0): Block[] {
       continue;
     }
 
-    if (DETAILS_OPEN_RE.test(line)) {
-      const parsed = parseDetailsAt(lines, i, depth);
+    const details = DETAILS_OPEN_RE.exec(line);
+    if (details) {
+      const parsed = parseDetailsAt(lines, i, depth, details[1]?.trim() || "展开详情");
       blocks.push(parsed.block);
       i = parsed.nextIndex - 1;
       continue;
@@ -608,7 +594,7 @@ export function plainMarkdownExcerpt(
 }
 
 export function Markdown({ text, className }: { text: string; className?: string }) {
-  const blocks = useMemo(() => parseBlocks(text), [text]);
+  const blocks = useMemo(() => parseBlocks(text.replace(/\r\n?/g, "\n").split("\n")), [text]);
   return (
     <div className={className ? `markdown ${className}` : "markdown"}>
       {keyedItems(blocks).map(({ item: block, key }) => renderBlock(block, key))}

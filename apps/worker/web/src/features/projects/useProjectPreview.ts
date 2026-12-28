@@ -1,7 +1,7 @@
 import type { ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail } from "../../api";
-import { buildExternalLinksSummaryInWorker } from "../../lib/checkerWorkerClient";
+import { buildExternalLinksSummaryInWorker, isCheckerAbortError } from "../../lib/checkerWorkerClient";
 import type { ProjectExternalLinksSummary } from "../../lib/checkerWorkerProtocol";
 import { PREVIEW_KINDS } from "./projectKinds";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
@@ -37,10 +37,6 @@ const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
 };
 
 const PRELOAD_TABS: readonly PreloadablePreviewTab[] = [...PREVIEW_KINDS, "variables"];
-
-function isAbortError(reason: unknown): boolean {
-  return reason instanceof Error && reason.name === "AbortError";
-}
 
 export function previewPreloadOrder(
   entries: ProjectDetail["entries"],
@@ -161,7 +157,7 @@ export function createPreviewReader(
       const value = await (error ? scan(metadata, signal) : scanIfReady(signal));
       return value && live(signal) ? { summary: value, error } : {};
     } catch (reason) {
-      if (!live(signal) || isAbortError(reason)) return {};
+      if (!live(signal) || isCheckerAbortError(reason)) return {};
       return { error: error ?? deps.formatUserError(reason) };
     }
   }
@@ -223,13 +219,12 @@ export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, open:
     if (!open) return;
     let active = true;
     const signal = sessionAbortRef.current?.signal;
-    const shouldContinue = () => active && !signal?.aborted && generation === getSessionGeneration();
     void (async () => {
       const value = await reader.read(tab, signal);
-      if (!shouldContinue()) return;
+      if (!active || signal?.aborted || generation !== getSessionGeneration()) return;
       setResult({ reader, tab, attempt, value });
       if (value.error) return;
-      await reader.preloadRemaining(tab, shouldContinue, signal);
+      await reader.preloadRemaining(tab, () => active, signal);
     })();
     return () => {
       active = false;

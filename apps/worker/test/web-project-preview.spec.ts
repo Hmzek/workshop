@@ -242,12 +242,13 @@ describe("project preview sequential preloading and async external links scan", 
     ]);
   });
 
-  function emptyPreviewReader(project: ProjectDetail) {
+  function emptyPreviewReader(project: ProjectDetail, readRegex?: () => Promise<ProjectPreview>) {
     const started: string[] = [];
 
     const deps: PreviewLoaderDeps = {
       projectPreview: async (_id, kind) => {
         started.push(kind);
+        if (kind === "regex" && readRegex) return readRegex();
         return { versionId: "ver-1", kind, entries: [] };
       },
       projectVariablePreview: async () => {
@@ -517,25 +518,9 @@ describe("project preview sequential preloading and async external links scan", 
 
   it("stops sequential preloading immediately when cancelled (e.g., modal closed or session changed)", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 2 });
-    const started: string[] = [];
     const regexGate = deferred<ProjectPreview>();
     let open = true;
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        if (kind === "regex") return regexGate.promise;
-        return { versionId: "ver-1", kind, entries: [] };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project, () => regexGate.promise);
     await reader.read("worldbook");
 
     const preloadPromise = reader.preloadRemaining("worldbook", () => open);
@@ -555,30 +540,15 @@ describe("project preview sequential preloading and async external links scan", 
   it("does not produce a false-zero background links summary when a content tab fails during preload, and retries cleanly on links tab", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 1 });
     let regexAttempts = 0;
-    const started: string[] = [];
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        if (kind === "regex") {
-          regexAttempts += 1;
-          if (regexAttempts <= 2) throw new Error("temporary failure");
-        }
-        return {
-          versionId: "ver-1",
-          kind,
-          entries: kind === "regex" ? [{ key: "r1", name: "正则", content: "https://regex.example.test/hook" }] : [],
-        };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project, async () => {
+      regexAttempts += 1;
+      if (regexAttempts <= 2) throw new Error("temporary failure");
+      return {
+        versionId: "ver-1",
+        kind: "regex",
+        entries: [{ key: "r1", name: "正则", content: "https://regex.example.test/hook" }],
+      };
+    });
     const active = await reader.read("worldbook");
     expect(active.error).toBeUndefined();
 
@@ -608,22 +578,11 @@ describe("project preview sequential preloading and async external links scan", 
 
   it("halts sequential preloading on version drift error", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 2 });
-    const started: string[] = [];
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        return { versionId: kind === "regex" ? "ver-2" : "ver-1", kind, entries: [] };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project, async () => ({
+      versionId: "ver-2",
+      kind: "regex",
+      entries: [],
+    }));
     await reader.read("worldbook");
     await reader.preloadRemaining("worldbook", () => true);
 

@@ -132,7 +132,6 @@ export function createCheckerWorkerClient(createWorker?: () => CheckerWorkerLike
     request: CheckerWorkerRequest,
     signal?: AbortSignal,
   ): Promise<CheckerReport | ProjectExternalLinksSummary> {
-    if (signal?.aborted) return Promise.reject(createAbortError());
     return new Promise((resolve, reject) => {
       const job: PendingJob = { request, signal, resolve, reject };
       if (signal) {
