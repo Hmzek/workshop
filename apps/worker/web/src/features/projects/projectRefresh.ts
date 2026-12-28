@@ -40,6 +40,24 @@ export function reconcileProjectRead<T extends ProjectRead>(current: T, incoming
   return resolved ? { ...project, latestSubmission: resolved } : project;
 }
 
+// Membership changes do not advance the project row. Only a foreground list
+// read can replace the membership of an existing row, even if its lock is older.
+export function reconcileListedProject(
+  current: AuthorProject,
+  incoming: AuthorProject,
+  source: "refresh" | "poll" | "single",
+) {
+  const project = reconcileProjectRead(current, incoming);
+  const { collectionIds } = source === "refresh" ? incoming : current;
+  return project.collectionIds === collectionIds ? project : { ...project, collectionIds };
+}
+
+export function updateListedProject(items: AuthorProject[], snapshot: AuthorProject) {
+  return items.map((item) =>
+    item.project.id === snapshot.project.id ? reconcileListedProject(item, snapshot, "single") : item,
+  );
+}
+
 // A successful write can be followed by a lagging read or another editor's newer version.
 export function verifyProjectWrite(items: readonly ProjectVersion[], receipt: Receipt) {
   const next = items.find((item) => item.project.id === receipt.id);

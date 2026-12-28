@@ -21,7 +21,13 @@ import { useArchiveReload } from "./authoring/useArchiveReload";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import type { RecordWithdrawal } from "./authoring/useDraftSubmissionActions";
 import { projectState, publicPublicationSignature } from "./projectList";
-import { afterWithdrawal, reconcileProjectRead, refreshedProjects, verifyProjectWrite } from "./projectRefresh";
+import {
+  afterWithdrawal,
+  reconcileListedProject,
+  refreshedProjects,
+  updateListedProject,
+  verifyProjectWrite,
+} from "./projectRefresh";
 
 export type EditorRequest = Readonly<{ id: string; tab: EditorTabId; session: number }>;
 
@@ -226,11 +232,11 @@ function useObservedPublication(listedItems: readonly AuthorProject[], hasLoaded
 
 // A project-specific verification can finish while a complete list is still
 // in flight. Keep newer receipts without resurrecting absent or deleted rows.
-function mergeProjectRead(current: AuthorProject[], incoming: AuthorProject[]) {
+function mergeProjectRead(current: AuthorProject[], incoming: AuthorProject[], source: "refresh" | "poll") {
   const known = new Map(current.map((item) => [item.project.id, item]));
   return incoming.map((item) => {
     const previous = known.get(item.project.id);
-    return previous ? reconcileProjectRead(previous, item) : item;
+    return previous ? reconcileListedProject(previous, item, source) : item;
   });
 }
 
@@ -256,7 +262,7 @@ function usePendingSubmissionPoll(
         const result = await api.myProjects();
         if (cancelled || session !== getSessionGeneration()) return;
         if (generation === refreshGeneration.current) {
-          setItems((current) => mergeProjectRead(current, result.items));
+          setItems((current) => mergeProjectRead(current, result.items, "poll"));
           const resolved = result.items.some((item) => {
             const sub = item.latestSubmission;
             return sub !== null && sub.id === pendingId && (sub.status === "approved" || sub.status === "rejected");
@@ -404,10 +410,7 @@ export function useProjectList({
       if (scope === "publication" || deleted?.publication) onPublication();
       if (!listMounted.current) return;
       if (typeof scope === "object" && "confirmed" in scope) {
-        const draft = scope.confirmed;
-        setItems((current) =>
-          current.map((item) => (item.project.id === draft.project.id ? reconcileProjectRead(item, draft) : item)),
-        );
+        setItems((current) => updateListedProject(current, scope.confirmed));
         return;
       }
       const receipt = typeof scope === "object" && "written" in scope ? scope : null;
@@ -424,24 +427,20 @@ export function useProjectList({
       setCollectionsError(null);
       try {
         const [projectsSettled, collectionsSettled] = await Promise.allSettled([api.myProjects(), api.myCollections()]);
-        if (!isCurrent() || receipt?.isCurrent() === false) return;
-        if (
-          projectsSettled.status === "fulfilled" &&
-          receipt &&
-          !confirmWrite(projectsSettled.value.items, receipt, reportError.current)
-        )
-          return;
+        if (!isCurrent()) return;
         if (collectionsSettled.status === "fulfilled") {
           setCollections(collectionsSettled.value.items);
           setCollectionsError(null);
-          if (projectsSettled.status === "fulfilled") setCollectionsStale(false);
         } else {
           setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
         }
+        if (receipt && !receipt.isCurrent()) return;
         if (projectsSettled.status === "fulfilled") {
           const projectResult = projectsSettled.value;
+          if (receipt && !confirmWrite(projectResult.items, receipt, reportError.current)) return;
+          if (collectionsSettled.status === "fulfilled") setCollectionsStale(false);
           const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
-          setItems((current) => mergeProjectRead(current, nextItems));
+          setItems((current) => mergeProjectRead(current, nextItems, "refresh"));
           setHasLoaded(true);
           setLoadError(null);
           setStaleVisibility(new Set());
@@ -465,9 +464,7 @@ export function useProjectList({
   useObservedPublication(listedItems, hasLoaded, onPublication);
 
   function updateCheckedDraft(latest: AuthorProject) {
-    setItems((current) =>
-      current.map((item) => (item.project.id === latest.project.id ? reconcileProjectRead(item, latest) : item)),
-    );
+    setItems((current) => updateListedProject(current, latest));
     onNotice("项目已更新，请核对后再操作。");
   }
 
