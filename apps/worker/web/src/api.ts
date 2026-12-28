@@ -103,7 +103,6 @@ type ProjectFilters = {
   search?: string;
   sort?: string;
   period?: Contract.ProjectPeriod;
-  cursor?: string;
   limit?: number;
   projectTypes?: readonly ProjectType[];
   includeContained?: boolean;
@@ -114,7 +113,10 @@ type ProjectFilters = {
 };
 
 // The list and its continuation cursors must use exactly the same canonical filters.
-export function projectListPath(params: ProjectFilters) {
+const projectsPath = "/api/v1/projects";
+type ProjectListPath = typeof projectsPath | `${typeof projectsPath}?${string}` | null;
+
+export function projectListPath(params: ProjectFilters): ProjectListPath {
   const tags = [...new Set((params.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
   if (tags.length > MAX_SELECTED_TAGS) return null;
   const query = new URLSearchParams();
@@ -123,7 +125,6 @@ export function projectListPath(params: ProjectFilters) {
   if (params.sort && params.sort !== "published") query.set("sort", params.sort);
   const period = projectPeriodParam(params.sort, params.period);
   if (period) query.set("period", period);
-  if (params.cursor) query.set("cursor", params.cursor);
   for (const type of PROJECT_TYPES) {
     if (params.projectTypes?.includes(type)) query.append("projectType", type);
   }
@@ -134,7 +135,7 @@ export function projectListPath(params: ProjectFilters) {
   for (const tag of tags) query.append("tag", tag);
   query.sort();
   const search = query.toString();
-  return `/api/v1/projects${search ? `?${search}` : ""}`;
+  return search ? `${projectsPath}?${search}` : projectsPath;
 }
 
 async function publicSnapshot<T>(path: string, options?: PublicReadOptions) {
@@ -262,9 +263,14 @@ export const api = {
       method: "DELETE",
       headers: ifMatch(rowVersion),
     }),
-  projects: async (params: ProjectFilters, options?: PublicReadOptions) => {
-    const path = projectListPath(params);
+  projects: async (path: ProjectListPath, { cursor, ...options }: PublicReadOptions & { cursor?: string } = {}) => {
     if (!path) throw new Error(`最多可同时筛选 ${MAX_SELECTED_TAGS} 个标签。`);
+    if (cursor) {
+      const query = new URLSearchParams(path.slice(projectsPath.length));
+      query.set("cursor", cursor);
+      query.sort();
+      path = `${projectsPath}?${query}`;
+    }
     return publicSnapshot<Contract.ProjectListResponse>(path, options);
   },
   myProjects: () => requestJson<Contract.AuthorProjectListResponse>("/api/v1/me/projects"),

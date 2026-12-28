@@ -15,14 +15,12 @@ import {
   formatEmbeddedApiError,
   formatUserErrorDetail,
   type ProjectListResponse,
-  type ProjectPeriod,
   type ProjectSummary,
   projectListPath,
   type ReportError,
   type UserFacingError,
   withErrorPrefix,
 } from "../../api";
-import { usesProjectPeriod } from "../../lib/projectPeriod";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
 import type { CatalogueQuery } from "./catalogueQuery";
 import { type CatalogueReady, catalogueHeaderBottom } from "./catalogueViewport";
@@ -52,20 +50,6 @@ export interface CatalogueState extends CatalogueFilters {
   gridRef: RefObject<HTMLDivElement | null>;
   hasUpdate: boolean;
   applyUpdate: (prepare: (ids: readonly string[]) => void) => void;
-}
-
-function buildProjectRequest(filters: CatalogueFilters, period: ProjectPeriod, cursor?: string) {
-  return {
-    search: filters.search,
-    sort: filters.sort,
-    period,
-    projectTypes: filters.projectTypes,
-    includeContained: filters.includeContained,
-    authorId: filters.author?.id,
-    collectionId: filters.collection?.id,
-    tags: filters.tags,
-    cursor,
-  };
 }
 
 function reportListError(
@@ -106,8 +90,8 @@ export function useCatalogue({
 }): CatalogueState {
   const [listRetry, setListRetry] = useState(0);
   const filters = useCatalogueFilters(query, setQuery);
-  const effectivePeriod = usesProjectPeriod(filters.sort) ? filters.period : "all";
-  const queryKey = projectListPath(buildProjectRequest(filters, effectivePeriod)) ?? "invalid-tags";
+  const path = projectListPath({ ...query, authorId: query.author?.id, collectionId: query.collection?.id });
+  const queryKey = path ?? "invalid-tags";
   const initialHome = queryKey === "/api/v1/projects" && !listRetry && !refresh ? home : null;
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -126,8 +110,6 @@ export function useCatalogue({
   const loadedCursors = useRef(new Set<string>());
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const filtersRef = useRef(filters);
-  filtersRef.current = filters;
 
   const accept = useCallback(
     (request: CatalogueRequest, result: ProjectListResponse, checkedAt: number, freshUntil: number) => {
@@ -150,8 +132,7 @@ export function useCatalogue({
     wake,
     nextPeriodicRefreshAt,
     current: enabled && !listLoading && !refreshingPublications ? (settled?.firstPage ?? null) : null,
-    read: (signal) =>
-      api.projects(buildProjectRequest(filtersRef.current, effectivePeriod), { signal, revalidate: true }),
+    read: (signal) => api.projects(path, { signal, revalidate: true }),
     canReplace: () => !loadingMoreRef.current,
     canApplyQuietly: () => {
       const toolbar = toolbarRef.current;
@@ -203,7 +184,7 @@ export function useCatalogue({
     timer = setTimeout(() => {
       const publication = previous?.refresh === refresh ? undefined : refresh;
       api
-        .projects(buildProjectRequest(filtersRef.current, effectivePeriod), { revalidate: Boolean(publication) })
+        .projects(path, { revalidate: Boolean(publication) })
         .then(({ data, freshUntil = 0 }) => {
           if (generation !== generationRef.current) return;
           if (publication) publication.freshUntil = Math.max(publication.freshUntil, freshUntil);
@@ -217,7 +198,7 @@ export function useCatalogue({
         });
     }, 50);
     return cancel;
-  }, [enabled, effectivePeriod, queryKey, listRetry, refresh, initialHome, seed, setError, accept]);
+  }, [enabled, path, queryKey, listRetry, refresh, initialHome, seed, setError, accept]);
 
   const loadMore = useCallback(() => {
     if (!enabled || listLoading || refreshingPublications || loadingMoreRef.current || !loaded || !nextCursor) return;
@@ -226,7 +207,7 @@ export function useCatalogue({
     setLoadingMore(true);
     setLoadMoreError(null);
     api
-      .projects(buildProjectRequest(filtersRef.current, effectivePeriod, nextCursor))
+      .projects(path, { cursor: nextCursor })
       .then(({ data: result }) => {
         if (generation !== generationRef.current) return;
         loadedCursors.current.add(nextCursor);
@@ -247,7 +228,7 @@ export function useCatalogue({
         loadingMoreRef.current = false;
         setLoadingMore(false);
       });
-  }, [enabled, listLoading, refreshingPublications, loaded, nextCursor, effectivePeriod]);
+  }, [enabled, listLoading, refreshingPublications, loaded, nextCursor, path]);
 
   useLayoutEffect(() => {
     if (!enabled || listLoading || refreshingPublications || loadingMore || !loaded) return;

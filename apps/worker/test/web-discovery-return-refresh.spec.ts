@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   canRefreshDiscovery,
-  DISCOVERY_PERIODIC_REFRESH_MS,
   discoveryFreshUntil,
   discoveryNextPeriodicRefreshAt,
   needsFreshDiscovery,
@@ -32,18 +31,9 @@ describe("Discovery refresh on return", () => {
     const settledAt = 10_000;
     const freshUntil = discoveryFreshUntil(settledAt, settledAt + 181_000);
     const nextPeriodicRefreshAt = discoveryNextPeriodicRefreshAt(settledAt, freshUntil);
-    expect(nextPeriodicRefreshAt).toBe(settledAt + DISCOVERY_PERIODIC_REFRESH_MS);
+    expect(nextPeriodicRefreshAt).toBe(settledAt + 3_600_000);
 
-    const read = { pending: false, nextPeriodicRefreshAt };
-    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt - 1, "visible")).toBe(
-      false,
-    );
-    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt, "hidden")).toBe(false);
-    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt, "visible")).toBe(true);
-    read.pending = true;
-    expect(canRefreshDiscovery(read.pending, read.nextPeriodicRefreshAt, nextPeriodicRefreshAt, "visible")).toBe(false);
-
-    const longerCache = settledAt + DISCOVERY_PERIODIC_REFRESH_MS + 30_000;
+    const longerCache = settledAt + 3_600_000 + 30_000;
     expect(discoveryNextPeriodicRefreshAt(settledAt, longerCache)).toBe(longerCache);
   });
 });

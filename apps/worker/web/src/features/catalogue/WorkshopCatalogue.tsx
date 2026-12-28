@@ -420,10 +420,7 @@ export function WorkshopCatalogue({
         total={loaded ? total : null}
         onSelectAuthor={setAuthor}
         onSelectCollection={setCollection}
-        onClearScope={() => {
-          setAuthor(null);
-          setCollection(null);
-        }}
+        onClearScope={() => (collection ? setCollection(null) : setAuthor(null))}
       />
 
       {hasFilters ? (
