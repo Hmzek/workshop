@@ -63,7 +63,7 @@ export function Subscriptions({
   const [onlyUpdated, setOnlyUpdated] = useState(false);
   const {
     pendingWrites,
-    writeSubscription,
+    writeRelation,
     loadSubscriptions,
     items,
     updatedSubscriptionIds: updatedIds,
@@ -386,7 +386,7 @@ export function Subscriptions({
                     className={WS_BTN}
                     disabled={pendingWrites.has(project.id)}
                     onClick={() =>
-                      void writeSubscription(project, false, { hideSubscriptionRow: true }).catch((reason) =>
+                      void writeRelation("subscribed", project, false, { hideSubscriptionRow: true }).catch((reason) =>
                         onError(formatUserError(reason)),
                       )
                     }

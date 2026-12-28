@@ -115,7 +115,7 @@ export function ProjectCommunity({
   const current = () => mounted.current && interactions.current?.();
   function toggle(kind: Relation) {
     if (!loggedIn) return onLogin();
-    if (!interaction || !current()) return;
+    if (!interaction || !mounted.current) return;
     void relations.writeRelation(kind, project, !interaction[kind]).catch((reason) => {
       if (current()) onError(formatUserErrorDetail(reason));
     });

@@ -84,7 +84,7 @@ export function useProjectInteractions(
 
   const confirmRelation = useCallback(
     (id: string, kind: Relation, enabled: boolean) => {
-      if (!account?.current()) return;
+      if (!account) return;
       setState((previous) => {
         if (!matchesProject(previous, id, account) || !previous.item || previous.item[kind] === enabled)
           return previous;

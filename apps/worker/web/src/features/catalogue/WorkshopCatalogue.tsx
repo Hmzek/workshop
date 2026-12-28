@@ -244,7 +244,7 @@ export function WorkshopCatalogue({
   discoveryPoolById: ReadonlyMap<string, DiscoveryPool | null>;
   subscriptions: Pick<
     ReturnType<typeof useSubscribedProjects>,
-    "subscribedIds" | "readStatus" | "loadSubscriptions" | "pendingWrites" | "writeSubscription"
+    "subscribedIds" | "readStatus" | "loadSubscriptions" | "pendingWrites" | "writeRelation"
   >;
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
@@ -263,7 +263,7 @@ export function WorkshopCatalogue({
     subscribedIds,
     readStatus: subscriptionRead,
     loadSubscriptions,
-    writeSubscription,
+    writeRelation,
     pendingWrites,
   } = subscriptions;
   const {
@@ -394,7 +394,7 @@ export function WorkshopCatalogue({
         return;
       }
       const next = !subscribedIds.has(project.id);
-      void writeSubscription(project, next)
+      void writeRelation("subscribed", project, next)
         .then((applied) => {
           if (!applied) return;
           const label = next ? "已订阅" : "已取消订阅";
@@ -409,7 +409,7 @@ export function WorkshopCatalogue({
         })
         .catch((reason) => setError(formatUserErrorDetail(reason)));
     },
-    [me, onLogin, subscriptionRead, loadSubscriptions, subscribedIds, writeSubscription, pushToast, setError],
+    [me, onLogin, subscriptionRead, loadSubscriptions, subscribedIds, writeRelation, pushToast, setError],
   );
 
   return (

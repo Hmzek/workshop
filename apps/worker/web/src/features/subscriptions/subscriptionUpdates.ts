@@ -167,22 +167,6 @@ export function useSubscribedProjects(
   const readError = read?.scope === scope ? read.error : null;
   const readStatus = read?.scope !== scope ? "loading" : readError ? "failed" : "ready";
 
-  const syncSubscriptionItems = useCallback(
-    (items: ProjectSummary[]): void => {
-      setSnapshot({ scope, items });
-      if (!userId) {
-        setUpdatedSubscriptionIds(new Set());
-        return;
-      }
-      const stored = seenRef.current ?? readSeenSubscriptionVersions(userId);
-      const { nextSeen, updatedIds, changed } = reconcileSeenSubscriptionVersions(items, stored);
-      seenRef.current = nextSeen;
-      if (changed) writeSeenSubscriptionVersions(userId, nextSeen);
-      setUpdatedSubscriptionIds(updatedIds);
-    },
-    [scope, userId],
-  );
-
   // PUTs return no timestamp. Recheck ambiguous order once the group settles.
   const takeOrderCheck = useCallback(() => {
     if (scope.writes.size || scope.pending) return false;
@@ -193,16 +177,23 @@ export function useSubscribedProjects(
 
   const loadSubscriptions = useCallback(
     async function readList(reportError?: ReportRequiredError, keepVisible = false) {
-      if (!scope.account?.current() || scope.pending) return;
+      const owner = scope.account;
+      if (!owner?.current() || scope.pending) return;
       const edits: SubscriptionEdit[] = [];
       scope.pending = edits;
-      const current = () => scope.pending === edits && scope.account?.current();
+      const current = () => scope.pending === edits && owner.current();
       if (!keepVisible) setRead(null);
       try {
         const { items } = await api.subscriptions();
         if (!current()) return;
         scope.unranked = unrankedAfterRead(scope.unranked, items, edits);
-        syncSubscriptionItems(edits.reduce(applySubscription, items));
+        const merged = edits.reduce(applySubscription, items);
+        setSnapshot({ scope, items: merged });
+        const stored = seenRef.current ?? readSeenSubscriptionVersions(owner.id);
+        const { nextSeen, updatedIds, changed } = reconcileSeenSubscriptionVersions(merged, stored);
+        seenRef.current = nextSeen;
+        if (changed) writeSeenSubscriptionVersions(owner.id, nextSeen);
+        setUpdatedSubscriptionIds(updatedIds);
         setRead({ scope, error: null });
       } catch (reason) {
         if (!current() || keepVisible) return;
@@ -216,7 +207,7 @@ export function useSubscribedProjects(
         }
       }
     },
-    [scope, syncSubscriptionItems, takeOrderCheck],
+    [scope, takeOrderCheck],
   );
 
   useEffect(() => {
@@ -297,14 +288,14 @@ export function useSubscribedProjects(
   );
 
   const writeRelation = useCallback(
-    async (kind: Relation, project: ProjectSummary, enabled: boolean, hideSubscriptionRow = false) => {
+    async (kind: Relation, project: ProjectSummary, enabled: boolean, options?: { hideSubscriptionRow?: boolean }) => {
       const id = project.id;
       const subscription = kind === "subscribed";
       const pending = subscription ? scope.writes : scope.likes;
       if (!account?.current() || pending.has(id)) return false;
       // A like must never recreate the list's selection or trigger its order check.
       const publish = () => (subscription ? setWrites : setLikes)({ scope, intents: new Map(pending) });
-      pending.set(id, subscription && !enabled && hideSubscriptionRow ? "remove-row" : "stay-visible");
+      pending.set(id, subscription && !enabled && options?.hideSubscriptionRow ? "remove-row" : "stay-visible");
       if (subscription && enabled) scope.unranked.add(id);
       publish();
       try {
@@ -327,18 +318,12 @@ export function useSubscribedProjects(
     },
     [account, confirmRelation, scope, onSubscriptionChange, takeOrderCheck, loadSubscriptions],
   );
-  const writeSubscription = useCallback(
-    (project: ProjectSummary, enabled: boolean, options?: { hideSubscriptionRow?: boolean }) =>
-      writeRelation("subscribed", project, enabled, options?.hideSubscriptionRow),
-    [writeRelation],
-  );
 
   return {
     items,
     pendingWrites: writes?.scope === scope ? writes.intents : EMPTY_WRITES,
     pendingLikes: likes?.scope === scope ? likes.intents : EMPTY_WRITES,
     writeRelation,
-    writeSubscription,
     subscribedIds,
     updatedSubscriptionIds,
     loadSubscriptions,
