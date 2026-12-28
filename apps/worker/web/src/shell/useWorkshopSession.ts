@@ -147,7 +147,10 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
     [],
   );
 
-  const me = account && (account.policy.accepted || account.user.banned) ? account.user : null;
+  const identity =
+    account && (account.policy.accepted || account.user.banned)
+      ? { user: account.user, current: account.matches }
+      : null;
   const canAuthor = Boolean(account?.policy.accepted && account.canAuthor && !account.user.banned);
   const pendingPolicyUser = account && !account.user.banned && !account.policy.accepted ? account.user : null;
   const policyState: UserPolicyState | null = account?.policy ?? null;
@@ -358,8 +361,8 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
   }
 
   return {
-    me,
-    accountIsCurrent: account?.matches,
+    identity,
+    me: identity?.user ?? null,
     canAuthor,
     unreadNotificationsCount: account?.unreadNotificationsCount ?? 0,
     unreadNotificationsByKind: account?.unreadNotificationsByKind,

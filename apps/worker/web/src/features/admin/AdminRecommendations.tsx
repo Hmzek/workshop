@@ -103,7 +103,7 @@ export function AdminRecommendations({
           ))
         )}
       </div>
-      <h3 className={ADMIN_SUBHEADING_CLASS}>{draft?.kind === "edit" ? "编辑精选" : "添加精选"}</h3>
+      <h3 className={ADMIN_SUBHEADING_CLASS}>{draft && draft.original !== null ? "编辑精选" : "添加精选"}</h3>
       {draft ? (
         <FieldHint>
           已选项目：
@@ -184,7 +184,7 @@ export function AdminRecommendations({
       )}
       {draft ? (
         <div className="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
-          {draft.kind === "add" ? (
+          {draft.original === null ? (
             <FieldLabel className="gap-1.5 font-normal text-muted">
               有效期
               <select

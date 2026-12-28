@@ -188,8 +188,8 @@ function WorkshopApp() {
   } = nav;
   const { openExternalUrl, bindHostBridge, openLink } = useExternalUrlOpener(setNotice);
   const {
+    identity,
     me,
-    accountIsCurrent,
     canAuthor,
     unreadNotificationsCount,
     unreadNotificationsByKind,
@@ -248,7 +248,7 @@ function WorkshopApp() {
   });
   const { selected, openProject } = detail;
   const published = usePublishedDetail(isBanned ? undefined : selected?.id, selected?.initial);
-  const relationAccount = useRelationAccount(isBanned ? undefined : me?.id, accountIsCurrent);
+  const relationAccount = useRelationAccount(isBanned ? undefined : me?.id, identity?.current);
   const interactions = useProjectInteractions(
     published.detail?.id,
     published.detail?.publishedVersionId,
@@ -413,8 +413,7 @@ function WorkshopApp() {
             <WorkshopWorkspaces
               view={view}
               onDirtyChange={onDirtyChange}
-              me={me}
-              accountIsCurrent={accountIsCurrent}
+              identity={identity}
               canAuthor={canAuthor}
               communityInviteUrl={communityInviteUrl}
               editorRequest={nav.editorRequest}

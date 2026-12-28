@@ -8,10 +8,9 @@ type Project = Pick<AdminProject, "id" | "title">;
 type RecommendationDraft = {
   project: Project;
   versionId: string;
-  original: string | null;
   comment: string;
   unconfirmed?: boolean;
-} & ({ kind: "add"; durationDays: 14 | 30 } | { kind: "edit" });
+} & ({ original: null; durationDays: 14 | 30 } | { original: string });
 type AdminRecommendationsOptions = {
   currentUserId: string;
   accountIsCurrent: () => boolean;
@@ -42,7 +41,10 @@ export function useAdminRecommendations({
   const [recSearchError, setRecSearchError] = useState<string | null>(null);
   const [draft, setDraft] = useState<RecommendationDraft | null>(null);
   const removedIds = useRef(new Set<string>());
-  const { busy: recBusy, run } = useAsyncAction();
+  const { busy: recBusy, run: runRec } = useAsyncAction(
+    (error) => onError(typeof error === "string" ? error : error.message),
+    accountIsCurrent,
+  );
   const [recRefreshError, setRecRefreshError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Recommendation | null>(null);
   /** Same guard for recommendation project searches, which can overlap with form resets. */
@@ -72,19 +74,6 @@ export function useAdminRecommendations({
     setDraft(next);
   }
 
-  function runRec(action: (current: () => boolean) => Promise<void>) {
-    if (!accountIsCurrent()) return onError("登录状态已变化，请重新确认。");
-    return run(async (active) => {
-      if (!active()) return;
-      const current = () => active() && accountIsCurrent();
-      try {
-        await action(current);
-      } catch (error) {
-        if (current()) onError(formatUserError(error));
-      }
-    });
-  }
-
   function pickProject(project: Project, versionId: string | null) {
     if (!versionId) {
       onError("项目没有公开版本");
@@ -93,8 +82,11 @@ export function useAdminRecommendations({
     return runRec(async (current) => {
       const mine = await readMine(project.id, versionId);
       if (!current()) return;
-      const fields = { project, versionId, original: mine?.comment ?? null, comment: mine?.comment ?? "" };
-      changeDraft(mine ? { ...fields, kind: "edit" } : { ...fields, kind: "add", durationDays: 30 });
+      changeDraft(
+        mine
+          ? { project, versionId, original: mine.comment, comment: mine.comment }
+          : { project, versionId, original: null, comment: "", durationDays: 30 },
+      );
     });
   }
 
@@ -146,7 +138,7 @@ export function useAdminRecommendations({
         const saved = await api.updateRecommendation(id, {
           comment,
           projectVersionId: versionId,
-          ...(draft.kind === "add" ? { durationDays: draft.durationDays } : {}),
+          ...(draft.original === null ? { durationDays: draft.durationDays } : {}),
         });
         if (!current()) return;
         if (saved.projectVersionId !== versionId || saved.comment !== comment) throw new Error("推荐内容需要核对");
@@ -197,7 +189,7 @@ export function useAdminRecommendations({
       if (draft) setDraft({ ...draft, comment });
     },
     setDurationDays: (durationDays: 14 | 30) => {
-      if (draft?.kind === "add") setDraft({ ...draft, durationDays });
+      if (draft?.original === null) setDraft({ ...draft, durationDays });
     },
     recBusy,
     recRefreshError,

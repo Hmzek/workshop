@@ -77,7 +77,7 @@ export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQu
   const { items, counts, nextCursor, query, continuation } = queue;
   const [loading, setLoading] = useState<"refresh" | "more" | null>("refresh");
   const [queueError, setQueueError] = useState<UserFacingError | null>(null);
-  const { busy, run } = useAsyncAction();
+  const { busy, run } = useAsyncAction(onError, accountIsCurrent);
   const queueGuard = useSessionRequestGuard();
   const pendingPage = useRef<{ acceptCounts: boolean } | null>(null);
 
@@ -171,23 +171,18 @@ export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQu
     if (nextCursor) await load(nextCursor);
   }
 
-  function runCurrent(task: (isCurrent: () => boolean) => Promise<void>) {
-    if (!accountIsCurrent()) return onError("登录状态已变化，请重新确认。");
-    return run((active) => task(() => active() && accountIsCurrent()));
-  }
-
   function runReview(task: (isCurrent: () => boolean) => Promise<void>) {
     // A concurrent page can include the decision before its receipt or predate it.
     // Accept its rows, but only let the receipt adjust counts for this decision.
     if (pendingPage.current) pendingPage.current.acceptCounts = false;
-    return runCurrent(task);
+    return run(task);
   }
 
   async function recheck(): Promise<void> {
     const { detail } = selection;
     if (!detail || detail.submission.id !== selectedId || selection.checking || loading === "refresh") return;
     const id = detail.submission.id;
-    await runCurrent(async (isCurrent) => {
+    await run(async (isCurrent) => {
       invalidateDetail(id);
       try {
         const result = await api.adminRecheck(id);

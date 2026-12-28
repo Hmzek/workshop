@@ -87,8 +87,7 @@ export class DeferredView extends Component<
 export function WorkshopWorkspaces({
   view,
   onDirtyChange,
-  me,
-  accountIsCurrent,
+  identity,
   canAuthor,
   communityInviteUrl,
   editorRequest,
@@ -117,8 +116,7 @@ export function WorkshopWorkspaces({
 }: {
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   onDirtyChange: (dirty: boolean) => void;
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  accountIsCurrent: ReturnType<typeof useWorkshopSession>["accountIsCurrent"];
+  identity: ReturnType<typeof useWorkshopSession>["identity"];
   canAuthor: boolean;
   communityInviteUrl?: string | null;
   editorRequest: ReturnType<typeof useWorkshopNavigation>["editorRequest"];
@@ -151,7 +149,7 @@ export function WorkshopWorkspaces({
     setError(null);
   }
 
-  const canManageSubmissionToken = Boolean(me && !me.banned);
+  const canManageSubmissionToken = Boolean(identity && !identity.user.banned);
   if (view === "toolbox") {
     return (
       <DeferredView title="官方工具">
@@ -172,19 +170,19 @@ export function WorkshopWorkspaces({
       </DeferredView>
     );
   }
-  if (view === "create" && me && accountIsCurrent) {
+  if (view === "create" && identity) {
     return (
       <DeferredView key="create" title="新建项目">
         <CreateProject
-          key={me.id}
+          key={identity.user.id}
           uploadCoverFile={coverWrites.upload}
-          authorId={me.id}
-          accountIsCurrent={accountIsCurrent}
+          authorId={identity.user.id}
+          accountIsCurrent={identity.current}
           canAuthor={canAuthor}
           communityInviteUrl={communityInviteUrl}
           onDirtyChange={onDirtyChange}
           onCreated={(id) => {
-            if (accountIsCurrent()) openAuthorProject(id);
+            if (identity.current()) openAuthorProject(id);
           }}
           onCancel={() => void setView("projects")}
           onOpenAgentSkill={onOpenAgentSkill}
@@ -195,10 +193,10 @@ export function WorkshopWorkspaces({
       </DeferredView>
     );
   }
-  return view === "projects" && me && accountIsCurrent ? (
+  return view === "projects" && identity ? (
     <DeferredView key="projects" title="我的项目">
       <MyProjects
-        accountIsCurrent={accountIsCurrent}
+        accountIsCurrent={identity.current}
         coverWrites={coverWrites}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}
@@ -214,29 +212,29 @@ export function WorkshopWorkspaces({
         onNotice={reportSuccess}
       />
     </DeferredView>
-  ) : view === "subs" && me ? (
+  ) : view === "subs" && identity ? (
     <DeferredView key="subs" title="我的订阅">
       <Subscriptions subscriptions={subscriptions} {...subscriptionInstall} onOpen={onOpenProject} onError={setError} />
     </DeferredView>
-  ) : view === "admin" && reviewer && me && accountIsCurrent ? (
+  ) : view === "admin" && reviewer && identity ? (
     <DeferredView key="admin" title="审核面板">
       <ReviewWorkbench
-        key={me.id}
-        accountIsCurrent={accountIsCurrent}
+        key={identity.user.id}
+        accountIsCurrent={identity.current}
         onOpenProject={onOpenProjectById}
         onDirtyChange={onDirtyChange}
         onError={setError}
         onNotice={reportSuccess}
       />
     </DeferredView>
-  ) : view === "tools" && reviewer && me && accountIsCurrent ? (
+  ) : view === "tools" && reviewer && identity ? (
     <DeferredView key="tools" title="管理工具">
       <AdminTools
-        key={me.id}
-        accountIsCurrent={accountIsCurrent}
-        canManageRoles={me.role === "owner"}
-        currentUserId={me.id}
-        currentUserRole={me.role}
+        key={identity.user.id}
+        accountIsCurrent={identity.current}
+        canManageRoles={identity.user.role === "owner"}
+        currentUserId={identity.user.id}
+        currentUserRole={identity.user.role}
         onOpenProject={onOpenProjectById}
         onError={setError}
         onNotice={reportSuccess}
