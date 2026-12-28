@@ -7,7 +7,6 @@ export interface SiteChangelogItem {
 }
 
 export interface SiteChangelogEntry {
-  id: string;
   version: string;
   date: string;
   items: readonly SiteChangelogItem[];
@@ -25,7 +24,6 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
-    id: "v1.0.0-rc.28",
     version: "v1.0.0-rc.28",
     date: "2026-12-26",
     items: [
@@ -85,7 +83,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.26",
     version: "v1.0.0-rc.26",
     date: "2026-12-23",
     items: [
@@ -98,7 +95,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.25",
     version: "v1.0.0-rc.25",
     date: "2026-12-23",
     items: [
@@ -129,7 +125,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.24",
     version: "v1.0.0-rc.24",
     date: "2026-12-22",
     items: [
@@ -166,7 +161,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.23",
     version: "v1.0.0-rc.23",
     date: "2026-12-22",
     items: [
@@ -209,7 +203,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.22",
     version: "v1.0.0-rc.22",
     date: "2026-12-21",
     items: [
@@ -239,7 +232,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.21",
     version: "v1.0.0-rc.21",
     date: "2026-12-21",
     items: [
@@ -270,7 +262,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.20",
     version: "v1.0.0-rc.20",
     date: "2026-12-20",
     items: [
@@ -295,7 +286,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.19",
     version: "v1.0.0-rc.19",
     date: "2026-12-19",
     items: [
@@ -320,7 +310,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.18",
     version: "v1.0.0-rc.18",
     date: "2026-12-19",
     items: [
@@ -339,7 +328,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.17",
     version: "v1.0.0-rc.17",
     date: "2026-12-19",
     items: [
@@ -376,7 +364,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.16",
     version: "v1.0.0-rc.16",
     date: "2026-12-18",
     items: [
@@ -401,7 +388,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.15",
     version: "v1.0.0-rc.15",
     date: "2026-12-18",
     items: [
@@ -419,7 +405,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.14",
     version: "v1.0.0-rc.14",
     date: "2026-12-18",
     items: [
@@ -455,7 +440,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.10",
     version: "v1.0.0-rc.10",
     date: "2026-12-18",
     items: [
@@ -480,7 +464,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.9",
     version: "v1.0.0-rc.9",
     date: "2026-12-16",
     items: [
@@ -509,7 +492,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.8",
     version: "v1.0.0-rc.8",
     date: "2026-12-16",
     items: [
@@ -538,7 +520,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.7",
     version: "v1.0.0-rc.7",
     date: "2026-12-15",
     items: [
@@ -555,7 +536,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.6",
     version: "v1.0.0-rc.6",
     date: "2026-12-15",
     items: [
@@ -567,7 +547,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.5",
     version: "v1.0.0-rc.5",
     date: "2026-12-15",
     items: [
@@ -579,7 +558,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.4",
     version: "v1.0.0-rc.4",
     date: "2026-12-15",
     items: [
@@ -603,7 +581,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.3",
     version: "v1.0.0-rc.3",
     date: "2026-12-13",
     items: [
@@ -625,7 +602,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.2",
     version: "v1.0.0-rc.2",
     date: "2026-12-12",
     items: [
@@ -637,7 +613,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
   {
-    id: "v1.0.0-rc.1",
     version: "v1.0.0-rc.1",
     date: "2026-12-12",
     items: [

@@ -9,6 +9,7 @@ import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { downloadFile } from "../../lib/download";
 import {
+  MAX_PREVIEW_ROWS,
   type MigrationDirection,
   type MigrationKind,
   type MigrationPreviewResult,
@@ -18,7 +19,6 @@ import {
   serializeMigrationOutput,
 } from "./format-migrator";
 
-const MAX_PREVIEW_ROWS = 80;
 const GROUP_DEBOUNCE_MS = 150;
 
 function downloadJsonFile(content: string, fileName: string): void {
@@ -27,7 +27,7 @@ function downloadJsonFile(content: string, fileName: string): void {
 }
 
 function MigrationResultPreview({ result, onDownload }: { result: MigrationPreviewResult; onDownload: () => void }) {
-  const visibleDiffs = result.diffs.slice(0, MAX_PREVIEW_ROWS);
+  const exported = result.totalEntries - result.removedInternalEntries.length;
   return (
     <div className="space-y-4 rounded-xl border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,7 +81,7 @@ function MigrationResultPreview({ result, onDownload }: { result: MigrationPrevi
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {visibleDiffs.map((diff) => (
+            {result.diffs.map((diff) => (
               <tr key={diff.index}>
                 <td className="break-all px-3 py-2 text-muted">{diff.beforeName}</td>
                 <td className="break-all px-3 py-2 font-medium text-ink">{diff.afterName}</td>
@@ -91,9 +91,9 @@ function MigrationResultPreview({ result, onDownload }: { result: MigrationPrevi
           </tbody>
         </table>
       </div>
-      {result.diffs.length > MAX_PREVIEW_ROWS ? (
+      {exported > MAX_PREVIEW_ROWS ? (
         <p className="text-xs text-muted">
-          仅预览前 {MAX_PREVIEW_ROWS} 条，下载文件包含全部 {result.diffs.length} 条。
+          仅预览前 {MAX_PREVIEW_ROWS} 条，下载文件包含全部 {exported} 条。
         </p>
       ) : null}
     </div>
@@ -158,24 +158,15 @@ function useMigrationFile() {
 
     const { name } = file;
     setSource({ name, status: "reading" });
-    let text: string;
+    let stage = "读取文件失败：";
     try {
-      text = await file.text();
-    } catch (error) {
-      if (id === selection.current) {
-        setSource({
-          name,
-          status: "failed",
-          error: `读取文件失败：${error instanceof Error ? error.message : String(error)}`,
-        });
-      }
-      return;
-    }
-    if (id !== selection.current) return;
-    try {
+      const text = await file.text();
+      if (id !== selection.current) return;
+      stage = "";
       setSource(text.trim() ? { name, status: "ready", value: parseMigrationSource(text) } : { name, status: "empty" });
     } catch (error) {
-      setSource({ name, status: "failed", error: error instanceof Error ? error.message : String(error) });
+      if (id === selection.current)
+        setSource({ name, status: "failed", error: stage + (error instanceof Error ? error.message : String(error)) });
     }
   }
 
