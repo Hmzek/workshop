@@ -60,7 +60,8 @@ export function useLazyVersionFork(input: {
     // An explicit new version is allowed during review. The frozen source
     // itself must remain read-only for every ordinary save or upload.
     if (manual ? !access.underReview || !canAuthor || archived || access.hiddenPublished : access.readOnly) return null;
-    const scope = captureDraftFlushScope(operation.assets);
+    const scope = captureDraftFlushScope(operation);
+    if (!scope.isCurrent()) return null;
     const saved = workingVersionId ? operation.saved : operation.form;
     const create = async () => {
       const receipt = await sendDraftWrite(projectId, rowVersion, () =>

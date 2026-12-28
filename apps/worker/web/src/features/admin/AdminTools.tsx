@@ -29,6 +29,7 @@ type ManagementSection = (typeof MANAGEMENT_SECTIONS)[number]["id"];
 export function AdminTools({
   canManageRoles,
   currentUserId,
+  accountIsCurrent,
   currentUserRole,
   onError,
   onNotice,
@@ -36,6 +37,7 @@ export function AdminTools({
 }: {
   canManageRoles: boolean;
   currentUserId: string;
+  accountIsCurrent: () => boolean;
   currentUserRole: "member" | "reviewer" | "owner";
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -78,7 +80,7 @@ export function AdminTools({
     });
   }
   const members = useAdminMembers({ onError, onNotice });
-  const recommendationsState = useAdminRecommendations({ onError, onNotice });
+  const recommendationsState = useAdminRecommendations({ currentUserId, accountIsCurrent, onError, onNotice });
   const projects = useAdminProjects({ onError, onNotice });
   const site = useAdminSite({ onError, onNotice });
   const auditState = useAdminAudit();

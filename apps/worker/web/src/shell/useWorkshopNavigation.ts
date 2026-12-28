@@ -1,8 +1,9 @@
-import { type SetStateAction, useCallback, useEffect, useRef } from "react";
+import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { getSessionGeneration } from "../api";
 import { useConfirm } from "../components/ui/confirm-dialog";
 import { type CatalogueQuery, defaultCatalogueQuery } from "../features/catalogue/catalogueQuery";
 import type { DetailExitState } from "../features/projects/useDetailExitState";
+import type { EditorRequest } from "../features/projects/useProjectList";
 import { usePageHistory } from "./usePageHistory";
 import { useWorkshopLayout } from "./useWorkshopLayout";
 
@@ -31,14 +32,15 @@ export function useWorkshopNavigation(
   setNotice: (message: string) => void,
 ) {
   const confirm = useConfirm();
-  const dirty = useRef(false);
+  const dirty = useRef<symbol | null>(null);
   const logoutProgress = useRef<HTMLDialogElement>(null);
   const leavingRef = useRef(false);
   const onDirtyChange = useCallback((value: boolean) => {
-    dirty.current = value;
+    dirty.current = value ? Symbol() : null;
   }, []);
   const confirmLeave = useCallback(async (): Promise<boolean> => {
-    if (!dirty.current) return true;
+    const revision = dirty.current;
+    if (!revision) return true;
     if (leavingRef.current) return false;
     leavingRef.current = true;
     const session = getSessionGeneration();
@@ -52,7 +54,7 @@ export function useWorkshopNavigation(
       });
       // Consent applies to this attempt. A failed logout or aborted traversal
       // must leave the mounted editor's protection in place.
-      return confirmed && session === getSessionGeneration();
+      return confirmed && session === getSessionGeneration() && (!dirty.current || dirty.current === revision);
     } finally {
       leavingRef.current = false;
     }
@@ -76,7 +78,10 @@ export function useWorkshopNavigation(
       tone: "danger",
       dedupeKey: "catalogue-detail-exit",
     })
-      .then((ok) => ok && session === getSessionGeneration() && readDetailExitState() !== "saving")
+      .then((ok) => {
+        const latest = readDetailExitState();
+        return ok && session === getSessionGeneration() && (latest === "clean" || latest === state);
+      })
       .finally(() => {
         confirming.current = false;
       });
@@ -93,8 +98,24 @@ export function useWorkshopNavigation(
 
   // Browser traversal must not silently tear down another modal (for
   // example, a preview, a sign-in prompt or a collection being edited).
-  const covered = () =>
-    logoutProgress.current?.open || Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)'));
+  const covered = useCallback(
+    () =>
+      logoutProgress.current?.open ||
+      Boolean(document.querySelector('.dialog-surface[data-state="open"]:not(.detail)')),
+    [],
+  );
+  const captureExit = useCallback(() => {
+    const input = dirty.current;
+    const detail = readDetailExitState();
+    return () => {
+      const latest = readDetailExitState();
+      return (
+        !covered() &&
+        (!dirty.current || dirty.current === input) &&
+        (latest === "clean" || (latest !== "saving" && latest === detail))
+      );
+    };
+  }, [readDetailExitState, covered]);
   const { page, setPage, dismiss, onCatalogueReady, restorePublicPage } = usePageHistory(
     standalone &&
       !(
@@ -103,6 +124,7 @@ export function useWorkshopNavigation(
       ),
     initialView(),
     (from, to) => !covered() && canNavigate(from, to.view),
+    captureExit,
   );
   const { view, query, detail } = page;
   const currentPage = useRef(page);
@@ -111,8 +133,14 @@ export function useWorkshopNavigation(
   const navigate = useCallback(
     async (target: WorkshopView, apply?: () => void, approved?: WorkshopPage) => {
       const current = currentPage.current;
+      const session = getSessionGeneration();
       if (target !== current.view || current.detail) {
-        if (!(await canNavigate(current, target, approved)) || currentPage.current !== current) return false;
+        if (
+          !(await canNavigate(current, target, approved)) ||
+          currentPage.current !== current ||
+          session !== getSessionGeneration()
+        )
+          return false;
         setPage((previous) => ({ ...previous, view: target, detail: null }));
       }
       // A destination and its filters belong to the same history entry.
@@ -122,6 +150,22 @@ export function useWorkshopNavigation(
     [canNavigate, setPage],
   );
   const setView: Navigate = navigate;
+  const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
+  const session = getSessionGeneration();
+  useEffect(() => {
+    if (editorRequest && (view !== "projects" || editorRequest.session !== session)) setEditorRequest(null);
+  }, [editorRequest, session, view]);
+
+  function openAuthorProject(id: string, tab: EditorRequest["tab"] = "release") {
+    // A creation receipt cannot supersede an in-progress leave confirmation.
+    if (leavingRef.current || session !== getSessionGeneration()) return Promise.resolve(false);
+    return setView("projects", () => setEditorRequest({ id, tab, session }));
+  }
+
+  function consumeEditorRequest(target: EditorRequest) {
+    setEditorRequest((current) => (current === target ? null : current));
+  }
+
   async function requestLogout(endSession: () => Promise<boolean>) {
     const from = currentPage.current;
     const approved = dirty.current ? from : undefined;
@@ -153,7 +197,7 @@ export function useWorkshopNavigation(
   const resetAuthView = useCallback(
     (reason?: "revoked") => {
       if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
-      dirty.current = false;
+      dirty.current = null;
       if (reason === "revoked") restorePublicPage();
       else setPage((previous) => ({ ...previous, view: "browse", detail: null }));
     },
@@ -206,13 +250,16 @@ export function useWorkshopNavigation(
     query,
     setQuery,
     setView,
+    editorRequest,
+    openAuthorProject,
+    consumeEditorRequest,
     resetAuthView,
     detail,
     select,
     leaveDetail,
     requestLogout,
     logoutProgress,
-    hasUnsavedChanges: () => dirty.current || readDetailExitState() !== "clean",
+    hasUnsavedChanges: () => !!dirty.current || readDetailExitState() !== "clean",
     onDirtyChange,
   };
 }

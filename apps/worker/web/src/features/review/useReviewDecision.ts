@@ -4,24 +4,10 @@ import { isBlockingFinding, parseCheckReport } from "./check-report";
 import { clearSubmissionSource } from "./source-files";
 import type { useReviewQueue } from "./useReviewQueue";
 
-type ReviewDecisionOptions = Pick<
-  ReturnType<typeof useReviewQueue>,
-  | "detail"
-  | "reason"
-  | "decision"
-  | "setReason"
-  | "setDecision"
-  | "selectedId"
-  | "runReview"
-  | "invalidateDetail"
-  | "advance"
-  | "select"
-  | "retryDecision"
-  | "position"
-  | "loadingQueue"
-  | "polling"
-  | "selectedRef"
-> & { onError: (message: string) => void; onNotice: (message: string) => void };
+type ReviewDecisionOptions = ReturnType<typeof useReviewQueue> & {
+  onError: (message: string) => void;
+  onNotice: (message: string) => void;
+};
 type DecisionConflict = {
   submissionId: string;
   title: string;
@@ -43,8 +29,8 @@ export function useReviewDecision({
   retryDecision,
   position,
   loadingQueue,
-  polling,
-  selectedRef,
+  checking,
+  selected,
   onError,
   onNotice,
 }: ReviewDecisionOptions) {
@@ -65,9 +51,6 @@ export function useReviewDecision({
 
   const routeGate = detail?.submission.routeGate ?? report?.routeGate ?? null;
   const checkFailed = detail?.submission.checkStatus === "failed";
-  // A completed report still owns this poll until its comparison has settled.
-  const checking =
-    polling || detail?.submission.checkStatus === "queued" || detail?.submission.checkStatus === "running";
   /** No usable server gate: the decision has to be recorded as a manual approval. */
   const manualApproval =
     Boolean(detail) &&
@@ -79,13 +62,14 @@ export function useReviewDecision({
   const blockingFindings = (report?.findings ?? []).filter(isBlockingFinding);
   const trimmedReason = reason.trim();
   const canDecide = !loadingQueue && !checking && position > 0 && detail?.submission.status === "pending";
-  const confirmDisabled =
-    !canDecide ||
-    (decision === "reject"
-      ? trimmedReason.length === 0
+  const reasonError = trimmedReason
+    ? null
+    : decision === "reject"
+      ? "拒绝审核必须填写理由。"
       : decision === "approve" && manualApproval
-        ? trimmedReason.length === 0
-        : false);
+        ? "人工批准需要填写说明（至少 1 个字符）。"
+        : null;
+  const confirmDisabled = !canDecide || !!reasonError;
   function openDecision(kind: "approve" | "reject", prefillReason?: string): void {
     if (!canDecide) return;
     const retry = retryDecision.current;
@@ -102,12 +86,8 @@ export function useReviewDecision({
     const currentDecision = decision;
     const currentId = selectedId;
     const sessionGeneration = getSessionGeneration();
-    if (currentDecision === "reject" && !trimmedReason) {
-      onError("拒绝审核必须填写理由。");
-      return;
-    }
-    if (currentDecision === "approve" && manualApproval && trimmedReason.length === 0) {
-      onError("人工批准需要填写说明（至少 1 个字符）。");
+    if (reasonError) {
+      onError(reasonError);
       return;
     }
     await runReview(async (isCurrent) => {
@@ -129,7 +109,7 @@ export function useReviewDecision({
       } catch (value) {
         if (!isCurrent()) return;
         if (value instanceof ApiError && value.status === 409) {
-          if (selectedRef.current !== currentId) return;
+          if (selected.current?.id !== currentId) return;
           retryDecision.current = { kind: currentDecision, versionId: detail.version.id, reason };
           invalidateDetail(currentId);
           setConflict({

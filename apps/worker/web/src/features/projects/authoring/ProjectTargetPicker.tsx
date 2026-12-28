@@ -90,7 +90,7 @@ export function ProjectTargetPicker({
         .projects({ search: trimmed, limit: 8 })
         .then((res) => {
           if (active) {
-            setResults(res.items);
+            setResults(res.data.items);
             setSearchError(null);
           }
         })

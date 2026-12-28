@@ -5,7 +5,6 @@ import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { InstalledWorkspace } from "../features/installed/InstalledWorkspace";
 import type { useInstallation } from "../features/installed/useInstallation";
-import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
 import type { useSubscribedProjects } from "../features/subscriptions/subscriptionUpdates";
 import { formatExceptionDiagnostic } from "../lib/api-errors";
@@ -89,10 +88,12 @@ export function WorkshopWorkspaces({
   view,
   onDirtyChange,
   me,
+  accountIsCurrent,
   canAuthor,
   communityInviteUrl,
-  initialProjectSelection,
-  setInitialProjectSelection,
+  editorRequest,
+  openAuthorProject,
+  consumeEditorRequest,
   initialToolSelection,
   onClearInitialToolSelection,
   onOpenAgentSkill,
@@ -117,10 +118,12 @@ export function WorkshopWorkspaces({
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   onDirtyChange: (dirty: boolean) => void;
   me: ReturnType<typeof useWorkshopSession>["me"];
+  accountIsCurrent: ReturnType<typeof useWorkshopSession>["accountIsCurrent"];
   canAuthor: boolean;
   communityInviteUrl?: string | null;
-  initialProjectSelection: { id: string; tab: EditorTabId; nonce: number } | null;
-  setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
+  editorRequest: ReturnType<typeof useWorkshopNavigation>["editorRequest"];
+  openAuthorProject: ReturnType<typeof useWorkshopNavigation>["openAuthorProject"];
+  consumeEditorRequest: ReturnType<typeof useWorkshopNavigation>["consumeEditorRequest"];
   initialToolSelection: { id: string; nonce: number } | null;
   onClearInitialToolSelection: () => void;
   onOpenAgentSkill: () => void;
@@ -169,20 +172,19 @@ export function WorkshopWorkspaces({
       </DeferredView>
     );
   }
-  if (view === "create" && me) {
+  if (view === "create" && me && accountIsCurrent) {
     return (
       <DeferredView key="create" title="新建项目">
         <CreateProject
           key={me.id}
           uploadCoverFile={coverWrites.upload}
           authorId={me.id}
+          accountIsCurrent={accountIsCurrent}
           canAuthor={canAuthor}
           communityInviteUrl={communityInviteUrl}
           onDirtyChange={onDirtyChange}
-          onCreated={(projectId) => {
-            onDirtyChange(false);
-            setInitialProjectSelection({ id: projectId, tab: "release", nonce: Date.now() });
-            void setView("projects");
+          onCreated={(id) => {
+            if (accountIsCurrent()) openAuthorProject(id);
           }}
           onCancel={() => void setView("projects")}
           onOpenAgentSkill={onOpenAgentSkill}
@@ -193,17 +195,16 @@ export function WorkshopWorkspaces({
       </DeferredView>
     );
   }
-  return view === "projects" && me ? (
+  return view === "projects" && me && accountIsCurrent ? (
     <DeferredView key="projects" title="我的项目">
       <MyProjects
+        accountIsCurrent={accountIsCurrent}
         coverWrites={coverWrites}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}
-        initialSelectedId={initialProjectSelection?.id ?? null}
-        initialSelectedTab={initialProjectSelection?.tab}
-        initialSelectedNonce={initialProjectSelection?.nonce}
-        onInitialSelectionConsumed={() => setInitialProjectSelection(null)}
+        initialSelection={editorRequest}
+        onInitialSelectionConsumed={consumeEditorRequest}
         onPublication={onPublication}
         onPendingSubmissionResolved={onPendingSubmissionResolved}
         onCreate={() => void setView("create")}
@@ -217,18 +218,22 @@ export function WorkshopWorkspaces({
     <DeferredView key="subs" title="我的订阅">
       <Subscriptions subscriptions={subscriptions} {...subscriptionInstall} onOpen={onOpenProject} onError={setError} />
     </DeferredView>
-  ) : view === "admin" && reviewer ? (
+  ) : view === "admin" && reviewer && me && accountIsCurrent ? (
     <DeferredView key="admin" title="审核面板">
       <ReviewWorkbench
+        key={me.id}
+        accountIsCurrent={accountIsCurrent}
         onOpenProject={onOpenProjectById}
         onDirtyChange={onDirtyChange}
         onError={setError}
         onNotice={reportSuccess}
       />
     </DeferredView>
-  ) : view === "tools" && reviewer && me ? (
+  ) : view === "tools" && reviewer && me && accountIsCurrent ? (
     <DeferredView key="tools" title="管理工具">
       <AdminTools
+        key={me.id}
+        accountIsCurrent={accountIsCurrent}
         canManageRoles={me.role === "owner"}
         currentUserId={me.id}
         currentUserRole={me.role}

@@ -380,7 +380,7 @@ export function EditorTopBar({
           {actions.kind === "draft" ? (
             <button
               type="button"
-              disabled={actions.saveDisabled}
+              disabled={!hasUnsavedDraftChanges || actions.saveDisabled}
               onClick={onSave}
               className={clsx(
                 "inline-flex h-8 shrink-0 items-center rounded-[7px] border px-3 text-compact font-medium transition-colors disabled:opacity-50 sm:h-9 sm:px-3.5",
@@ -393,10 +393,10 @@ export function EditorTopBar({
             </button>
           ) : null}
 
-          {actions.kind === "new" ? (
+          {actions.kind === "new" || actions.kind === "fork" ? (
             <button
               type="button"
-              disabled={actions.disabled}
+              disabled={actions.kind === "new" ? actions.disabled : actions.saveDisabled}
               onClick={onNewVersion}
               className={EDITOR_PRIMARY_BTN_CLASS}
             >
@@ -412,7 +412,8 @@ export function EditorTopBar({
             >
               创建首个版本
             </button>
-          ) : actions.kind === "draft" ? (
+          ) : null}
+          {actions.kind === "draft" || actions.kind === "fork" ? (
             <button
               type="button"
               disabled={actions.reviewDisabled}

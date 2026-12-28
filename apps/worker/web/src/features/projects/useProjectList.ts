@@ -23,12 +23,13 @@ import type { RecordWithdrawal } from "./authoring/useDraftSubmissionActions";
 import { projectState, publicPublicationSignature } from "./projectList";
 import { afterWithdrawal, reconcileProjectRead, refreshedProjects, verifyProjectWrite } from "./projectRefresh";
 
+export type EditorRequest = { id: string; tab: EditorTabId; session: number };
+
 function useProjectSelection(
   listed: AuthorProject[],
   coverWrites: ReturnType<typeof useCoverWrites>,
-  initialSelectedId: string | null,
-  initialSelectedTab: EditorTabId,
-  initialSelectedNonce: number | undefined,
+  initialSelection: EditorRequest | null,
+  onInitialSelectionConsumed: (request: EditorRequest) => void,
   onError: ReportRequiredError,
   onRead: (draft: AuthorProject) => void,
 ) {
@@ -42,9 +43,8 @@ function useProjectSelection(
   }, []);
   const [dirty, setDirty] = useState(false);
 
-  const initialSelection = useRef(initialSelectedId);
-  const initialSelectionTab = useRef(initialSelectedTab);
-  const lastInitialNonce = useRef<number | undefined>(undefined);
+  const pending = useRef<EditorRequest | null>(null);
+  const consume = useEffectEvent(onInitialSelectionConsumed);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const dirtyRef = useRef(dirty);
@@ -52,7 +52,7 @@ function useProjectSelection(
   const openingRequest = useRef(0);
   const collectionDialogOpen = useRef(false);
   const cancelPendingOpen = useCallback(() => {
-    initialSelection.current = null;
+    pending.current = null;
     openingRequest.current += 1;
   }, []);
   // A later dialog takes priority over both automatic and manual project opens.
@@ -82,24 +82,20 @@ function useProjectSelection(
     [listed, writes, session],
   );
   useEffect(() => {
-    if (collectionDialogOpen.current) return;
-    if (
-      initialSelectedId &&
-      (initialSelectedNonce === undefined || initialSelectedNonce !== lastInitialNonce.current)
-    ) {
+    if (initialSelection) {
       cancelPendingOpen();
-      lastInitialNonce.current = initialSelectedNonce;
-      initialSelection.current = initialSelectedId;
-      initialSelectionTab.current = initialSelectedTab;
+      consume(initialSelection);
+      if (collectionDialogOpen.current) return;
+      pending.current = initialSelection;
     }
-    const targetId = initialSelection.current;
-    if (!targetId) return;
+    if (!pending.current || pending.current.session !== session) return;
+    const { id: targetId, tab } = pending.current;
     const item = items.find((entry) => entry.project.id === targetId);
     if (!item) return;
     const write = writes.get(item.project.id);
     if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
     cancelPendingOpen();
-    const target = { id: item.project.id, tab: initialSelectionTab.current, nonce: openingRequest.current };
+    const target = { id: item.project.id, tab, nonce: openingRequest.current };
     if (selectedIdRef.current && selectedIdRef.current !== item.project.id && dirtyRef.current) {
       void confirm({
         title: "放弃未保存的修改并切换项目？",
@@ -115,7 +111,7 @@ function useProjectSelection(
       return;
     }
     select(target);
-  }, [cancelPendingOpen, confirm, initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
+  }, [cancelPendingOpen, confirm, initialSelection, items, session, writes]);
   function controls(item: AuthorProject) {
     const id = item.project.id;
     const candidate = writes.get(id);
@@ -334,9 +330,7 @@ function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, 
 
 export function useProjectList({
   coverWrites,
-  initialSelectedId,
-  initialSelectedTab = "profile",
-  initialSelectedNonce,
+  initialSelection,
   onError,
   onNotice,
   onPublication,
@@ -346,11 +340,9 @@ export function useProjectList({
   coverWrites: ReturnType<typeof useCoverWrites>;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
-  initialSelectedId?: string | null;
-  initialSelectedTab?: EditorTabId;
-  initialSelectedNonce?: number;
+  initialSelection: EditorRequest | null;
   onPublication: () => void;
-  onInitialSelectionConsumed?: () => void;
+  onInitialSelectionConsumed: (request: EditorRequest) => void;
   onPendingSubmissionResolved?: () => void;
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
@@ -378,9 +370,8 @@ export function useProjectList({
   } = useProjectSelection(
     survivingItems,
     coverWrites,
-    initialSelectedId ?? null,
-    initialSelectedTab,
-    initialSelectedNonce,
+    initialSelection,
+    onInitialSelectionConsumed,
     onError,
     (draft) => {
       void refresh({ confirmed: draft });
@@ -510,20 +501,9 @@ export function useProjectList({
     }
   }
 
-  const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
-  const consumedSelectionNonce = useRef<number | undefined>(undefined);
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useEffect(() => {
-    if (
-      initialSelectedId &&
-      (initialSelectedNonce === undefined || initialSelectedNonce !== consumedSelectionNonce.current)
-    ) {
-      consumedSelectionNonce.current = initialSelectedNonce;
-      consumeInitialSelection();
-    }
-  }, [initialSelectedId, initialSelectedNonce]);
 
   const returned = !selectedId && items.find((item) => item.project.id === returnedId);
   const pendingId =

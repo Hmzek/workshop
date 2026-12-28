@@ -182,28 +182,74 @@ async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, str
   }
 }
 
-// A confirmed write needs a network read, without bypassing the Worker's shared cache.
-async function readPublicSnapshot<T>(
-  path: string,
-  refresh?: (time: number) => void,
-  revalidate = Boolean(refresh),
-  signal?: AbortSignal,
-): Promise<T> {
+type PublicReadOptions = { revalidate?: boolean; signal?: AbortSignal };
+type ProjectFilters = {
+  search?: string;
+  sort?: string;
+  period?: ProjectPeriod;
+  cursor?: string;
+  limit?: number;
+  projectTypes?: readonly ProjectType[];
+  includeContained?: boolean;
+  onlyRecommended?: boolean;
+  authorId?: string;
+  collectionId?: string;
+  tags?: readonly string[];
+};
+
+// The list and its continuation cursors must use exactly the same canonical filters.
+export function projectListPath(params: ProjectFilters) {
+  const tags = [...new Set((params.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
+  if (tags.length > MAX_SELECTED_TAGS) return null;
+  const query = new URLSearchParams();
+  if (params.limit !== undefined && params.limit !== 25) query.set("limit", String(params.limit));
+  if (params.search?.trim()) query.set("search", params.search.trim());
+  if (params.sort && params.sort !== "published") query.set("sort", params.sort);
+  const period = projectPeriodParam(params.sort, params.period);
+  if (period) query.set("period", period);
+  if (params.cursor) query.set("cursor", params.cursor);
+  for (const type of PROJECT_TYPES) {
+    if (params.projectTypes?.includes(type)) query.append("projectType", type);
+  }
+  if (params.includeContained) query.set("includeContained", "true");
+  if (params.onlyRecommended) query.set("onlyRecommended", "true");
+  if (params.authorId?.trim()) query.set("authorId", params.authorId.trim());
+  if (params.collectionId?.trim()) query.set("collectionId", params.collectionId.trim());
+  for (const tag of tags) query.append("tag", tag);
+  query.sort();
+  const search = query.toString();
+  return `/api/v1/projects${search ? `?${search}` : ""}`;
+}
+
+async function publicSnapshot<T>(path: string, { revalidate, signal }: PublicReadOptions = {}) {
   const { data, headers } = await requestJsonWithHeaders<T>(
     path,
     { ...(revalidate ? { cache: "no-cache" } : {}), signal },
     true,
   );
-  if (refresh) {
-    const seconds = Number(/max-age=(\d+)/.exec(headers.get("cache-control") ?? "")?.[1]);
-    if (seconds > 0) refresh(Date.now() + (seconds + 1) * 1000);
-  }
-  return data;
+  const seconds = Number(/max-age=(\d+)/.exec(headers.get("cache-control") ?? "")?.[1]);
+  return { data, freshUntil: seconds > 0 ? Date.now() + (seconds + 1) * 1000 : undefined };
+}
+
+function isRevokedSession(reason: unknown) {
+  return reason instanceof ApiError && reason.status === 401 && reason.code === "unauthorized";
 }
 
 export const api = {
   hasSession: hasSessionToken,
-  me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
+  // Bind both the read and any invalidation to the same credential, even before a storage event.
+  checkSession: (expected?: string, signal?: AbortSignal) => {
+    const headers = authHeaders();
+    const { authorization } = headers;
+    if (!authorization || (expected !== undefined && authorization !== `Bearer ${expected}`)) return null;
+    const generation = getSessionGeneration();
+    return {
+      generation,
+      response: requestJson<MeResponse>("/api/v1/me", { signal, headers }),
+      matches: () => generation === getSessionGeneration() && authorization === authHeaders().authorization,
+      revokeIfConfirmed: (reason: unknown) => (isRevokedSession(reason) ? finishRevokedSession(authorization) : null),
+    };
+  },
   notifications: (
     params: { limit?: number; cursor?: string | null; unreadOnly?: boolean; kinds?: readonly NotificationKind[] } = {},
   ) => {
@@ -242,8 +288,7 @@ export const api = {
   },
   collection: (id: string) => requestJson<CollectionSummary>(`/api/v1/collections/${encode(id)}`, {}, true),
   authorProfile: (id: string) => requestJson<AuthorProfileResponse>(`/api/v1/authors/${encode(id)}`, {}, true),
-  home: (reportFreshUntil?: (time: number) => void, revalidate?: boolean, signal?: AbortSignal) =>
-    readPublicSnapshot<HomeResponse>("/api/v1/home", reportFreshUntil, revalidate, signal),
+  home: (options?: PublicReadOptions) => publicSnapshot<HomeResponse>("/api/v1/home", options),
   projectsByIds: async (ids: string[]): Promise<ProjectBatchResponse> => {
     const normalized = normalizeProjectBatchIds(ids);
     if (normalized.length === 0) return { items: [], missingIds: [] };
@@ -296,50 +341,10 @@ export const api = {
       method: "DELETE",
       headers: { "if-match": String(rowVersion) },
     }),
-  projects: (
-    params: {
-      search?: string;
-      sort?: string;
-      period?: ProjectPeriod;
-      cursor?: string;
-      limit?: number;
-      projectTypes?: readonly ProjectType[];
-      includeContained?: boolean;
-      onlyRecommended?: boolean;
-      authorId?: string;
-      collectionId?: string;
-      tags?: readonly string[];
-    },
-    reportFreshUntil?: (time: number) => void,
-    options?: { revalidate?: boolean; signal?: AbortSignal },
-  ) => {
-    const tags = [...new Set((params.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
-    if (tags.length > MAX_SELECTED_TAGS) {
-      return Promise.reject(new Error(`最多可同时筛选 ${MAX_SELECTED_TAGS} 个标签。`));
-    }
-    const query = new URLSearchParams();
-    if (params.limit !== undefined && params.limit !== 25) query.set("limit", String(params.limit));
-    if (params.search?.trim()) query.set("search", params.search.trim());
-    if (params.sort && params.sort !== "published") query.set("sort", params.sort);
-    const period = projectPeriodParam(params.sort, params.period);
-    if (period) query.set("period", period);
-    if (params.cursor) query.set("cursor", params.cursor);
-    for (const type of PROJECT_TYPES) {
-      if (params.projectTypes?.includes(type)) query.append("projectType", type);
-    }
-    if (params.includeContained) query.set("includeContained", "true");
-    if (params.onlyRecommended) query.set("onlyRecommended", "true");
-    if (params.authorId?.trim()) query.set("authorId", params.authorId.trim());
-    if (params.collectionId?.trim()) query.set("collectionId", params.collectionId.trim());
-    for (const tag of tags) query.append("tag", tag);
-    query.sort();
-    const search = query.toString();
-    return readPublicSnapshot<ProjectListResponse>(
-      `/api/v1/projects${search ? `?${search}` : ""}`,
-      reportFreshUntil,
-      options?.revalidate,
-      options?.signal,
-    );
+  projects: async (params: ProjectFilters, options?: PublicReadOptions) => {
+    const path = projectListPath(params);
+    if (!path) throw new Error(`最多可同时筛选 ${MAX_SELECTED_TAGS} 个标签。`);
+    return publicSnapshot<ProjectListResponse>(path, options);
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
   authorDraftIdentity: (id: string, signal?: AbortSignal) =>
@@ -623,7 +628,7 @@ export const api = {
       await requestJson<void>("/api/v1/sessions/current", { method: "DELETE", signal, headers });
     } catch (reason) {
       // An earlier logout may have succeeded before the browser timed out waiting for its receipt.
-      if (!(reason instanceof ApiError && reason.status === 401 && reason.code === "unauthorized")) throw reason;
+      if (!isRevokedSession(reason)) throw reason;
     }
     if (signal?.aborted || generation !== getSessionGeneration()) return "superseded";
     return finishRevokedSession(headers.authorization);

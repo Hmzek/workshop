@@ -10,7 +10,7 @@ import {
 } from "../../../api";
 import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
-import { hasPendingDraftFiles } from "./draftFlush";
+import { hasPendingDraftChanges } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
 import type { EditorTabId, EditorWriteState } from "./editorState";
 import {
@@ -53,6 +53,7 @@ import { useSavedImage } from "./useSavedImage";
 import { useSubmissionHistory } from "./useSubmissionHistory";
 
 export interface ProjectEditorProps {
+  accountIsCurrent: () => boolean;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   entry: AuthorProject;
@@ -106,6 +107,7 @@ function buildEditorPresentation(input: {
   lock: ReturnType<typeof resolveEditorLockContext>;
   readOnly: boolean;
   allowNewVersion: boolean;
+  offerFork: boolean;
   workingVersionId: string | null;
   form: ProjectForm;
   writeState: EditorWriteState;
@@ -163,6 +165,7 @@ function buildEditorPresentation(input: {
       lock: input.lock,
       readOnly: input.readOnly,
       allowNewVersion: input.allowNewVersion,
+      offerFork: input.offerFork,
       workingVersionId: input.workingVersionId,
       hasProjectType: Boolean(input.form.projectType),
       busy: input.writeState.disabled,
@@ -209,6 +212,7 @@ function useEditorChecksAndBaseline(
     form,
     check: checkPending ? null : check,
     hasPendingContentFiles: assets.pendingKinds.length > 0,
+    pendingRegex: assets.pending.regex,
   });
   const refreshCheck = () => {
     inventory.refresh();
@@ -277,7 +281,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
   const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
   const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
-  const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const coverUrl = useSavedImage(coverSource, api.authorCover);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
@@ -287,6 +290,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
+  const hasUnsavedDraftChanges = hasPendingDraftChanges({ metadataDirty, cover, assets });
+  const offerFork = access.lazyForkEligible && !readOnly && !hasUnsavedDraftChanges;
   const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
     () => readSavedMetadata(savedForm),
     [savedForm],
@@ -320,7 +325,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     workingVersionId,
     rowVersion,
     savedForm,
-    draftDirty: metadataDirty || hasPendingFiles || cover.checking || parsingAssets > 0,
+    draftDirty: hasUnsavedDraftChanges || cover.checking || parsingAssets > 0,
     verifyingCover,
     confirmedReplacement: access.confirmedReplacement,
     setRowVersion,
@@ -343,6 +348,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const worldbookEstimateDirty =
     metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
   const draftWrite = {
+    accountIsCurrent: props.accountIsCurrent,
     entry,
     form,
     saved: savedFormObj,
@@ -383,6 +389,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const actions = useDraftSubmissionActions({
     ...sharedDraftWrite,
+    offerFork,
     metadataFeedback: feedback,
     dirty,
     galleryPending: interactions.galleryPending,
@@ -428,6 +435,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     lock,
     readOnly,
     allowNewVersion: Boolean(props.confirmNewVersion),
+    offerFork,
     workingVersionId,
     form,
     writeState,
@@ -492,7 +500,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     checkPending,
     metadataInvalid,
     checkingFiles,
-    hasUnsavedDraftChanges: metadataDirty || hasPendingFiles,
+    hasUnsavedDraftChanges,
     ...presentation,
   };
 }

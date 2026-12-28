@@ -99,11 +99,8 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     patch.tags.length === 2 && patch.tags.includes("cbz") && !patch.tags.includes("中型"),
     "edit preserves stored custom abbreviations while removing a chosen tag",
   );
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll("button")].some(
-      (button) => button.textContent?.trim() === "保存草稿" && !button.disabled,
-    ),
-  );
+  await editor.getByRole("button", { name: "核对送审", exact: true, disabled: false }).waitFor();
+  assert(await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled(), "no edits left to save");
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
   await page.reload({ waitUntil: "networkidle" });
@@ -494,7 +491,7 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   assert(updated.ok(), "membership can be saved separately");
   const submitted = updated.request().postDataJSON().collectionIds;
   assert(submitted.includes(collectionId) && !submitted.includes(deletedId), "only viable choices submitted");
-  await editor.getByRole("button", { name: "保存草稿", disabled: false }).waitFor();
+  await editor.getByRole("button", { name: "核对送审", exact: true, disabled: false }).waitFor();
   assert(
     await editor.getByRole("button", { name: "保存合集归属" }).isDisabled(),
     "a confirmed membership is no longer dirty",

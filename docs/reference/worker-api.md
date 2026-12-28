@@ -237,7 +237,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | GET `/submissions/:id/files/:kind` | worldbook、regex、start、cover 原始文件；无效 kind 400，文件不存在 404。 |
 | GET `/submissions/:id/diff` | 投稿 diff，不存在 404。 |
 | POST `/submissions/:id/recheck` | 重新排队检查，202；已解决或检查进行中 409。 |
-| POST `/submissions/:id/review` | `adminReviewRequestSchema`，approve 或 reject；拒绝必须有非空理由，客户端 gate 为 `block`、`missing` 或服务端 gate 为 `block` 时批准也必须有非空理由，否则 400。成功 201 `{id,status}`，不存在 404，状态冲突 409。审核界面对人工批准要求至少 8 字说明。 |
+| POST `/submissions/:id/review` | `adminReviewRequestSchema`，approve 或 reject；拒绝必须有非空理由，客户端 gate 为 `block`、`missing` 或服务端 gate 为 `block` 时批准也必须有非空理由，否则 400。成功 201 `{id,status}`，不存在 404，状态冲突 409。审核界面对人工批准要求非空说明，检查失败或无法取得有效服务端门禁时也适用。 |
 | GET `/projects` | `limit`、`cursor`、`search`、`projectType`、`includeDeleted=true`；管理项目列表。 |
 | POST `/projects/:id/restore` | reviewer 或 owner；需 `If-Match: <rowVersion>`；将软删除项目原子恢复为 `deleted_at = NULL` 且强制 `visibility = 'private'`，`row_version` 自增并写审计 `project.restore`。返回 `{ok:true,rowVersion,visibility:"private"}`；未删除 409，版本冲突 412，不存在 404。 |
 | GET `/members` | `limit`、`cursor`；成员列表（含 `bannedAt`、`banReason`）。 |

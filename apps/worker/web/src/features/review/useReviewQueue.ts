@@ -9,8 +9,7 @@ import type {
 import { api, formatUserErrorDetail, subscribeSessionChange } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import { useReviewPolling } from "./useReviewPolling";
-import { useReviewSelection } from "./useReviewSelection";
+import { useReviewTask } from "./useReviewTask";
 
 type QueueCheckStatus = AdminSubmissionListItem["checkStatus"];
 
@@ -68,11 +67,14 @@ function applyDecision(queue: Queue, id: string, decision: "approve" | "reject")
   };
 }
 
-type ReviewQueueOptions = { onError: ReportRequiredError; onNotice: (message: string) => void };
-export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
+type ReviewQueueOptions = {
+  accountIsCurrent: () => boolean;
+  onError: ReportRequiredError;
+  onNotice: (message: string) => void;
+};
+export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQueueOptions) {
   const [queue, setQueue] = useState(emptyQueue);
   const { items, counts, nextCursor, query, continuation } = queue;
-  const [polling, setPolling] = useState(false);
   const [loading, setLoading] = useState<"refresh" | "more" | null>("refresh");
   const [queueError, setQueueError] = useState<UserFacingError | null>(null);
   const { busy, run } = useAsyncAction();
@@ -91,16 +93,15 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   }
 
   const visibleItems = useMemo(() => filterQueueItems(items, query), [items, query]);
-  const selection = useReviewSelection({
+  const selection = useReviewTask({
     syncRow,
     onResolved: () => void refresh(),
     items,
     visibleItems,
-    setPolling,
+    onNotice,
     onError,
   });
-  const { selectedRef, clearSelection, select, selectedId, setDetail, setDiff, setDiffError, invalidateDetail } =
-    selection;
+  const { selected, clearSelection, select, selectedId, invalidateDetail } = selection;
   const position = selectedId ? visibleItems.findIndex((item) => item.id === selectedId) + 1 : 0;
   const leaveHiddenRow = useEffectEvent(() => {
     if (!continuation || continuation.resolvedId !== selectedId) return clearSelection();
@@ -146,7 +147,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
       setQueue((current) => ({ ...current, ...result, continuation: null }));
       // A fresh queue can reflect another reviewer's recheck, even for prefetched rows.
       selection.clearCache();
-      const current = selectedRef.current;
+      const current = selected.current?.id;
       if (current && result.items.some((item) => item.id === current)) void select(current);
       else if (current) clearSelection();
     } catch (value) {
@@ -170,18 +171,23 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     if (nextCursor) await load(nextCursor);
   }
 
+  function runCurrent(task: (isCurrent: () => boolean) => Promise<void>) {
+    if (!accountIsCurrent()) return onError("登录状态已变化，请重新确认。");
+    return run((active) => task(() => active() && accountIsCurrent()));
+  }
+
   function runReview(task: (isCurrent: () => boolean) => Promise<void>) {
     // A concurrent page can include the decision before its receipt or predate it.
     // Accept its rows, but only let the receipt adjust counts for this decision.
     if (pendingPage.current) pendingPage.current.acceptCounts = false;
-    return run(task);
+    return runCurrent(task);
   }
 
   async function recheck(): Promise<void> {
     const { detail } = selection;
-    if (!detail || detail.submission.id !== selectedId) return;
+    if (!detail || detail.submission.id !== selectedId || selection.checking || loading === "refresh") return;
     const id = detail.submission.id;
-    await run(async (isCurrent) => {
+    await runCurrent(async (isCurrent) => {
       invalidateDetail(id);
       try {
         const result = await api.adminRecheck(id);
@@ -189,7 +195,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
           onNotice("已重新排队检查，完成后会自动刷新当前提交。");
         }
       } catch (reason) {
-        if (isCurrent() && selectedRef.current === id) onError(formatUserErrorDetail(reason));
+        if (isCurrent() && selected.current?.id === id) onError(formatUserErrorDetail(reason));
       }
     });
   }
@@ -198,21 +204,10 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     invalidateDetail(currentId);
     setQueue((current) => applyDecision(current, currentId, decision));
   }
-  useReviewPolling({
-    polling,
-    selectedId,
-    selectedRef,
-    setDetail,
-    setDiff,
-    setDiffError,
-    invalidateDetail,
-    syncRow,
-    clearSelection,
-    setPolling,
-    refresh,
-    onError,
-    onNotice,
-  });
+  const loadInitial = useEffectEvent(refresh);
+  useEffect(() => {
+    void loadInitial();
+  }, []);
 
   function snooze(): void {
     if (!selectedId) return;
@@ -229,7 +224,6 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
 
   return {
     ...selection,
-    polling,
     refresh,
     loadingQueue: loading === "refresh",
     counts,

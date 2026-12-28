@@ -43,6 +43,7 @@ export type ConfirmDraftAction = (prompt: ConfirmOptions | (() => Promise<boolea
 // A queued prompt can outlive its editor or the draft it described. Check
 // consent before starting a write, never invalidate a write already in flight.
 export function useDraftConfirmation({
+  accountIsCurrent,
   busy,
   rowVersion,
   entry,
@@ -50,7 +51,7 @@ export function useDraftConfirmation({
   cover,
   form,
   readOnly,
-}: Pick<DraftFlushContext, "entry" | "assets" | "cover" | "form"> & {
+}: Pick<DraftFlushContext, "accountIsCurrent" | "entry" | "assets" | "cover" | "form"> & {
   busy: boolean;
   rowVersion: number;
   readOnly: boolean;
@@ -64,7 +65,7 @@ export function useDraftConfirmation({
   return async (prompt) => {
     const draft = current.current;
     if (draft.busy) return false;
-    const scope = captureDraftFlushScope(assets);
+    const scope = captureDraftFlushScope({ assets, accountIsCurrent });
     const ok = await (typeof prompt === "function" ? prompt() : confirm(prompt));
     return (
       ok &&

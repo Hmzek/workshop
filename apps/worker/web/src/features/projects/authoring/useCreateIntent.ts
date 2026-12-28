@@ -35,10 +35,11 @@ function saveIntent(name: string, key: string | null) {
   }
 }
 
-export function useCreateIntent(authorId: string) {
+export function useCreateIntent(authorId: string, accountIsCurrent: () => boolean) {
   const confirm = useConfirm();
   const storageKey = "cw:create-intent:" + authorId;
   const active = useRef(false);
+  const isCurrent = () => active.current && accountIsCurrent();
   const [uncertain, setUncertain] = useState(() => !!readIntent(storageKey));
   const [message, setMessage] = useState(retryHint);
   useEffect(() => {
@@ -54,16 +55,17 @@ export function useCreateIntent(authorId: string) {
       confirmLabel: "确认另建",
       dedupeKey: "create-intent-restart",
     });
-    if (!ok || !active.current) return;
+    if (!ok || !isCurrent()) return;
     saveIntent(storageKey, null);
     setUncertain(false);
     setMessage(retryHint);
   }
   async function create(payload: Record<string, unknown>) {
+    if (!isCurrent()) return;
     const previous = readIntent(storageKey);
     const key = previous || newId();
     saveIntent(storageKey, key);
-    const current = () => active.current && readIntent(storageKey) === key;
+    const current = () => isCurrent() && readIntent(storageKey) === key;
     try {
       const result = await api.createProject(payload, key);
       if (!current()) return;
@@ -86,5 +88,5 @@ export function useCreateIntent(authorId: string) {
       throw reason;
     }
   }
-  return { create, uncertain, restart, active, message };
+  return { create, uncertain, restart, isCurrent, message };
 }

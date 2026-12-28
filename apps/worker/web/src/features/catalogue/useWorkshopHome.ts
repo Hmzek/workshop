@@ -74,7 +74,7 @@ export function useWorkshopHome(browsing: boolean) {
   const { refresh, onPublication } = usePublicationRefresh(browsing);
   const latestRead = useRef<{
     refresh: PublicRefresh;
-    request: Promise<HomeResponse>;
+    request: ReturnType<typeof api.home>;
     discoveryOnly: boolean;
     returnReadRequested: boolean;
     publicationRead: boolean;
@@ -133,17 +133,9 @@ export function useWorkshopHome(browsing: boolean) {
     const confirmDiscovery = needsFreshDiscovery(returnReadRequested, publicationRead, previous);
     let current = previous;
     if (!current || publicationRead || returnReadRequested) {
-      let reportedDeadline: number | undefined;
       const controller = confirmDiscovery ? new AbortController() : null;
       const timer = controller ? window.setTimeout(() => controller.abort(), 8_000) : undefined;
-      const request = api.home(
-        (time) => {
-          reportedDeadline = time;
-          if (publicationRead) refresh?.(time);
-        },
-        publicationRead || discoveryOnly,
-        controller?.signal,
-      );
+      const request = api.home({ revalidate: publicationRead || discoveryOnly, signal: controller?.signal });
       const read = {
         refresh,
         request,
@@ -155,19 +147,25 @@ export function useWorkshopHome(browsing: boolean) {
         pending: true,
       };
       latestRead.current = read;
-      const settle = () => {
+      const settle = (reportedDeadline?: number) => {
         window.clearTimeout(timer);
         const settledAt = Date.now();
         read.freshUntil = discoveryFreshUntil(settledAt, reportedDeadline);
         read.nextPeriodicRefreshAt = discoveryNextPeriodicRefreshAt(settledAt, read.freshUntil);
         read.pending = false;
       };
-      void request.then(settle, settle);
+      void request.then(
+        ({ freshUntil }) => {
+          if (publicationRead && freshUntil) refresh?.(freshUntil);
+          settle(freshUntil);
+        },
+        () => settle(),
+      );
       current = read;
     }
     const read = current;
     read.request.then(
-      (data) => {
+      ({ data }) => {
         if (!active) return;
         setSnapshot((previous) => {
           // Keep the original home reference so catalog requests and state are unaffected.

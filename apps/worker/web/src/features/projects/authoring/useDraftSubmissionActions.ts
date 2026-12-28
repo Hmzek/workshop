@@ -46,6 +46,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   rowVersion: number;
   busy: boolean;
   readOnly: boolean;
+  offerFork: boolean;
   ensureEditableVersion: (manual?: boolean) => Promise<EditableVersionTarget | null>;
   dirty: boolean;
   galleryPending: boolean;
@@ -86,7 +87,7 @@ function runDraftWrite(
   }
   const versionId: string = resolvedVersionId;
   const id = entry.project.id;
-  const scope = captureDraftFlushScope(assets);
+  const scope = captureDraftFlushScope(options);
   const { session, isCurrent: active, selectionVer } = scope;
   const submit = command.kind === "submit";
   const carriedNotice = writeOpts?.tokenNotice ?? "";
@@ -102,6 +103,7 @@ function runDraftWrite(
   }
 
   async function write() {
+    if (!active()) return;
     const result = await sendDraftWrite(id, before, async () =>
       command.kind === "submit"
         ? api.submitProject(id, versionId, before, command.body)
@@ -168,7 +170,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || assets.parsingAssets > 0) return;
-    const { session, isCurrent } = captureDraftFlushScope(assets);
+    const { session, isCurrent } = captureDraftFlushScope(options);
     setSavingAsset(command.kind);
     setBusy(true);
     let handedOff = false;
@@ -193,7 +195,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function deleteSavedEntry(kind: "worldbook" | "regex" | "start", key: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || dirty) return;
-    const { session, isCurrent } = captureDraftFlushScope(assets);
+    const { session, isCurrent } = captureDraftFlushScope(options);
     setBusy(true);
     let forked = false;
     try {
@@ -263,7 +265,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   async function uploadCover(): Promise<void> {
     const pending = cover.pending;
     if (!pending || !workingVersionId || busy || readOnly) return;
-    const { session, isCurrent } = captureDraftFlushScope(assets);
+    const { session, isCurrent } = captureDraftFlushScope(options);
     setBusy(true);
     let forked = false;
     try {
@@ -302,11 +304,12 @@ async function flushAndSubmit(
   target: EditableVersionTarget,
   submitCommand: DraftCommand,
 ): Promise<void> {
-  const scope = captureDraftFlushScope(options.assets);
+  const scope = captureDraftFlushScope(options);
   options.setBusy(true);
   let submitted = false;
   try {
     submitted = await runRecoverableDraftFlush(options, scope, target, {
+      submitAfterSave: true,
       reject: options.metadataFeedback.reject,
       onComplete: async (result) => {
         await runDraftWrite(options, submitCommand, "已提交审核。", {
@@ -387,16 +390,17 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
 
   async function createVersion(confirmNewVersion?: () => Promise<boolean>): Promise<void> {
     if (busy) return;
-    const { session, isCurrent } = captureDraftFlushScope(assets);
-    if (workingVersionId) {
-      if (!confirmNewVersion || !readOnly || !(await options.confirmDraft(confirmNewVersion)) || !isCurrent()) return;
+    const { session, isCurrent } = captureDraftFlushScope(options);
+    if (workingVersionId && readOnly) {
+      if (!confirmNewVersion || !(await options.confirmDraft(confirmNewVersion)) || !isCurrent()) return;
     } else {
-      if (readOnly || !form.projectType) return;
+      if (readOnly || !form.projectType || (workingVersionId && !options.offerFork)) return;
+      if (assets.parsingAssets > 0 || cover.checking) return;
       if (options.metadataFeedback.first) return options.metadataFeedback.locate();
     }
     setBusy(true);
     try {
-      const target = await ensureEditableVersion(Boolean(workingVersionId));
+      const target = await ensureEditableVersion(readOnly);
       if (!target || !isCurrent()) return;
       const notice = workingVersionId
         ? "已创建新版本，现在可以修改资料与上传文件。"
@@ -443,7 +447,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       onError(fileBlock);
       return;
     }
-    const { session, isCurrent } = captureDraftFlushScope(assets);
+    const { session, isCurrent } = captureDraftFlushScope(options);
     if (assets.pending.worldbook && worldbookEstimateDirty) {
       const ok = await options.confirmDraft({
         title: "继续提交审核？",
@@ -554,10 +558,11 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     if (!pendingWithdraw || busy || bannerBusy) return;
     const { action, submission } = pendingWithdraw;
     if (withdrawalExpired(submission)) return;
-    const scope = captureDraftFlushScope(assets);
+    const scope = captureDraftFlushScope(options);
     const { session, isCurrent } = scope;
     const id = entry.project.id;
     if (
+      !isCurrent() ||
       pendingWithdraw.session !== session ||
       pendingWithdraw.rowVersion !== rowVersion ||
       pendingWithdraw.workingVersionId !== workingVersionId ||

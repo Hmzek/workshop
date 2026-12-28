@@ -137,7 +137,7 @@ export function ProjectExperienceNotes({
   const selected =
     reviewing?.version ?? options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
   const dirty = [...edits.values()].some(isDirty);
-  useReportDetailExitState(reportDetailExitState, "rating", dirty, saving);
+  useReportDetailExitState(reportDetailExitState, "rating", dirty ? edits : null, saving);
   return (
     <section className={RAIL_SECTION_CLASS} aria-label="我的评分">
       <h4 className="m-0 text-compact font-semibold text-ink">我的评分</h4>

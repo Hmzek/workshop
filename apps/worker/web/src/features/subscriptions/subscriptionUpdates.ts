@@ -1,5 +1,5 @@
 import { hasOwn } from "@workshop/domain";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   formatUserErrorDetail,
@@ -7,20 +7,36 @@ import {
   type ReportRequiredError,
   type UserFacingError,
 } from "../../api";
-import { getSessionGeneration } from "../../lib/session";
 
 type PendingWrite = "stay-visible" | "remove-row";
 const EMPTY_WRITES: ReadonlyMap<string, PendingWrite> = new Map();
 const EMPTY_ITEMS: ProjectSummary[] = [];
 
-export type SubscriptionMutations = {
-  pendingWrites: ReadonlyMap<string, PendingWrite>;
-  writeSubscription: (
-    project: ProjectSummary,
-    subscribed: boolean,
-    options?: { hideSubscriptionRow?: boolean },
-  ) => Promise<boolean>;
-};
+export type Relation = "liked" | "subscribed";
+export type ProjectRelations = Pick<
+  ReturnType<typeof useSubscribedProjects>,
+  "pendingWrites" | "pendingLikes" | "writeRelation"
+>;
+export type RelationAccount = { id: string; current: () => boolean };
+
+export function useRelationAccount(userId: string | undefined, matches: (() => boolean) | undefined) {
+  const active = useRef<RelationAccount | null>(null);
+  const account = useMemo(() => {
+    if (!userId || !matches) return null;
+    const owner: RelationAccount = {
+      id: userId,
+      current: () => active.current === owner && matches(),
+    };
+    return owner;
+  }, [userId, matches]);
+  useLayoutEffect(() => {
+    active.current = account;
+    return () => {
+      active.current = null;
+    };
+  }, [account]);
+  return account;
+}
 
 const SUBSCRIPTION_SEEN_STORAGE_PREFIX = "workshop:subscriptions:seen:v1:";
 
@@ -121,12 +137,11 @@ export function unrankedAfterRead(
 }
 
 export function useSubscribedProjects(
-  me: { id: string } | null,
-  refresh: (id: string, confirmedSubscription: boolean) => Promise<void>,
+  account: RelationAccount | null,
+  confirmRelation: (id: string, kind: Relation, enabled: boolean) => void,
   viewedProject?: SubscriptionTrackable | null,
 ) {
-  const userId = me?.id ?? null;
-  const session = getSessionGeneration();
+  const userId = account?.id;
   const [updatedSubscriptionIds, setUpdatedSubscriptionIds] = useState<Set<string>>(() => new Set());
   const seenRef = useRef<Record<string, string> | null>(null);
 
@@ -134,21 +149,21 @@ export function useSubscribedProjects(
   // while that read is pending take precedence over entries in its snapshot.
   const scope = useMemo(
     () => ({
-      userId,
-      session,
+      account,
+      likes: new Map<string, PendingWrite>(),
       writes: new Map<string, PendingWrite>(),
       pending: null as SubscriptionEdit[] | null,
       unranked: new Set<string>(),
     }),
-    [userId, session],
+    [account],
   );
   const [snapshot, setSnapshot] = useState<{ scope: typeof scope; items: ProjectSummary[] } | null>(null);
   const items = snapshot?.scope === scope ? snapshot.items : EMPTY_ITEMS;
   const subscribedIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const [read, setRead] = useState<{ scope: typeof scope; error: UserFacingError | null } | null>(null);
-  const [writes, setWrites] = useState<{ scope: typeof scope; intents: ReadonlyMap<string, PendingWrite> } | null>(
-    null,
-  );
+  type Pending = { scope: typeof scope; intents: ReadonlyMap<string, PendingWrite> } | null;
+  const [writes, setWrites] = useState<Pending>(null);
+  const [likes, setLikes] = useState<Pending>(null);
   const readError = read?.scope === scope ? read.error : null;
   const readStatus = read?.scope !== scope ? "loading" : readError ? "failed" : "ready";
 
@@ -178,10 +193,10 @@ export function useSubscribedProjects(
 
   const loadSubscriptions = useCallback(
     async function readList(reportError?: ReportRequiredError, keepVisible = false) {
-      if (!scope.userId || scope.session !== getSessionGeneration() || scope.pending) return;
+      if (!scope.account?.current() || scope.pending) return;
       const edits: SubscriptionEdit[] = [];
       scope.pending = edits;
-      const current = () => scope.pending === edits && scope.session === getSessionGeneration();
+      const current = () => scope.pending === edits && scope.account?.current();
       if (!keepVisible) setRead(null);
       try {
         const { items } = await api.subscriptions();
@@ -216,7 +231,7 @@ export function useSubscribedProjects(
 
   const markSubscriptionSeen = useCallback(
     (project: SubscriptionTrackable): void => {
-      if (!userId) return;
+      if (!userId || !account?.current()) return;
       const fp = subscriptionFingerprint(project);
       const currentSeen = seenRef.current ?? readSeenSubscriptionVersions(userId) ?? {};
       if (currentSeen[project.id] !== fp) {
@@ -231,11 +246,11 @@ export function useSubscribedProjects(
         return next;
       });
     },
-    [userId],
+    [account, userId],
   );
 
   const markAllSubscriptionsSeen = useCallback((): void => {
-    if (!userId) return;
+    if (!userId || !account?.current()) return;
     const nextSeen: Record<string, string> = {};
     for (const item of items) {
       nextSeen[item.id] = subscriptionFingerprint(item);
@@ -243,7 +258,7 @@ export function useSubscribedProjects(
     seenRef.current = nextSeen;
     writeSeenSubscriptionVersions(userId, nextSeen);
     setUpdatedSubscriptionIds(new Set());
-  }, [items, userId]);
+  }, [account, items, userId]);
 
   useEffect(() => {
     if (viewedProject && subscribedIds.has(viewedProject.id)) {
@@ -253,7 +268,6 @@ export function useSubscribedProjects(
 
   const onSubscriptionChange = useCallback(
     (project: ProjectSummary, subscribed: boolean): void => {
-      if (session !== getSessionGeneration()) return;
       const projectId = project.id;
       const edit = { project, subscribed };
       scope.pending?.push(edit);
@@ -262,7 +276,6 @@ export function useSubscribedProjects(
         scope,
         items: applySubscription(previous?.scope === scope ? previous.items : EMPTY_ITEMS, edit),
       }));
-      void refresh(projectId, subscribed);
       if (subscribed) {
         markSubscriptionSeen(project);
       } else {
@@ -280,42 +293,51 @@ export function useSubscribedProjects(
         });
       }
     },
-    [markSubscriptionSeen, refresh, scope, session, userId],
+    [markSubscriptionSeen, scope, userId],
   );
 
-  const writeSubscription = useCallback<SubscriptionMutations["writeSubscription"]>(
-    async (project, subscribed, { hideSubscriptionRow = false } = {}) => {
+  const writeRelation = useCallback(
+    async (kind: Relation, project: ProjectSummary, enabled: boolean, hideSubscriptionRow = false) => {
       const id = project.id;
-      const current = () => session === getSessionGeneration();
-      if (!userId || !current() || scope.writes.has(id)) return false;
-      // Only the list's own gesture removes its row before confirmation. A detail sheet
-      // may still need its list opener for keyboard focus when it closes mid-request.
-      scope.writes.set(id, !subscribed && hideSubscriptionRow ? "remove-row" : "stay-visible");
-      if (subscribed) scope.unranked.add(id);
-      setWrites({ scope, intents: new Map(scope.writes) });
+      const subscription = kind === "subscribed";
+      const pending = subscription ? scope.writes : scope.likes;
+      if (!account?.current() || pending.has(id)) return false;
+      // A like must never recreate the list's selection or trigger its order check.
+      const publish = () => (subscription ? setWrites : setLikes)({ scope, intents: new Map(pending) });
+      pending.set(id, subscription && !enabled && hideSubscriptionRow ? "remove-row" : "stay-visible");
+      if (subscription && enabled) scope.unranked.add(id);
+      publish();
       try {
-        await api.setSubscription(id, subscribed);
-        if (!current()) return false;
-        onSubscriptionChange(project, subscribed);
+        await (subscription ? api.setSubscription : api.setLike)(id, enabled);
+        if (!account.current()) return false;
+        if (subscription) onSubscriptionChange(project, enabled);
+        confirmRelation(id, kind, enabled);
         return true;
       } catch (reason) {
-        if (subscribed) scope.unranked.delete(id);
-        if (current()) throw reason;
+        if (subscription && enabled) scope.unranked.delete(id);
+        if (account.current()) throw reason;
         return false;
       } finally {
-        scope.writes.delete(id);
-        if (current()) {
-          setWrites({ scope, intents: new Map(scope.writes) });
-          if (takeOrderCheck()) void loadSubscriptions(undefined, true);
+        pending.delete(id);
+        if (account.current()) {
+          publish();
+          if (subscription && takeOrderCheck()) void loadSubscriptions(undefined, true);
         }
       }
     },
-    [onSubscriptionChange, scope, session, userId, takeOrderCheck, loadSubscriptions],
+    [account, confirmRelation, scope, onSubscriptionChange, takeOrderCheck, loadSubscriptions],
+  );
+  const writeSubscription = useCallback(
+    (project: ProjectSummary, enabled: boolean, options?: { hideSubscriptionRow?: boolean }) =>
+      writeRelation("subscribed", project, enabled, options?.hideSubscriptionRow),
+    [writeRelation],
   );
 
   return {
     items,
     pendingWrites: writes?.scope === scope ? writes.intents : EMPTY_WRITES,
+    pendingLikes: likes?.scope === scope ? likes.intents : EMPTY_WRITES,
+    writeRelation,
     writeSubscription,
     subscribedIds,
     updatedSubscriptionIds,

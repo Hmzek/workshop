@@ -301,6 +301,14 @@ export async function loadStartAsset(file: File, projectId?: string | null): Pro
   };
 }
 
+export function mergedRegexText(assets: readonly RegexAsset[]): string {
+  return JSON.stringify(
+    assets.flatMap((asset) => asset.raw),
+    null,
+    2,
+  );
+}
+
 /** Backend stores one regex asset per revision, so multiple files or wrapper containers become one JSON array. */
 export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
   const first = assets[0];
@@ -310,8 +318,7 @@ export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
       ? new File([first.text], first.file.name, { type: "application/json" })
       : first.file;
   }
-  const raw = assets.flatMap((asset) => asset.raw);
-  return new File([JSON.stringify(raw, null, 2)], `merged-regex-${assets.length}-files.json`, {
+  return new File([mergedRegexText(assets)], `merged-regex-${assets.length}-files.json`, {
     type: "application/json",
   });
 }

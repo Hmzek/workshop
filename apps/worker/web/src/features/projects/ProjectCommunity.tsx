@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -13,11 +13,9 @@ import {
 } from "../../api";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
-import { useAsyncAction } from "../../hooks/useAsyncAction";
-import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
-import type { SubscriptionMutations } from "../subscriptions/subscriptionUpdates";
+import type { ProjectRelations, Relation } from "../subscriptions/subscriptionUpdates";
 import {
   DETAIL_ACTION_BTN_CLASS,
   DETAIL_HINT_CLASS,
@@ -80,7 +78,7 @@ export function ProjectCommunity({
   currentUser,
   onLogin,
   onError,
-  subscriptionMutations,
+  relations,
   interactions,
   onDiscordPrompt,
   reportDetailExitState,
@@ -91,7 +89,7 @@ export function ProjectCommunity({
   currentUser?: MeResponse["user"] | null;
   onLogin: () => void;
   onError: ReportRequiredError;
-  subscriptionMutations: SubscriptionMutations;
+  relations: ProjectRelations;
   interactions: ProjectInteractions;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
   reportDetailExitState: ReportDetailExitState;
@@ -100,16 +98,28 @@ export function ProjectCommunity({
   const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
   const {
     interaction,
-    setInteraction,
+    setRecommendation,
     status: interactionStatus,
     error: interactionError,
     reload,
     refresh,
   } = interactions;
   const { canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor, isStaff);
-  const likeAction = useAsyncAction(onError);
-  const subscriptionGuard = useSessionRequestGuard();
-  const subscriptionSaving = subscriptionMutations.pendingWrites.has(project.id);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const current = () => mounted.current && interactions.current?.();
+  function toggle(kind: Relation) {
+    if (!loggedIn) return onLogin();
+    if (!interaction || !current()) return;
+    void relations.writeRelation(kind, project, !interaction[kind]).catch((reason) => {
+      if (current()) onError(formatUserErrorDetail(reason));
+    });
+  }
   const recommendationPending = useRef(false);
   const [editedComment, setEditedComment] = useState<string | null>(null);
   const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
@@ -123,10 +133,15 @@ export function ProjectCommunity({
   const recommendationDirty =
     recommendationComment !== (interaction?.recommendation?.comment ?? "") ||
     (needsDuration && durationDays !== defaultDurationDays);
-  useReportDetailExitState(reportDetailExitState, "recommendation", recommendationDirty, recommendationSaving);
+  useReportDetailExitState(
+    reportDetailExitState,
+    "recommendation",
+    recommendationDirty ? `${durationDays}:${recommendationComment}` : null,
+    recommendationSaving,
+  );
   const saveRecommendation = (remove: boolean): void => {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
-    if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
+    if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current || !current()) return;
     if (!remove && !canRecommend) return;
     const comment = recommendationComment.trim();
     if (!remove && !comment) {
@@ -147,27 +162,28 @@ export function ProjectCommunity({
         remove,
       )
       .then((res) => {
-        setInteraction((value) => ({
-          ...value,
-          recommendation: remove
+        if (!current()) return;
+        setRecommendation(
+          remove
             ? null
             : {
                 projectVersionId,
                 comment,
-                expiresAt: res.expiresAt ?? value.recommendation?.expiresAt ?? null,
+                expiresAt: res.expiresAt ?? interaction.recommendation?.expiresAt ?? null,
               },
-        }));
+        );
         setEditedComment(remove ? "" : comment);
         setDurationDays(defaultDurationDays);
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
       .catch((reason) => {
+        if (!current()) return;
         if (reason instanceof ApiError) {
           const detailReason = (reason.details as { reason?: string } | undefined)?.reason;
           if (reason.status === 403 && detailReason === "subscription_required") {
-            setInteraction((value) => ({ ...value, subscribed: false, recommendationEligible: false }));
+            void refresh(project.id);
             setRecommendationError({
-              message: "订阅作品后即可撰写或更新本版推荐。",
+              message: "提交时需要订阅此作品。这次推荐未保存，请核对订阅状态。",
               detail: null,
               ...(reason.requestId ? { requestId: reason.requestId } : {}),
             });
@@ -220,20 +236,9 @@ export function ProjectCommunity({
             interaction?.liked &&
               "border-rose-400/45 bg-rose-500/15 text-rose-200 [&_svg]:fill-rose-400 [&_svg]:text-rose-400",
           )}
-          disabled={loggedIn && (interaction === null || likeAction.busy)}
+          disabled={loggedIn && (interaction === null || relations.pendingLikes.has(project.id))}
           aria-pressed={loggedIn ? Boolean(interaction?.liked) : undefined}
-          onClick={() => {
-            if (!loggedIn) {
-              onLogin();
-              return;
-            }
-            const next = !interaction?.liked;
-            void likeAction.run(async () => {
-              await api.setLike(project.id, next);
-              setInteraction((value) => ({ ...value, liked: next }));
-              void refresh(project.id);
-            });
-          }}
+          onClick={() => toggle("liked")}
         >
           <Heart aria-hidden="true" fill={interaction?.liked ? "currentColor" : "none"} />
           <span>{interaction?.liked ? "已点赞" : "点赞"}</span>
@@ -245,19 +250,9 @@ export function ProjectCommunity({
             interaction?.subscribed &&
               "border-amber-400/50 bg-amber-400/15 text-amber-200 [&_svg]:fill-amber-400 [&_svg]:text-amber-400",
           )}
-          disabled={loggedIn && (interaction === null || subscriptionSaving)}
+          disabled={loggedIn && (interaction === null || relations.pendingWrites.has(project.id))}
           aria-pressed={loggedIn ? Boolean(interaction?.subscribed) : undefined}
-          onClick={() => {
-            if (!loggedIn) {
-              onLogin();
-              return;
-            }
-            const next = !interaction?.subscribed;
-            const request = subscriptionGuard.begin();
-            void subscriptionMutations.writeSubscription(project, next).catch((reason) => {
-              if (request.isCurrent()) onError(formatUserErrorDetail(reason));
-            });
-          }}
+          onClick={() => toggle("subscribed")}
         >
           <Bookmark aria-hidden="true" fill={interaction?.subscribed ? "currentColor" : "none"} />
           <span>{interaction?.subscribed ? "已订阅" : "订阅"}</span>

@@ -17,11 +17,10 @@ import { useInstallation } from "./features/installed/useInstallation";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
-import type { EditorTabId } from "./features/projects/authoring/editorState";
 import { useDetailExitState } from "./features/projects/useDetailExitState";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
-import { useSubscribedProjects } from "./features/subscriptions/subscriptionUpdates";
+import { useRelationAccount, useSubscribedProjects } from "./features/subscriptions/subscriptionUpdates";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
@@ -162,11 +161,6 @@ function withManualContent(
 }
 
 function WorkshopApp() {
-  const [initialProjectSelection, setInitialProjectSelection] = useState<{
-    id: string;
-    tab: EditorTabId;
-    nonce: number;
-  } | null>(null);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
@@ -195,6 +189,7 @@ function WorkshopApp() {
   const { openExternalUrl, bindHostBridge, openLink } = useExternalUrlOpener(setNotice);
   const {
     me,
+    accountIsCurrent,
     canAuthor,
     unreadNotificationsCount,
     unreadNotificationsByKind,
@@ -253,14 +248,16 @@ function WorkshopApp() {
   });
   const { selected, openProject } = detail;
   const published = usePublishedDetail(isBanned ? undefined : selected?.id, selected?.initial);
+  const relationAccount = useRelationAccount(isBanned ? undefined : me?.id, accountIsCurrent);
   const interactions = useProjectInteractions(
-    me ? published.detail?.id : undefined,
+    published.detail?.id,
     published.detail?.publishedVersionId,
     catalogue.updateCounts,
+    relationAccount,
   );
   const subscriptions = useSubscribedProjects(
-    isBanned ? null : me,
-    interactions.refresh,
+    relationAccount,
+    interactions.confirmRelation,
     published.detail ?? selected?.summary ?? null,
   );
   useHomeErrorSync(home, setError);
@@ -286,7 +283,7 @@ function WorkshopApp() {
       reviewer,
       detail,
       setView,
-      setInitialProjectSelection,
+      openAuthorProject: nav.openAuthorProject,
       setNotice,
       readDetailExitState,
     });
@@ -417,10 +414,12 @@ function WorkshopApp() {
               view={view}
               onDirtyChange={onDirtyChange}
               me={me}
+              accountIsCurrent={accountIsCurrent}
               canAuthor={canAuthor}
               communityInviteUrl={communityInviteUrl}
-              initialProjectSelection={initialProjectSelection}
-              setInitialProjectSelection={setInitialProjectSelection}
+              editorRequest={nav.editorRequest}
+              openAuthorProject={nav.openAuthorProject}
+              consumeEditorRequest={nav.consumeEditorRequest}
               initialToolSelection={agentTools.initialToolSelection}
               onClearInitialToolSelection={agentTools.clearInitialToolSelection}
               onOpenAgentSkill={agentTools.openAgentSkillTool}
@@ -478,7 +477,7 @@ function WorkshopApp() {
                 onLogin={login}
                 installedWorldbook={installation.installedWorldbook(selected.id)}
                 onError={setError}
-                subscriptionMutations={subscriptions}
+                relations={subscriptions}
                 installationScan={host.context?.installationScan ?? null}
                 loggedIn={Boolean(me)}
                 currentUser={me}

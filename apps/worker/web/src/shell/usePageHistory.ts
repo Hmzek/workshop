@@ -44,6 +44,7 @@ export function usePageHistory(
   standalone: boolean,
   initialView: WorkshopView,
   checkExit: (from: WorkshopPage, to: WorkshopPage) => boolean | Promise<boolean>,
+  captureExit: () => () => boolean,
 ) {
   const [page, updatePage] = useState<WorkshopPage>(() =>
     standalone && initialView === "browse"
@@ -55,9 +56,10 @@ export function usePageHistory(
   const catalogue = useRef<Visit | null>(null);
   const active = useRef<WorkshopPage | null>(null);
   const restoring = useRef<(() => void) | null>(null);
-  const approved = useRef<{ index: number; session: number } | null>(null);
+  const approved = useRef<{ index: number; session: number; from: WorkshopPage; valid: () => boolean } | null>(null);
   const replace = useRef(false);
   const overlayTop = useRef(0);
+  const interaction = useRef(0);
   const pending = useRef<{ page: WorkshopPage; visit: Visit } | null>(null);
   const onCatalogueReady = useCallback<CatalogueReady>(
     (pages, loadMissing) => {
@@ -65,7 +67,9 @@ export function usePageHistory(
       if (target?.page === page) {
         const { visit } = target;
         const card = visit.card ?? (visit.anchor?.kind === "card" ? visit.anchor.id : undefined);
-        const current = () => active.current === page && visit.session === getSessionGeneration();
+        const at = interaction.current;
+        const current = () =>
+          active.current === page && visit.session === getSessionGeneration() && at === interaction.current;
         if (card && current() && pages < visit.pages && loadMissing(card)) return;
         pending.current = null;
         restore(visit, current);
@@ -172,16 +176,20 @@ export function usePageHistory(
       next.query = visit.query;
       if (next.detail && visit.overlay) next.detail.direct = false;
     }
-    const allow = (approved.current?.index === index && approved.current.session === session) || checkExit(page, next);
+    // Revalidate at the actual pop too. A save or another surface may have appeared during history.go.
+    const pass = approved.current;
+    const allow =
+      pass?.index === index ? pass.from === page && pass.session === session && pass.valid() : checkExit(page, next);
     approved.current = null;
     if (allow !== true) {
       // popstate fires after traversal. Restore the current entry before
       // asking, without inserting a duplicate or destroying Forward.
+      const valid = captureExit();
       restoring.current = () => {
         if (!allow) return;
         void allow.then((ok) => {
-          if (!ok || active.current !== page || session !== getSessionGeneration()) return;
-          approved.current = { index, session };
+          if (!ok || active.current !== page || session !== getSessionGeneration() || !valid()) return;
+          approved.current = { index, session, from: page, valid };
           history.go(delta);
         });
       };
@@ -213,6 +221,7 @@ export function usePageHistory(
     }
     // A reader acting on the newly visible list takes precedence over a late return.
     const cancelRestore = () => {
+      interaction.current++;
       pending.current = null;
     };
     const interactions = ["pointerdown", "keydown", "wheel"];
@@ -238,15 +247,15 @@ export function usePageHistory(
       background?.session === session &&
       background.view === active.current?.view
     ) {
-      if (approved.current === null) {
-        approved.current = { index: index - 1, session };
+      if (approved.current === null && active.current) {
+        approved.current = { index: index - 1, session, from: active.current, valid: captureExit() };
         history.back();
       }
       return;
     }
     replace.current = true;
     setPage((current) => ({ ...current, detail: null }));
-  }, [standalone, setPage]);
+  }, [standalone, setPage, captureExit]);
 
   const restorePublicPage = useCallback(() => {
     // Losing access replaces the current workspace without extending the history stack.

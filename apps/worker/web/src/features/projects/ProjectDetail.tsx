@@ -45,7 +45,7 @@ import {
   type InstallState,
 } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
-import type { SubscriptionMutations } from "../subscriptions/subscriptionUpdates";
+import type { ProjectRelations } from "../subscriptions/subscriptionUpdates";
 import {
   contentKindBadgeClass,
   DETAIL_ACTION_BTN_CLASS,
@@ -415,7 +415,7 @@ export function ProjectDetail({
   onProjectType,
   onLogin,
   onError,
-  subscriptionMutations,
+  relations,
   interactions,
   loggedIn,
   currentUser,
@@ -433,7 +433,7 @@ export function ProjectDetail({
   onProjectType: (type: ProjectType) => void;
   onLogin: () => void;
   onError: ReportRequiredError;
-  subscriptionMutations: SubscriptionMutations;
+  relations: ProjectRelations;
   interactions: ProjectInteractions;
   loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
@@ -645,13 +645,14 @@ export function ProjectDetail({
               ) : null}
 
               <ProjectCommunity
+                key={detail.publishedVersionId}
                 project={project}
                 discordThreadUrl={detail.discordThreadUrl}
                 loggedIn={loggedIn}
                 currentUser={currentUser}
                 onLogin={onLogin}
                 onError={onError}
-                subscriptionMutations={subscriptionMutations}
+                relations={relations}
                 interactions={interactions}
                 reportDetailExitState={reportDetailExitState}
                 onDiscordPrompt={onDiscordPrompt}

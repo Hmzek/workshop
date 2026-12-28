@@ -93,11 +93,13 @@ function useStableCallback<Args extends unknown[], Result>(fn: (...args: Args) =
 }
 
 export function ReviewWorkbench({
+  accountIsCurrent,
   onError,
   onNotice,
   onOpenProject,
   onDirtyChange,
 }: {
+  accountIsCurrent: () => boolean;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
@@ -117,12 +119,12 @@ export function ReviewWorkbench({
       .myRecommendations()
       .then(
         (data) => {
-          if (!req.isCurrent()) return;
+          if (!req.isCurrent() || !accountIsCurrent()) return;
           setMyRecs(data);
           setMyRecsError(null);
         },
         (reason) => {
-          if (!req.isCurrent()) return;
+          if (!req.isCurrent() || !accountIsCurrent()) return;
           const formatted = withErrorPrefix("加载我的编辑推荐失败：", reason);
           setMyRecsError(formatted);
           onError(formatted);
@@ -137,28 +139,28 @@ export function ReviewWorkbench({
     loadInitial();
   }, []);
   const withdrawRec = (item: MyRecommendationsResponse["items"][number]) => {
-    if (withdrawingId) return;
+    if (withdrawingId || !accountIsCurrent()) return;
     const req = withdrawGuard.begin();
     setWithdrawingId(item.id);
     void api
       .playerRecommendation(item.projectId, { projectVersionId: item.projectVersionId }, true)
       .then(
         () => {
-          if (!req.isCurrent()) return;
+          if (!req.isCurrent() || !accountIsCurrent()) return;
           myRecsGuard.invalidate();
           setLoadingMyRecs(false);
           setMyRecs((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.id !== item.id) } : prev));
           onNotice("编辑推荐已撤回。");
         },
         (reason) => {
-          if (req.isCurrent()) onError(withErrorPrefix("撤回失败：", reason));
+          if (req.isCurrent() && accountIsCurrent()) onError(withErrorPrefix("撤回失败：", reason));
         },
       )
       .finally(() => {
         if (req.isCurrent()) setWithdrawingId(null);
       });
   };
-  const queue = useReviewQueue({ onError, onNotice });
+  const queue = useReviewQueue({ onError, onNotice, accountIsCurrent });
   const decisionState = useReviewDecision({ ...queue, onError, onNotice });
   const evidence = useReviewEvidence({ ...queue, ...decisionState, onError, onNotice });
   const {

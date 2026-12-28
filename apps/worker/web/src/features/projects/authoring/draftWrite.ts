@@ -100,7 +100,7 @@ export async function readDraft(id: string) {
 // Submitting freezes a version permanently (even after withdrawal), so the
 // project-scoped history for its exact ID is stronger evidence than a title,
 // a newer working pointer or a timestamp from this browser.
-async function historicalSubmission(original: AuthorProject, versionId: string, label: string) {
+async function historicalSubmission(original: AuthorProject, versionId: string) {
   const { items } = await api.authorSubmissions(original.project.id);
   const record = items.find((item) => item.versionId === versionId);
   if (
@@ -119,11 +119,7 @@ async function historicalSubmission(original: AuthorProject, versionId: string, 
           ? "，已退回"
           : "";
   return {
-    history:
-      (label ? "版本「" + label + "」" : "刚才的版本") +
-      "已送审" +
-      outcome +
-      "。项目已有新版。请返回「我的项目」刷新后查看，无需重复送审。",
+    history: `刚才的版本已送审${outcome}。项目已有新版。请返回「我的项目」刷新后查看，无需重复送审。`,
   };
 }
 
@@ -240,7 +236,7 @@ async function readBack(
   if (!versionId) return "changed";
   if (draft.workingVersionId !== versionId) {
     if (command.kind === "submit" && draft.workingVersionId && draft.rowVersion > before)
-      return historicalSubmission(original, versionId, saved.versionLabel);
+      return historicalSubmission(original, versionId);
     return "changed";
   }
   if (draft.rowVersion === before) return "unchanged";
@@ -289,6 +285,7 @@ export function recoverDraftWrite(
     coverUrl: string | null;
     onConfirmed: (draft: AuthorProject) => Promise<void>;
     retry?: () => Promise<void>;
+    continuation?: string;
   },
 ) {
   const { entry, setRecovery, setBusy, onError } = context;
@@ -305,7 +302,7 @@ export function recoverDraftWrite(
       verifyLabel: "核对" + subject,
       resumeOnly: !retry,
       retryLabel,
-      message,
+      message: message + (request.continuation ?? ""),
       verify,
       retry: unchanged ? () => run(true) : undefined,
     });

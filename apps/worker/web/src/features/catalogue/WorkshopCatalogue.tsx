@@ -294,7 +294,7 @@ export function WorkshopCatalogue({
     loadingMore,
     loadMoreError,
     listError,
-    loadedQuery,
+    loaded,
     queryKey,
     projects,
     setListRetry,
@@ -416,7 +416,7 @@ export function WorkshopCatalogue({
     <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
         {...scope}
-        total={loadedQuery === queryKey ? total : null}
+        total={loaded ? total : null}
         onSelectAuthor={setAuthor}
         onSelectCollection={setCollection}
         onClearScope={() => {
@@ -520,7 +520,7 @@ export function WorkshopCatalogue({
           <p className="list-range m-0 text-sm leading-[1.55] text-muted max-sm:text-xs" tabIndex={-1}>
             {listLoading ? (
               "加载中…"
-            ) : loadedQuery !== queryKey ? (
+            ) : !loaded ? (
               "加载失败"
             ) : projects.length === 0 ? (
               `共 ${total} 个项目`
@@ -584,7 +584,7 @@ export function WorkshopCatalogue({
         />
       </div>
 
-      {!listLoading && loadedQuery !== queryKey ? (
+      {!listLoading && !loaded ? (
         <LoadErrorPanel
           className="mx-auto my-9 w-[min(480px,100%)]"
           title="作品目录加载失败"
@@ -603,7 +603,7 @@ export function WorkshopCatalogue({
         {listLoading ? (
           <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 6 : 8} />
         ) : (
-          (loadedQuery === queryKey ? projects : []).map((project) => {
+          (loaded ? projects : []).map((project) => {
             const isAuthor = me?.id === project.author.id;
             const canHide = canHideProject(project, me);
             return (
@@ -640,7 +640,7 @@ export function WorkshopCatalogue({
         ) : null}
       </div>
 
-      {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
+      {!listLoading && loaded && projects.length === 0 ? (
         <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted">
           <p className="m-0 text-base text-ink">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
           <p className="mb-2 mt-0 text-sm text-dim">
@@ -657,13 +657,13 @@ export function WorkshopCatalogue({
       ) : null}
 
       <CatalogueLoadMoreFooter
-        visible={!listLoading && loadedQuery === queryKey && projects.length > 0}
+        visible={!listLoading && loaded && projects.length > 0}
         loadedCount={projects.length}
         total={total}
         nextCursor={nextCursor}
         loadingMore={loadingMore || refreshingPublications}
         loadMoreError={loadMoreError}
-        onLoadMore={loadMore}
+        onLoadMore={loadMoreError && !nextCursor ? () => setListRetry((value) => value + 1) : loadMore}
       />
 
       <CatalogueUpdateNotice

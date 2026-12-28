@@ -20,6 +20,7 @@ import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
 
 export interface DraftFlushContext extends DraftSource {
+  accountIsCurrent: () => boolean;
   form: ProjectForm;
   coverUrl: string | null;
   savedEstimateForm: ProjectForm["authorTokenEstimate"];
@@ -61,14 +62,10 @@ export function readbackTokenNotice(
   return keys.some((key) => !hasOwn(entries, key)) ? "有些逐条 Token 标注未保留，请检查当前草稿的逐条标注。" : "";
 }
 
-export function hasPendingDraftFiles(options: Pick<DraftFlushContext, "cover" | "assets">): boolean {
-  return Boolean(options.cover.pending) || options.assets.pendingKinds.length > 0;
-}
-
 export function hasPendingDraftChanges(
   options: Pick<DraftFlushContext, "cover" | "metadataDirty" | "assets">,
 ): boolean {
-  return options.metadataDirty || hasPendingDraftFiles(options);
+  return options.metadataDirty || Boolean(options.cover.pending) || options.assets.pendingKinds.length > 0;
 }
 
 function pendingAssetQueue({ pending, pendingKinds }: DraftFlushContext["assets"]) {
@@ -88,13 +85,16 @@ export type DraftFlushOperation = DraftFlushContext & {
   onNotice: (message: string) => void;
 };
 
-export function captureDraftFlushScope(assets: DraftFlushContext["assets"]) {
+export function captureDraftFlushScope({
+  assets,
+  accountIsCurrent,
+}: Pick<DraftFlushContext, "assets" | "accountIsCurrent">) {
   const session = getSessionGeneration();
   const generation = assets.assetGeneration.current;
   return {
     session,
     selectionVer: assets.selectionVersion.current,
-    isCurrent: () => session === getSessionGeneration() && generation === assets.assetGeneration.current,
+    isCurrent: () => accountIsCurrent() && generation === assets.assetGeneration.current,
   };
 }
 
@@ -124,12 +124,12 @@ export async function runRecoverableDraftFlush(
   scope: ReturnType<typeof captureDraftFlushScope>,
   target: { versionId: string; rowVersion: number; forked: boolean },
   {
-    patchMetadataWhenIdle,
+    submitAfterSave,
     reject,
     onComplete,
     onNoResult,
   }: {
-    patchMetadataWhenIdle?: boolean;
+    submitAfterSave?: boolean;
     reject: (cause: unknown) => boolean;
     onComplete: (result: DraftFlushResult, finalReadback: AuthorProject | undefined) => Promise<void>;
     onNoResult?: () => void;
@@ -197,7 +197,7 @@ export async function runRecoverableDraftFlush(
   }
 
   async function saveMetadata() {
-    if (!operation.metadataDirty && !(patchMetadataWhenIdle && !hasPendingDraftFiles(operation))) return true;
+    if (!operation.metadataDirty) return true;
     const patch =
       assets.pending.worldbook && operation.worldbookEstimateDirty
         ? { ...effective, authorTokenEstimate: operation.savedEstimateForm }
@@ -272,8 +272,16 @@ export async function runRecoverableDraftFlush(
       } catch (error) {
         if (!isCurrent()) return false;
         if (!outcomeUnknown(error)) throw error;
+        const moreFiles = index + 1 < queue.length;
         recoverDraftWrite(operation, scope, {
           command,
+          continuation: submitAfterSave
+            ? moreFiles
+              ? "确认已上传后会继续上传剩余文件并送审。"
+              : "确认已上传后会继续送审。"
+            : moreFiles
+              ? "确认已上传后会继续上传剩余文件。"
+              : "",
           versionId,
           before,
           saved,

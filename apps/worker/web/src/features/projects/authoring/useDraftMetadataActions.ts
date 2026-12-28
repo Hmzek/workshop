@@ -4,7 +4,7 @@ import {
   captureDraftFlushScope,
   type DraftFlushOperation,
   type DraftFlushResult,
-  hasPendingDraftFiles,
+  hasPendingDraftChanges,
   runRecoverableDraftFlush,
 } from "./draftFlush";
 import type { EditableVersionTarget } from "./lazyVersionFork";
@@ -40,7 +40,6 @@ export function useDraftMetadataActions(
   const {
     entry,
     form,
-    metadataDirty,
     previousEstimate,
     worldbookEstimateDirty,
     workingVersionId,
@@ -63,6 +62,7 @@ export function useDraftMetadataActions(
   );
   async function save(): Promise<void> {
     if (busy || !workingVersionId || readOnly || assets.parsingAssets > 0 || cover.checking) return;
+    if (!hasPendingDraftChanges(options)) return;
     if (!form.projectType) {
       onError("请选择主要分类后再保存。");
       return;
@@ -75,7 +75,7 @@ export function useDraftMetadataActions(
         return;
       }
     }
-    const scope = captureDraftFlushScope(assets);
+    const scope = captureDraftFlushScope(options);
     const { session, isCurrent } = scope;
     if (assets.pending.worldbook && worldbookEstimateDirty) {
       const ok = await options.confirmDraft({
@@ -102,13 +102,7 @@ export function useDraftMetadataActions(
         onNotice(written);
         return onRefresh({ written, id: entry.project.id, versionId: target.versionId, rowVersion, isCurrent });
       };
-      if (target.forked && !metadataDirty && !hasPendingDraftFiles({ cover, assets })) {
-        assets.setSubmitNotice(null);
-        await saved("已创建新版本草稿。", target.rowVersion);
-        return;
-      }
       await runRecoverableDraftFlush(options, scope, target, {
-        patchMetadataWhenIdle: !target.forked,
         reject: feedback.reject,
         onNoResult: () => void onRefresh().catch(() => undefined),
         onComplete: async (result, finalReadback) => {

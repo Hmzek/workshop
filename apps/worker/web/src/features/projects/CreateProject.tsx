@@ -1,7 +1,6 @@
 import { Bot, KeyRound } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { formatUserError, getSessionGeneration } from "../../api";
-import { useConfirm } from "../../components/ui/confirm-dialog";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { formatUserError } from "../../api";
 import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
@@ -63,6 +62,7 @@ const emptyForm: ProjectForm = {
 
 export function CreateProject({
   authorId,
+  accountIsCurrent,
   uploadCoverFile,
   canAuthor = true,
   communityInviteUrl,
@@ -75,6 +75,7 @@ export function CreateProject({
   onDirtyChange,
 }: {
   authorId: string;
+  accountIsCurrent: () => boolean;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
@@ -86,12 +87,11 @@ export function CreateProject({
   onNotice: (message: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<CreateTabId>("profile");
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
+  const creating = useRef(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLElement | null>(null);
   const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
   const focusNonceRef = useRef(0);
@@ -103,27 +103,11 @@ export function CreateProject({
     issue: RequirementIssue;
   } | null>(null);
   const cover = usePendingImage();
-  const intent = useCreateIntent(authorId);
-  const readOnly = busy || !canAuthor;
+  const intent = useCreateIntent(authorId, accountIsCurrent);
+  const readOnly = busy || !!createdId || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
-  useReportDirtyState(dirty || busy, onDirtyChange);
-
-  async function cancel(): Promise<void> {
-    if (busy) return;
-    if (dirty) {
-      const ok = await confirm({
-        title: "放弃新建项目？",
-        description: "新项目资料尚未保存，离开后已填写的内容会丢失。",
-        confirmLabel: "放弃并返回",
-        tone: "danger",
-        dedupeKey: "create-project-cancel",
-      });
-      if (!ok || busyRef.current) return;
-    }
-    onDirtyChange(false);
-    onCancel();
-  }
+  useReportDirtyState(!createdId && (dirty || busy), onDirtyChange);
 
   const summaryCount = countCodePoints(form.summary);
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
@@ -172,10 +156,10 @@ export function CreateProject({
     !feedback.first;
 
   async function create(): Promise<void> {
-    if (!canSubmit) return;
+    if (!canSubmit || creating.current || !intent.isCurrent()) return;
+    creating.current = true;
     setBusy(true);
-    const session = getSessionGeneration();
-    const active = () => intent.active.current && session === getSessionGeneration();
+    const active = intent.isCurrent;
     try {
       const created = await intent.create(metadataPayload({ ...form, title: form.title.trim() }));
       if (!created || !active()) return;
@@ -189,8 +173,6 @@ export function CreateProject({
           if (!active()) return;
           cover.clear();
           onNotice("草稿与封面已创建，可直接在此上传世界书、正则与开局设定。");
-          onCreated(created.project.id);
-          return;
         } catch (coverError) {
           if (!active()) return;
           onError(
@@ -198,19 +180,25 @@ export function CreateProject({
               ? "草稿已创建，封面上传结果尚未确认。请先在编辑页核对封面，避免重复上传。"
               : `草稿已创建，但封面上传失败，请在编辑页重试：${formatUserError(coverError)}`,
           );
-          onCreated(created.project.id);
-          return;
         }
+      } else {
+        onNotice("草稿已创建，可直接在此上传世界书、正则与开局设定。");
       }
-      onNotice("草稿已创建，可直接在此上传世界书、正则与开局设定。");
-      onCreated(created.project.id);
+      setCreatedId(created.project.id);
     } catch (reason) {
       if (!active()) return;
       if (!feedback.reject(reason)) onError(formatUserError(reason));
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   }
+
+  // The creation receipt clears this form's dirty state before requesting navigation.
+  const openCreated = useEffectEvent(onCreated);
+  useEffect(() => {
+    if (createdId) openCreated(createdId);
+  }, [createdId]);
 
   function selectTab(id: CreateTabId): void {
     setActiveTab(id);
@@ -262,16 +250,16 @@ export function CreateProject({
         headerRef={topBarRef}
         title={form.title.trim() || "新建项目"}
         backDisabled={busy}
-        onBack={() => void cancel()}
+        onBack={onCancel}
         subtitle="草稿不会公开 · 创建后即可上传世界书、正则与开局设定"
         titleMeta={
           <>
             <span role="status" className="sr-only">
-              {status.text}
+              {createdId ? "草稿已创建" : status.text}
             </span>
             <AuthoringStatusPill
               tone={status.tone}
-              text={status.text}
+              text={createdId ? "草稿已创建" : status.text}
               error={status.isError}
               onLocate={
                 status.jump || status.useFeedbackLocate
@@ -284,11 +272,11 @@ export function CreateProject({
         actions={
           <button
             type="button"
-            onClick={() => void create()}
-            disabled={!canSubmit}
+            onClick={() => (createdId ? onCreated(createdId) : void create())}
+            disabled={!createdId && !canSubmit}
             className={EDITOR_PRIMARY_BTN_CLASS}
           >
-            {busy ? "创建中…" : intent.uncertain ? "重试创建" : "创建草稿"}
+            {createdId ? "打开已建草稿" : busy ? "创建中…" : intent.uncertain ? "重试创建" : "创建草稿"}
           </button>
         }
         mobileTabs={

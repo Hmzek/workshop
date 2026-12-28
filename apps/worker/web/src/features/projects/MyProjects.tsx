@@ -17,24 +17,22 @@ import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { CollectionsManager } from "../collections/CollectionsManager";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import type { EditorTabId } from "./authoring/editorState";
 import type { useCoverWrites } from "./authoring/useCoverWrites";
 import { ProjectEditor } from "./ProjectEditor";
 import { countProjects, filterProjects, type Progress, type Visibility } from "./projectList";
-import { useProjectList } from "./useProjectList";
+import { type EditorRequest, useProjectList } from "./useProjectList";
 
 export function MyProjects({
   coverWrites,
   canAuthor = true,
   communityInviteUrl,
   onCreate,
+  accountIsCurrent,
   onOpenAgentSkill,
   onPreview,
   onError,
   onNotice,
-  initialSelectedId,
-  initialSelectedTab = "profile",
-  initialSelectedNonce,
+  initialSelection,
   onDirtyChange,
   onPublication,
   onInitialSelectionConsumed,
@@ -44,16 +42,15 @@ export function MyProjects({
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreate: () => void;
+  accountIsCurrent: () => boolean;
   onOpenAgentSkill?: () => void;
   onPreview?: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
-  initialSelectedId?: string | null;
-  initialSelectedTab?: EditorTabId;
-  initialSelectedNonce?: number;
+  initialSelection: EditorRequest | null;
   onDirtyChange: (dirty: boolean) => void;
   onPublication: () => void;
-  onInitialSelectionConsumed?: () => void;
+  onInitialSelectionConsumed: (request: EditorRequest) => void;
   onPendingSubmissionResolved?: () => void;
 }) {
   const confirm = useConfirm();
@@ -87,9 +84,7 @@ export function MyProjects({
     recordWithdrawal,
   } = useProjectList({
     coverWrites,
-    initialSelectedId,
-    initialSelectedTab,
-    initialSelectedNonce,
+    initialSelection,
     onError,
     onNotice,
     onPublication,
@@ -166,6 +161,7 @@ export function MyProjects({
           data-editor-workspace="true"
         >
           <ProjectEditor
+            accountIsCurrent={accountIsCurrent}
             key={`${selected.project.id}:${reloadedEditor?.projectId === selected.project.id ? reloadedEditor.serial : 0}`}
             canAuthor={canAuthor}
             communityInviteUrl={communityInviteUrl}

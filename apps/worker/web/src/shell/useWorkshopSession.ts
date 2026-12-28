@@ -1,6 +1,5 @@
 import { type MutableRefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
-  ApiError,
   api,
   formatUserErrorDetail,
   getSessionGeneration,
@@ -124,7 +123,8 @@ async function executeOAuthFlow({
 }
 
 export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExternalUrl }: WorkshopSessionOptions) {
-  const [account, setAccount] = useState<MeResponse | null>(null);
+  const [verified, setAccount] = useState<(MeResponse & { generation: number; matches: () => boolean }) | null>(null);
+  const account = verified?.generation === getSessionGeneration() ? verified : null;
   const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
   const [authInviteHint, setAuthInviteHint] = useState(false);
   const [loginFallback, setLoginFallback] = useState<string | null>(null);
@@ -152,30 +152,29 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
   const pendingPolicyUser = account && !account.user.banned && !account.policy.accepted ? account.user : null;
   const policyState: UserPolicyState | null = account?.policy ?? null;
 
-  async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean; token: string }): Promise<void> {
+  // Only a missing or conclusively expired startup session may resume a pending device login.
+  async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean; token: string }): Promise<boolean> {
     const request = accountRequest.begin();
-    if (!api.hasSession(attempt?.token)) {
+    const check = api.checkSession(attempt?.token, attempt?.signal);
+    if (!check) {
       if (attempt) setLoginError({ message: STORAGE_ERROR, detail: null });
       setAccount(null);
-      return;
+      return !attempt;
     }
-    const generation = getSessionGeneration();
+    const { generation, matches } = check;
     function stillCurrent(): boolean {
       if (!request.isCurrent() || attempt?.signal.aborted) return false;
-      // Clearing site data outside the app does not advance the in-memory generation.
-      if (attempt && !api.hasSession(attempt.token)) {
-        setAccount(null);
-        setLoginError({ message: "登录状态已变化，请重新登录。", detail: null });
-        return false;
-      }
-      return true;
+      if (matches()) return true;
+      setAccount(null);
+      setSessionError({ message: "登录状态已变化，请重新确认。", detail: null });
+      return false;
     }
     setSessionError(null);
     try {
-      const value = await api.me(attempt?.signal);
-      if (!stillCurrent()) return;
+      const value = await check.response;
+      if (!stillCurrent()) return false;
       setLoginError(null);
-      setAccount(value);
+      setAccount({ ...value, generation, matches: account?.matches() ? account.matches : matches });
       if (!value.user.banned && !value.policy.accepted && (attempt || promptedGeneration.current !== generation)) {
         promptedGeneration.current = generation;
         setPolicyDialogOpen(true);
@@ -183,15 +182,18 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
         setNotice("登录成功。");
       }
     } catch (reason) {
-      if (!stillCurrent()) return;
-      if (reason instanceof ApiError && reason.status === 401) {
-        setSessionToken(null);
-        setAccount(null);
-        if (attempt) setLoginError(formatUserErrorDetail(reason));
-      } else {
+      if (!stillCurrent()) return false;
+      const result = check.revokeIfConfirmed(reason);
+      if (!result) {
         setSessionError(withErrorPrefix("无法恢复登录状态：", reason));
+      } else if (result !== "superseded") {
+        setAccount(null);
+        if (result === "storage-unverified") setSessionError({ message: STORAGE_ERROR, detail: null });
+        else if (attempt) setLoginError(formatUserErrorDetail(reason));
+        return result === "cleared";
       }
     }
+    return false;
   }
 
   const onSessionChange = useEffectEvent((external: boolean) => {
@@ -278,12 +280,13 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
   }
 
   const boot = useEffectEvent(async (signal: AbortSignal) => {
-    await refreshMe();
+    const mayResume = await refreshMe();
     if (signal.aborted || !embedded) return;
     if (api.hasSession()) {
       forgetDeviceLogin(resumeDeviceLogin());
       return;
     }
+    if (!mayResume) return;
     const pending = resumeDeviceLogin((message) => setLoginError({ message, detail: null }));
     if (pending) startLogin(pending);
   });
@@ -356,6 +359,7 @@ export function useWorkshopSession({ embedded, setNotice, resetAuthView, openExt
 
   return {
     me,
+    accountIsCurrent: account?.matches,
     canAuthor,
     unreadNotificationsCount: account?.unreadNotificationsCount ?? 0,
     unreadNotificationsByKind: account?.unreadNotificationsByKind,

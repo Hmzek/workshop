@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getSessionGeneration, type ProjectSummary } from "../api";
 import type { NotificationAction } from "../features/notifications/notificationModel";
 import { useInboxNotifications } from "../features/notifications/useInboxNotifications";
-import type { EditorTabId } from "../features/projects/authoring/editorState";
 import type { DetailExitState } from "../features/projects/useDetailExitState";
 import type { ProjectNavigation } from "./useProjectNavigation";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
@@ -16,7 +15,7 @@ export function useInboxNavigation({
   reviewer,
   detail,
   setView,
-  setInitialProjectSelection,
+  openAuthorProject,
   setNotice,
   readDetailExitState,
 }: {
@@ -27,7 +26,7 @@ export function useInboxNavigation({
   reviewer: boolean;
   detail: ProjectNavigation;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
-  setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
+  openAuthorProject: ReturnType<typeof useWorkshopNavigation>["openAuthorProject"];
   setNotice: (message: string | null) => void;
   readDetailExitState: () => DetailExitState;
 }) {
@@ -53,21 +52,10 @@ export function useInboxNavigation({
       setPolicyCompletedSeq(0);
     }
   }, [me]);
-  const selectionNonceRef = useRef(0);
   const setInboxOpenSafe = (open: boolean) => {
     detail.cancelLookup();
     setInboxOpen(open);
   };
-
-  const openAuthorProject = useCallback(
-    async (projectId: string, tab: EditorTabId = "release"): Promise<boolean> => {
-      if (!(await setView("projects"))) return false;
-      selectionNonceRef.current += 1;
-      setInitialProjectSelection({ id: projectId, tab, nonce: selectionNonceRef.current });
-      return true;
-    },
-    [setInitialProjectSelection, setView],
-  );
 
   const editProject = (project: ProjectSummary) => {
     void openAuthorProject(project.id, "profile");

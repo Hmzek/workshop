@@ -384,6 +384,7 @@ export function Subscriptions({
                   <button
                     type="button"
                     className={WS_BTN}
+                    disabled={pendingWrites.has(project.id)}
                     onClick={() =>
                       void writeSubscription(project, false, { hideSubscriptionRow: true }).catch((reason) =>
                         onError(formatUserError(reason)),

@@ -80,12 +80,13 @@ export type EditorActions =
   | { kind: "none" }
   | { kind: "new"; disabled: boolean }
   | { kind: "first"; disabled: boolean; missingProjectType: boolean }
-  | { kind: "draft"; saveDisabled: boolean; reviewDisabled: boolean };
+  | { kind: "draft" | "fork"; saveDisabled: boolean; reviewDisabled: boolean };
 
 export function editorActions(input: {
   lock: Pick<EditorLockContext, "canAuthor" | "archived" | "hiddenPublished">;
   readOnly: boolean;
   allowNewVersion: boolean;
+  offerFork?: boolean;
   workingVersionId: string | null;
   hasProjectType: boolean;
   busy: boolean;
@@ -108,7 +109,7 @@ export function editorActions(input: {
   // Review can explain invalid metadata even when saving is disabled, but waits for pending local checks.
   const baseDisabled = input.busy || input.checkingFiles;
   return {
-    kind: "draft",
+    kind: input.offerFork ? "fork" : "draft",
     saveDisabled: baseDisabled || input.metadataInvalid,
     reviewDisabled: baseDisabled || Boolean(input.checkPending),
   };

@@ -1,6 +1,7 @@
 import type { CheckerFile, CheckerReport } from "@workshop/content";
 import { evaluateServerBudgetUsage } from "@workshop/content/policy-utils";
 import {
+  areContentFilesIdentical,
   type BaselineExemptionResult,
   CONTENT_CARRIER_KINDS,
   type ContentFileSnapshot,
@@ -24,6 +25,7 @@ import {
 import { analyzeProjectCodeInWorker, isCheckerAbortError } from "../../../lib/checkerWorkerClient";
 import { inspectFormMetadata, type ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
+import { mergedRegexText, type RegexAsset } from "./preview";
 
 interface BaselineCacheEntry {
   files: ContentFileSnapshot[];
@@ -151,6 +153,7 @@ export function usePublishedBaseline(input: {
   form: ProjectForm;
   check: LocalCheck | null;
   hasPendingContentFiles: boolean;
+  pendingRegex: readonly RegexAsset[] | null;
 }): PublishedBaselineState {
   const {
     projectId,
@@ -161,6 +164,7 @@ export function usePublishedBaseline(input: {
     form,
     check,
     hasPendingContentFiles,
+    pendingRegex,
   } = input;
 
   const session = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
@@ -267,7 +271,7 @@ export function usePublishedBaseline(input: {
   const contentExemption = useMemo((): BaselineExemptionResult | null => {
     if (!needsExemptionCheck || !publishedBaseline || !check) return null;
     if (!isUnforkedSameFiles && !cachedEntry) return null;
-    return evaluatorRef.current!({
+    const result = evaluatorRef.current!({
       currentFiles: check.files,
       currentWorldbookContext: {
         projectType: currentProjectType ?? publishedBaseline.projectType,
@@ -284,7 +288,19 @@ export function usePublishedBaseline(input: {
       isUnforkedSameFiles,
       baselineCacheEntry: cachedEntry,
     });
+    // Findings refer to individual files, but the server checks one ordered regex array.
+    // Only retain a prediction if the entire upload also matches the published content.
+    if (result.eligible && pendingRegex && pendingRegex.length > 1) {
+      const files = check.files
+        .filter((file) => file.type !== "regex")
+        .map((file) => ({ kind: file.type as ProjectEntryKind, text: file.text }));
+      files.push({ kind: "regex", text: mergedRegexText(pendingRegex) });
+      if (!cachedEntry || !areContentFilesIdentical({ currentFiles: files, baselineFiles: cachedEntry.files }))
+        return null;
+    }
+    return result;
   }, [
+    pendingRegex,
     needsExemptionCheck,
     publishedBaseline,
     check,

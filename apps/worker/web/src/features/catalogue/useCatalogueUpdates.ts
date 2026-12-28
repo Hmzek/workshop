@@ -32,7 +32,7 @@ export function useCatalogueUpdates({
   apply,
 }: {
   current: CatalogueFirstPage | null;
-  read: (signal: AbortSignal, reportFreshUntil: (deadline: number) => void) => Promise<ProjectListResponse>;
+  read: (signal: AbortSignal) => Promise<{ data: ProjectListResponse; freshUntil?: number }>;
   canReplace: () => boolean;
   canApplyQuietly: () => boolean;
   apply: (candidate: Candidate) => void;
@@ -81,11 +81,8 @@ export function useCatalogueUpdates({
         timedOut = true;
         controller.abort();
       }, TIMEOUT_MS);
-      let freshUntil = 0;
       try {
-        const result = await readPage(controller.signal, (value) => {
-          freshUntil = value;
-        });
+        const { data: result, freshUntil = 0 } = await readPage(controller.signal);
         if (!active || !isCurrent(basis) || controller.signal.aborted || document.visibilityState !== "visible") return;
         // A successful check doesn't have to replace the snapshot (or change its cursor).
         const checkedAt = Date.now();
