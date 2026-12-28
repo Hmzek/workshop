@@ -1,6 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { AdminSubmissionDetail, AdminSubmissionListItem, SubmissionDiff } from "../../api";
 import { api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../api";
+
+import { parseCheckReport } from "./check-report";
 
 type Comparison = { diff: SubmissionDiff; error: null } | { diff: null; error: string };
 type Bundle = { detail: AdminSubmissionDetail; comparison: Comparison };
@@ -40,6 +42,8 @@ type ReviewTaskOptions = {
 export function useReviewTask({ syncRow, onResolved, items, visibleItems, onError, onNotice }: ReviewTaskOptions) {
   const [pane, setPane] = useState<Pane | null>(null);
   const open = pane?.kind === "open" ? pane : null;
+  const detail = open?.detail ?? null;
+  const report = useMemo(() => (detail ? parseCheckReport(detail.submission.checkReport) : null), [detail]);
   const selectedId = pane?.task.id ?? null;
   const watch = open?.watching ? open.task : null;
   const selected = useRef<Task | null>(null);
@@ -75,7 +79,7 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
   }
 
   function prefetch(id: string) {
-    if (!slots.current.has(id)) void Promise.resolve(loadDetail(id)).catch(() => undefined);
+    if (id) void Promise.resolve(loadDetail(id)).catch(() => undefined);
   }
 
   function clearSelection() {
@@ -280,7 +284,8 @@ export function useReviewTask({ syncRow, onResolved, items, visibleItems, onErro
     moveSelection,
     clearCache: () => slots.current.clear(),
     invalidateDetail: (id: string) => slots.current.delete(id),
-    detail: open?.detail ?? null,
+    detail,
+    report,
     diff: open?.comparison?.diff ?? null,
     diffError: open?.comparison?.error ?? null,
     reloadDiff: async () => (open?.comparison?.error ? loadComparison(open.task, open.detail, false) : undefined),

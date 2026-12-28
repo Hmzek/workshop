@@ -153,8 +153,8 @@ export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQu
     } catch (value) {
       if (!req.isCurrent()) return;
       const formatted = formatUserErrorDetail(value);
-      if (!cursor) setQueueError(formatted);
-      onError(formatted);
+      if (cursor) onError(formatted);
+      else setQueueError(formatted);
     } finally {
       if (req.isCurrent()) {
         pendingPage.current = null;

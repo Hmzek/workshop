@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, api, formatUserError, getSessionGeneration } from "../../api";
-import { isBlockingFinding, parseCheckReport } from "./check-report";
+import { isBlockingFinding } from "./check-report";
 import { clearSubmissionSource } from "./source-files";
 import type { useReviewQueue } from "./useReviewQueue";
 
@@ -17,6 +17,7 @@ type DecisionConflict = {
 
 export function useReviewDecision({
   detail,
+  report,
   reason,
   decision,
   setReason,
@@ -44,11 +45,6 @@ export function useReviewDecision({
     conflict?.session === getSessionGeneration() && (selectedId === null || selectedId === conflict.submissionId)
       ? conflict
       : null;
-  const report = useMemo(() => {
-    if (!detail) return null;
-    return parseCheckReport(detail.submission.checkReport);
-  }, [detail]);
-
   const routeGate = detail?.submission.routeGate ?? report?.routeGate ?? null;
   const checkFailed = detail?.submission.checkStatus === "failed";
   /** No usable server gate: the decision has to be recorded as a manual approval. */

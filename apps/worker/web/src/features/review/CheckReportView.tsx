@@ -259,9 +259,9 @@ function FindingGroupBlock({
 }
 
 /** Blocking-first findings workspace shared by local browser checks and server reports. */
-export function ReviewFindingsPanel({ submissionId, report }: { submissionId: string; report: CheckReport }) {
-  const blockingFindings = report.findings.filter(isBlockingFinding);
-  const advisoryFindings = report.findings.filter(
+export function ReviewFindingsPanel({ submissionId, findings }: { submissionId: string; findings: CheckFinding[] }) {
+  const blockingFindings = findings.filter(isBlockingFinding);
+  const advisoryFindings = findings.filter(
     (item) => !isBlockingFinding(item) && (item.severity === "warn" || item.severity === "hint"),
   );
   const defaultTab: FindingsFilterTab =
@@ -270,9 +270,9 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
   const [source, setSource] = useState<OpenSource | null>(null);
 
   const visibleFindings =
-    filter === "blocking" ? blockingFindings : filter === "advisory" ? advisoryFindings : report.findings;
+    filter === "blocking" ? blockingFindings : filter === "advisory" ? advisoryFindings : findings;
   const groups = groupFindings(visibleFindings);
-  const links = summarizeExternalLinks(report);
+  const links = summarizeExternalLinks(findings);
 
   const tabs: ReadonlyArray<{
     id: FindingsFilterTab;
@@ -282,7 +282,7 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
   }> = [
     { id: "blocking", label: "阻断项", count: blockingFindings.length, tone: "danger" },
     { id: "advisory", label: "警告与提示", count: advisoryFindings.length, tone: "warning" },
-    { id: "all", label: "全部", count: report.findings.length, tone: "neutral" },
+    { id: "all", label: "全部", count: findings.length, tone: "neutral" },
   ];
   const { tabProps, panelProps } = useTabs(tabs, filter, (id) => {
     setFilter(id);
@@ -530,7 +530,7 @@ export const CheckReportSection = memo(function CheckReportSection({
             </section>
           ) : null}
 
-          <ReviewFindingsPanel key={`server:${submissionId}`} submissionId={submissionId} report={report} />
+          <ReviewFindingsPanel key={`server:${submissionId}`} submissionId={submissionId} findings={report.findings} />
 
           {report.removedFindings.length ? (
             <LazyDetails
