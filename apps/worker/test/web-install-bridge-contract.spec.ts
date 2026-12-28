@@ -185,6 +185,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function bridgeReplies(replies: Record<string, unknown>) {
+  return setupBridgeHarness({
+    onPostMessage: ({ payload }, dispatch, hostSource) => {
+      const type = String(payload.type);
+      dispatch({
+        origin: HOST_ORIGIN,
+        source: hostSource,
+        data: {
+          type: `${type}-result`,
+          requestId: payload.requestId,
+          ok: true,
+          result: replies[type],
+        },
+      });
+    },
+  });
+}
 describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
   it("accepts a full tavern-client InstallScan wire payload and preserves legacy omission compatibility", async () => {
     const fullScan = wireClone(makeFullScan());
@@ -540,21 +557,7 @@ describe("cw:repair-ambiguous, cw:convert-legacy, and cw:cancel-install contract
       "cw:convert-legacy": { converted: 3, skipped: 0 },
       "cw:cancel-install": { cancelled: true },
     };
-    const { bridge, sent } = setupBridgeHarness({
-      onPostMessage: ({ payload }, dispatch, hostSource) => {
-        const type = String(payload.type);
-        dispatch({
-          origin: HOST_ORIGIN,
-          source: hostSource,
-          data: {
-            type: `${type}-result`,
-            requestId: payload.requestId,
-            ok: true,
-            result: replies[type],
-          },
-        });
-      },
-    });
+    const { bridge, sent } = bridgeReplies(replies);
     try {
       await expect(bridge.repairAmbiguous(["命定之诗"], ["rebuild-index:命定之诗"])).resolves.toEqual({
         repaired: 2,
@@ -617,21 +620,7 @@ describe("cw:manual-* protocol contracts", () => {
       "cw:manual-associate": wireClone({ association: validAssociation }),
       "cw:manual-unlink": { removed: true },
     };
-    const { bridge, sent } = setupBridgeHarness({
-      onPostMessage: ({ payload }, dispatch, hostSource) => {
-        const type = String(payload.type);
-        dispatch({
-          origin: HOST_ORIGIN,
-          source: hostSource,
-          data: {
-            type: `${type}-result`,
-            requestId: payload.requestId,
-            ok: true,
-            result: replies[type],
-          },
-        });
-      },
-    });
+    const { bridge, sent } = bridgeReplies(replies);
     try {
       await expect(
         bridge.findManual({ projectId: "proj-1", title: "示例模组", scope: { kind: "worldbook", name: "命定之诗" } }),
@@ -1020,15 +1009,18 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
 
   it("rejects malformed conflictPlan/conflictCandidates/conflictReport while keeping omitted legacy payloads valid", async () => {
     const validScan = wireClone(makeFullScan());
+    const legacy = {
+      previewId: "pv-legacy",
+      instanceId: "inst-1",
+      action: "install",
+      instance: null,
+      target: { worldbook: "扩展书", character: null },
+      playerChanges: [],
+      changes: [],
+    };
     const badPreviews = [
       {
         previewId: "pv-bad-1",
-        instanceId: "inst-1",
-        action: "install",
-        instance: null,
-        target: { worldbook: "扩展书", character: null },
-        playerChanges: [],
-        changes: [],
         conflictPlan: [
           {
             ruleIndex: 0,
@@ -1042,68 +1034,28 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
       },
       {
         previewId: "pv-bad-2",
-        instanceId: "inst-1",
-        action: "install",
-        instance: null,
-        target: { worldbook: "扩展书", character: null },
-        playerChanges: [],
-        changes: [],
         conflictCandidates: [{ location: "", uid: 1, entryName: "空书名" }],
       },
       {
         previewId: "pv-bad-3",
-        instanceId: "inst-1",
-        action: "install",
-        instance: null,
-        target: { worldbook: "扩展书", character: null },
-        playerChanges: [],
-        changes: [],
         conflictCandidates: [{ entryKind: "regex", location: "主角.png", regexId: "", entryName: "空正则ID" }],
       },
     ];
-    let step = 0;
-    const { bridge } = setupBridgeHarness({
-      timeoutMs: 100,
-      onPostMessage: ({ payload }, emit, trustedHost) => {
-        if (payload.type === "cw:preview-install") {
-          const result =
-            step < badPreviews.length
-              ? badPreviews[step++]
-              : {
-                  previewId: "pv-legacy",
-                  instanceId: "inst-1",
-                  action: "install",
-                  instance: null,
-                  target: { worldbook: "扩展书", character: null },
-                  playerChanges: [],
-                  changes: [],
-                };
-          emit({
-            origin: HOST_ORIGIN,
-            source: trustedHost,
-            data: { type: "cw:preview-install-result", requestId: payload.requestId, ok: true, result },
-          });
-        } else if (payload.type === "cw:confirm-install") {
-          const result =
-            payload.previewId === "pv-bad-confirm"
-              ? { instanceId: "inst-1", action: "install", scan: validScan, conflictReport: "not-an-array" }
-              : { instanceId: "inst-1", action: "install", scan: validScan };
-          emit({
-            origin: HOST_ORIGIN,
-            source: trustedHost,
-            data: { type: "cw:confirm-install-result", requestId: payload.requestId, ok: true, result },
-          });
-        }
-      },
-    });
+    const replies: Record<string, unknown> = {};
+    const { bridge } = bridgeReplies(replies);
     try {
-      await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
-      await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
-      await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      for (const invalid of badPreviews) {
+        replies["cw:preview-install"] = { ...legacy, ...invalid };
+        await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      }
+      replies["cw:preview-install"] = legacy;
+      const confirmed = { instanceId: "inst-1", action: "install", scan: validScan };
+      replies["cw:confirm-install"] = confirmed;
       const legacyPreview = await bridge.preview({ action: "install" } as InstallIntent);
       expect(legacyPreview.conflictPlan).toBeUndefined();
       const legacyConfirmed = await bridge.confirm("pv-legacy");
       expect(legacyConfirmed.conflictReport).toBeUndefined();
+      replies["cw:confirm-install"] = { ...confirmed, conflictReport: "not-an-array" };
       await expect(bridge.confirm("pv-bad-confirm")).rejects.toBeInstanceOf(UncertainInstallError);
     } finally {
       bridge.dispose();

@@ -584,6 +584,34 @@ async function checkScreenshotBuild({ browser, check, base, observePage }, bundl
   });
 }
 
+async function uploadBatchBook(api, projectId, versionId, rowVersion, title, bodyText) {
+  const worldbook = JSON.stringify({ entries: [{ uid: 1, comment: title, key: [title], content: bodyText }] });
+  const upload = await api(
+    `/api/v1/projects/${projectId}/versions/${versionId}/files/worldbook`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: worldbook,
+    },
+    tokens.author,
+  );
+  assert.equal(upload.response.status, 200, `upload ${title}: ${upload.body}`);
+  return JSON.parse(upload.body).rowVersion;
+}
+
+async function submitBatchBook(api, projectId, versionId, rowVersion, title) {
+  const submit = await api(
+    `/api/v1/projects/${projectId}/versions/${versionId}/submit`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: JSON.stringify({ gate: "pass" }),
+    },
+    tokens.author,
+  );
+  assert.equal(submit.response.status, 201, `submit ${title}: ${submit.body}`);
+}
+
 async function publishBatchFixtureProject(api, title, bodyText) {
   const created = await api(
     "/api/v1/projects",
@@ -602,18 +630,14 @@ async function publishBatchFixtureProject(api, title, bodyText) {
   );
   assert.equal(created.response.status, 201, `create ${title}: ${created.body}`);
   const project = JSON.parse(created.body);
-  const worldbook = JSON.stringify({ entries: [{ uid: 1, comment: title, key: [title], content: bodyText }] });
-  const upload = await api(
-    `/api/v1/projects/${project.project.id}/versions/${project.workingVersionId}/files/worldbook`,
-    {
-      method: "PUT",
-      headers: { "content-type": "application/json", "if-match": String(project.rowVersion) },
-      body: worldbook,
-    },
-    tokens.author,
+  const rowVersion = await uploadBatchBook(
+    api,
+    project.project.id,
+    project.workingVersionId,
+    project.rowVersion,
+    title,
+    bodyText,
   );
-  assert.equal(upload.response.status, 200, `upload ${title}: ${upload.body}`);
-  let rowVersion = JSON.parse(upload.body).rowVersion;
   const visibility = await api(
     `/api/v1/projects/${project.project.id}/visibility`,
     {
@@ -624,17 +648,13 @@ async function publishBatchFixtureProject(api, title, bodyText) {
     tokens.author,
   );
   assert.equal(visibility.response.status, 200, `visibility ${title}: ${visibility.body}`);
-  rowVersion = JSON.parse(visibility.body).rowVersion;
-  const submit = await api(
-    `/api/v1/projects/${project.project.id}/versions/${project.workingVersionId}/submit`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
-      body: JSON.stringify({ gate: "pass" }),
-    },
-    tokens.author,
+  await submitBatchBook(
+    api,
+    project.project.id,
+    project.workingVersionId,
+    JSON.parse(visibility.body).rowVersion,
+    title,
   );
-  assert.equal(submit.response.status, 201, `submit ${title}: ${submit.body}`);
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const detail = await api(`/api/v1/projects/${project.project.id}`);
     if (detail.response.status === 200) {
@@ -648,7 +668,7 @@ async function publishBatchFixtureProject(api, title, bodyText) {
 async function publishNextBatchVersion(api, projectId, title, bodyText) {
   const draft = await api(`/api/v1/projects/${projectId}/draft`, {}, tokens.author);
   assert.equal(draft.response.status, 200, `draft ${title}: ${draft.body}`);
-  let rowVersion = JSON.parse(draft.body).rowVersion;
+  const rowVersion = JSON.parse(draft.body).rowVersion;
   const revision = await api(
     `/api/v1/projects/${projectId}/versions`,
     {
@@ -660,29 +680,8 @@ async function publishNextBatchVersion(api, projectId, title, bodyText) {
   );
   assert.equal(revision.response.status, 201, `revision ${title}: ${revision.body}`);
   const next = JSON.parse(revision.body);
-  rowVersion = next.rowVersion;
-  const worldbook = JSON.stringify({ entries: [{ uid: 1, comment: title, key: [title], content: bodyText }] });
-  const upload = await api(
-    `/api/v1/projects/${projectId}/versions/${next.versionId}/files/worldbook`,
-    {
-      method: "PUT",
-      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
-      body: worldbook,
-    },
-    tokens.author,
-  );
-  assert.equal(upload.response.status, 200, `upload vNext ${title}: ${upload.body}`);
-  rowVersion = JSON.parse(upload.body).rowVersion;
-  const submit = await api(
-    `/api/v1/projects/${projectId}/versions/${next.versionId}/submit`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
-      body: JSON.stringify({ gate: "pass" }),
-    },
-    tokens.author,
-  );
-  assert.equal(submit.response.status, 201, `submit vNext ${title}: ${submit.body}`);
+  const uploaded = await uploadBatchBook(api, projectId, next.versionId, next.rowVersion, title, bodyText);
+  await submitBatchBook(api, projectId, next.versionId, uploaded, title);
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const mine = await api("/api/v1/me/projects", {}, tokens.author);
     assert.equal(mine.response.status, 200);
