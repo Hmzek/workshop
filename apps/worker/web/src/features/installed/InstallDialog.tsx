@@ -1,4 +1,5 @@
 import type {
+  InstallConfirmOptions,
   InstallConflictSelection,
   InstallInstance,
   InstallIntent,
@@ -6,7 +7,7 @@ import type {
   InstallScan,
 } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain/conflict-detection";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
@@ -47,8 +48,8 @@ interface InstallDialogContentProps {
   characterName?: string | null;
   completed?: InstallCompletion;
   uncertain?: UncertainInstallError;
-  onConfirm: (...args: Parameters<InstallBridge["confirm"]>) => Promise<void>;
-  onFinish: (result: InstallCompletion) => void;
+  onConfirm: (preview: InstallPreview, options?: InstallConfirmOptions) => Promise<void>;
+  onFinish: (result: InstallCompletion, reminder?: string) => void;
   onOpenWorldbookManager?: () => void;
   onClose: () => void;
   onInspect: () => void;
@@ -137,42 +138,33 @@ function useUninstallOverrideHint({
   preview: InstallPreview | null;
   intent: InstallIntent;
   projectRequirements: ConflictProjectRequirements | null | undefined;
-}): boolean {
-  const [resolvedRequirements, setResolvedRequirements] = useState<ConflictProjectRequirements | null>(
-    projectRequirements ?? null,
-  );
-  const previewIdentity = preview?.previewId ?? null;
-  const projectId = intent.project?.id ?? preview?.instance?.projectId ?? null;
-
+}): boolean | null {
+  const [detail, setDetail] = useState<{ id: string; requirements: ConflictProjectRequirements | null }>();
+  const previewId = intent.action === "uninstall" ? preview?.previewId : undefined;
+  const projectId = intent.project?.id ?? preview?.instance?.projectId;
   useEffect(() => {
-    if (!previewIdentity || intent.action !== "uninstall") return;
-    if (projectRequirements !== undefined) {
-      setResolvedRequirements(projectRequirements);
-      return;
-    }
-    if (!projectId) {
-      setResolvedRequirements(null);
-      return;
-    }
+    if (!previewId || !projectId || projectRequirements !== undefined) return;
     let cancelled = false;
     void api
       .project(projectId)
-      .then((detail) => {
-        if (!cancelled) setResolvedRequirements(detail.requirements ?? null);
+      .then((result) => {
+        if (!cancelled) setDetail({ id: previewId, requirements: result.requirements ?? null });
       })
       .catch(() => {
-        if (!cancelled) setResolvedRequirements(null);
+        // Unavailable details leave the override status unknown.
       });
     return () => {
       cancelled = true;
     };
-  }, [previewIdentity, intent.action, projectId, projectRequirements]);
+  }, [previewId, projectId, projectRequirements]);
 
-  return useMemo(
-    () =>
-      Boolean(preview && intent.action === "uninstall" && hasOverrideRelationInPreview(preview, resolvedRequirements)),
-    [preview, intent.action, resolvedRequirements],
-  );
+  return useMemo(() => {
+    if (!preview || !previewId) return false;
+    const requirements =
+      projectRequirements === undefined && detail?.id === previewId ? detail.requirements : projectRequirements;
+    if (hasOverrideRelationInPreview(preview, requirements)) return true;
+    return requirements === undefined ? null : false;
+  }, [preview, previewId, projectRequirements, detail]);
 }
 
 function InstallUncertainView({
@@ -348,14 +340,19 @@ function InstallSession({
 
   const choice = resolveWorldbookTarget(target, create, bookGroups, activeCharacter, "single");
 
-  const finishCompleted = useCallback(
-    (result: InstallCompletion) => {
-      if (completedDispatched.current) return;
-      completedDispatched.current = true;
-      onFinish(result);
-    },
-    [onFinish],
-  );
+  function finishCompleted(result: InstallCompletion) {
+    if (completedDispatched.current) return;
+    completedDispatched.current = true;
+    onFinish(
+      result,
+      showUninstallOverrideHint === null ? "若曾停用原条目或正则，请按需在「已安装」中手动开启。" : undefined,
+    );
+  }
+
+  // A late detail read must neither restart the close timer nor reopen the dialog.
+  const autoFinish = useEffectEvent((result: InstallCompletion) => {
+    if (active.current && !showUninstallOverrideHint) finishCompleted(result);
+  });
 
   useLayoutEffect(() => {
     active.current = true;
@@ -365,19 +362,20 @@ function InstallSession({
     };
   }, [bridge]);
 
+  const keepOpen = showUninstallOverrideHint === true;
   useEffect(() => {
     if (!completed) return;
-    if ((completed.conflictReport?.length ?? 0) > 0 || showUninstallOverrideHint) return;
+    if ((completed.conflictReport?.length ?? 0) > 0 || keepOpen) return;
     const reducedMotion =
       typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const timer = window.setTimeout(
       () => {
-        if (active.current) finishCompleted(completed);
+        autoFinish(completed);
       },
       reducedMotion ? 900 : 1400,
     );
     return () => window.clearTimeout(timer);
-  }, [completed, finishCompleted, showUninstallOverrideHint]);
+  }, [completed, keepOpen]);
 
   async function prepare() {
     if (lock.current || installBlock) return;
@@ -441,12 +439,11 @@ function InstallSession({
     lock.current = true;
     setBusy(true);
     setError(null);
-    const id = preview.previewId;
     const confirmOptions = toConfirmConflictOptions(preview, activeConflictSelection, activeDuplicateTokens);
     // The host consumes a preview on every confirm attempt, including stale failures.
     previewId.current = null;
     try {
-      await onConfirm(id, confirmOptions);
+      await onConfirm(preview, confirmOptions);
     } catch (reason) {
       if (active.current) {
         setStale(true);
@@ -589,7 +586,7 @@ function InstallSession({
       projectTitleMap={projectTitleMap}
       selectedDuplicateTokens={activeDuplicateTokens}
       onToggleDuplicateToken={handleToggleDuplicateToken}
-      showUninstallOverrideHint={showUninstallOverrideHint}
+      showUninstallOverrideHint={keepOpen}
     />
   );
   const reviewButton = renderReviewButton({

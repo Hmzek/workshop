@@ -26,7 +26,6 @@ import {
   applyWorldbookToggleResultToLocalState,
   buildParsedWorldbookEntryMap,
   buildWorldbookLinkedSuggestions,
-  buildWorldbookPendingChanges,
   buildWorldbookRelationCountMap,
   buildWorldbookTogglePayload,
   collectAllTreeNodeIds,
@@ -40,6 +39,8 @@ import {
   reconcilePendingToggle,
   resolveEffectiveWorldbooks,
   toggleSaveFeedback,
+  trackToggleWrite,
+  uniqueToggleTargets,
   type WorldbookOriginFilter,
   type WorldbookStatusFilter,
   worldbookEntryKey,
@@ -233,6 +234,7 @@ export function WorldbookTreeTab({
   ]);
 
   const baseEntries = snapshot?.entries ?? [];
+  const targets = useMemo(() => uniqueToggleTargets(baseEntries), [baseEntries]);
   const baseEntriesRef = useRef(baseEntries);
   baseEntriesRef.current = baseEntries;
 
@@ -242,7 +244,7 @@ export function WorldbookTreeTab({
   const fullHiddenCounts = useMemo(() => countHiddenWorldbookEntries(baseEntries, parsedMap), [baseEntries, parsedMap]);
 
   const pendingChanges = useMemo(
-    () => (pending.size ? buildWorldbookPendingChanges(baseEntries, pending) : []),
+    () => (pending.size ? buildWorldbookTogglePayload(baseEntries, pending) : []),
     [baseEntries, pending],
   );
   // The picker can already point at a different book. Name the actual pending targets.
@@ -362,7 +364,7 @@ export function WorldbookTreeTab({
         return;
       }
       setSaveNotice(null);
-      const result = await bridge.toggleWorldbooks(changes);
+      const result = await trackToggleWrite(bridge.toggleWorldbooks(changes), onHostMutated);
       const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, result);
       if (seq === loadSeqRef.current) {
         const feedback = toggleSaveFeedback(result, undefined, bookLabels);
@@ -370,9 +372,6 @@ export function WorldbookTreeTab({
         setError(feedback.error);
         requireVerification(reconciled.nextSnapshot);
         setPending(reconciled.nextPending);
-      }
-      if (result.updated.length > 0) {
-        onHostMutated();
       }
       setImpactModal(null);
       const loadedBooks = snapshot?.books.map((book) => book.name) ?? selectedBooks;
@@ -463,6 +462,11 @@ export function WorldbookTreeTab({
         </p>
       ) : null}
 
+      {targets.size !== baseEntries.length ? (
+        <p role="status" className="m-0 text-compact text-warning">
+          同一本书内编号重复的条目无法安全切换，请在酒馆核对后刷新。
+        </p>
+      ) : null}
       <WorldbookStatusBanners
         bookLabels={bookLabels}
         error={error}
@@ -550,6 +554,7 @@ export function WorldbookTreeTab({
                   <WorldbookTreeBranch
                     bookLabels={bookLabels}
                     key={root.id}
+                    targets={targets}
                     node={root}
                     expandedIds={expandedIds}
                     forceExpand={hasActiveSearchOrProject}

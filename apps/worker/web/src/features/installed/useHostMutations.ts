@@ -1,4 +1,4 @@
-import type { InstallInstance, InstallIntent } from "@workshop/contracts";
+import type { InstallConfirmOptions, InstallInstance, InstallIntent, InstallPreview } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -29,6 +29,7 @@ import {
 import { updateBatchItem } from "./batchUpdate";
 import { formatConflictCompletionToast } from "./conflictSelection";
 import type { InstalledItem } from "./installedStats";
+import { confirmInstallPreview } from "./installReview";
 import { downloadRelease } from "./releaseFiles";
 
 // After confirmation the host may have written even if a context probe
@@ -319,7 +320,7 @@ export function useHostMutations(host: HostMutationOptions) {
   }
   // A confirmed host write belongs to the connection even if the initiating
   // dialog closes during a session change. Only that dialog owns its toast.
-  async function confirmInstall(...args: Parameters<InstallBridge["confirm"]>): Promise<void> {
+  async function confirmInstall(preview: InstallPreview, options?: InstallConfirmOptions): Promise<void> {
     if (
       !bridge ||
       !me ||
@@ -339,7 +340,7 @@ export function useHostMutations(host: HostMutationOptions) {
     setInstallTarget(pending);
     setBusy(true);
     try {
-      const result = await bridge.confirm(...args);
+      const result = await confirmInstallPreview(bridge, preview, options);
       settle({ state: "confirmed", result });
       if (latest.current?.bridge === bridge) {
         latest.current.onCompleted(result);
@@ -357,7 +358,7 @@ export function useHostMutations(host: HostMutationOptions) {
     }
   }
 
-  function finishInstall(result: InstallCompletion): void {
+  function finishInstall(result: InstallCompletion, reminder = ""): void {
     if (
       installTarget?.confirmation?.state !== "confirmed" ||
       installTarget.confirmation.result !== result ||
@@ -368,7 +369,7 @@ export function useHostMutations(host: HostMutationOptions) {
     const toast = formatConflictCompletionToast(completionNotices[result.action], result.conflictReport);
     pushToast({
       tone: toast.tone,
-      message: toast.message,
+      message: toast.message + reminder,
       dedupeKey: COMPLETION_TOAST_KEY,
     });
   }

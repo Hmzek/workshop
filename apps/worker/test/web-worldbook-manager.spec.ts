@@ -13,6 +13,7 @@ import {
   applyRegexToggleResultToLocalState,
   applyWorldbookToggleResultToLocalState,
   buildParsedWorldbookEntryMap,
+  buildRegexTogglePayload,
   buildWorldbookLinkedSuggestions,
   buildWorldbookRelationCountMap,
   buildWorldbookTogglePayload,
@@ -142,6 +143,28 @@ describe("worldbookManagerModel pure logic", () => {
     );
     expect(buildWorldbookTogglePayload(entries, pending)).toEqual([
       { bookName: "主世界书", uid: 2, expectedName: "[DLC][玩法]条目B", enabled: true },
+    ]);
+  });
+
+  it("never writes another row sharing a selected identifier, even when filtered out", () => {
+    const first = makeEntry({ uid: 0, name: "甲" });
+    const other = { ...first, bookName: "另一本" };
+    const changes = new Map([first, other].map((row) => [worldbookEntryKey(row.bookName, row.uid), false]));
+    expect(buildWorldbookTogglePayload([first, { ...first, name: "乙" }, other], changes)).toEqual([
+      { bookName: other.bookName, uid: 0, expectedName: "甲", enabled: false },
+    ]);
+    const rule: RegexManagerSummary = {
+      id: "a",
+      scriptName: "甲",
+      enabled: true,
+      scope: "character",
+      findRegex: "",
+      source: [],
+      destination: [],
+    };
+    const rules = [rule, { ...rule, scriptName: "乙" }, { ...rule, id: " " }, { ...rule, id: "b" }];
+    expect(buildRegexTogglePayload(rules, new Map(rules.map((row) => [row.id, false])))).toEqual([
+      { id: "b", expectedName: "甲", enabled: false },
     ]);
   });
 

@@ -19,6 +19,8 @@ import {
   filterRegexSummaries,
   reconcilePendingRegexToggle,
   toggleSaveFeedback,
+  trackToggleWrite,
+  uniqueToggleTargets,
 } from "./worldbookManagerModel";
 
 const REGEX_SOURCE_LABELS: Record<string, string> = {
@@ -55,16 +57,17 @@ function RegexRow({
   editable,
   isPending,
   saving,
-  projectTitle,
+  projectTitleMap,
   onToggle,
 }: {
   item: RegexManagerSummary;
   editable: boolean;
   isPending: boolean;
   saving: boolean;
-  projectTitle: string | null;
+  projectTitleMap: ReadonlyMap<string, string>;
   onToggle?: (enabled: boolean) => void;
 }) {
+  const projectTitle = item.workshopProjectId && projectTitleMap.get(item.workshopProjectId);
   return (
     <li
       className={clsx(
@@ -108,7 +111,7 @@ function RegexRow({
               ) : null}
               {!editable ? (
                 <Badge tone="neutral" size="xs">
-                  全局只读
+                  {item.scope === "global" ? "全局只读" : "编号缺失或重复，请在酒馆核对后刷新"}
                 </Badge>
               ) : null}
               {projectTitle ? (
@@ -295,33 +298,22 @@ export function RegexManagerTab({
   }, [bridge, cardCheck, changedCard, onReconnect]);
 
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
+  const targets = useMemo(() => uniqueToggleTargets(baseCharRegexes), [baseCharRegexes]);
   const effectiveCharRegexes = useMemo(
     () => applyPendingRegexToggles(baseCharRegexes, pending),
     [baseCharRegexes, pending],
   );
   const globalRegexes = snapshot?.globalRegexes ?? [];
 
+  const filters = useMemo(
+    () => ({ search, status: statusFilter, workshopOnly, projectId: null }),
+    [search, statusFilter, workshopOnly],
+  );
   const filteredCharRegexes = useMemo(
-    () =>
-      filterRegexSummaries(effectiveCharRegexes, {
-        search,
-        status: statusFilter,
-        workshopOnly,
-        projectId: null,
-      }),
-    [effectiveCharRegexes, search, statusFilter, workshopOnly],
+    () => filterRegexSummaries(effectiveCharRegexes, filters),
+    [effectiveCharRegexes, filters],
   );
-
-  const filteredGlobalRegexes = useMemo(
-    () =>
-      filterRegexSummaries(globalRegexes, {
-        search,
-        status: statusFilter,
-        workshopOnly,
-        projectId: null,
-      }),
-    [globalRegexes, search, statusFilter, workshopOnly],
-  );
+  const filteredGlobalRegexes = useMemo(() => filterRegexSummaries(globalRegexes, filters), [globalRegexes, filters]);
 
   const heuristicConflicts = useMemo(
     () => detectActiveRegexConflicts(effectiveCharRegexes, globalRegexes),
@@ -337,7 +329,7 @@ export function RegexManagerTab({
     setError(null);
     setSaveNotice(null);
     try {
-      const result = await bridge.toggleCharacterRegexes(snapshot.character, changes);
+      const result = await trackToggleWrite(bridge.toggleCharacterRegexes(snapshot.character, changes), onHostMutated);
       const reconciled = applyRegexToggleResultToLocalState(snapshot, pending, result);
       if (seq === loadSeqRef.current) {
         const feedback = toggleSaveFeedback(result);
@@ -345,9 +337,6 @@ export function RegexManagerTab({
         setError(feedback.error);
         setSnapshot(reconciled.nextSnapshot);
         setPending(reconciled.nextPending);
-      }
-      if (result.updated.length > 0) {
-        onHostMutated();
       }
       try {
         const refreshed = await bridge.snapshotRegexes();
@@ -357,13 +346,19 @@ export function RegexManagerTab({
         // replace the old receipt and any unresolved edits with that card.
         if (refreshed.character !== snapshot.character) {
           // Successful writes already triggered a context request via onHostMutated.
-          setCardCheck(result.updated.length ? "refresh" : "probe");
+          setCardCheck(result.updated.length || result.failures.length ? "refresh" : "probe");
           return;
         }
-        setSnapshot(refreshed);
-        if (result.failures.length === 0) {
-          setPending(new Map());
+        if (reconciled.nextPending.size) {
+          const current = uniqueToggleTargets(refreshed.characterRegexes);
+          for (const id of reconciled.nextPending.keys()) {
+            if (!current.has(id) || current.get(id)?.scriptName !== targets.get(id)?.scriptName) {
+              setCardCheck("refresh");
+              return;
+            }
+          }
         }
+        setSnapshot(refreshed);
       } catch (refreshReason) {
         if (seq !== loadSeqRef.current) return;
         setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);
@@ -566,10 +561,10 @@ export function RegexManagerTab({
                   <RegexRow
                     key={key}
                     item={item}
-                    editable
+                    editable={targets.has(item.id)}
                     isPending={pending.has(item.id)}
                     saving={editingDisabled}
-                    projectTitle={item.workshopProjectId ? (projectTitleMap.get(item.workshopProjectId) ?? null) : null}
+                    projectTitleMap={projectTitleMap}
                     onToggle={(enabled) => {
                       setSaveNotice(null);
                       setPending((prev) => reconcilePendingRegexToggle(baseCharRegexes, prev, item.id, enabled));
@@ -605,7 +600,7 @@ export function RegexManagerTab({
                     editable={false}
                     isPending={false}
                     saving={false}
-                    projectTitle={item.workshopProjectId ? (projectTitleMap.get(item.workshopProjectId) ?? null) : null}
+                    projectTitleMap={projectTitleMap}
                   />
                 ))}
               </ul>

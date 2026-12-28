@@ -1,4 +1,5 @@
 import type {
+  InstallConfirmOptions,
   InstallDiff,
   InstallInstance,
   InstallIntent,
@@ -9,6 +10,7 @@ import type {
   ProjectSummary,
 } from "@workshop/contracts";
 import { legacyInstallWarnings } from "@workshop/domain/conflict-detection";
+import { type InstallBridge, UncertainInstallError } from "../../lib/install-bridge";
 import { displayWorldbookName } from "../../lib/worldbookNames";
 
 import {
@@ -56,6 +58,7 @@ export function matchesInstallIntent(
 ): boolean {
   if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
   if (intent.action === "install") {
+    if (preview.target.worldbook !== (intent.files?.worldbook ? intent.targetWorldbook : null)) return false;
     const instanceMatches =
       preview.instance === null || (Boolean(intent.project) && preview.instance.projectId === intent.project?.id);
     if (!instanceMatches) return false;
@@ -72,6 +75,19 @@ export function matchesInstallIntent(
     preview.instance?.instanceId === intent.instanceId &&
     (!intent.project || preview.instance?.projectId === intent.project.id)
   );
+}
+
+// A mismatched receipt cannot tell us whether the original operation wrote anything.
+export async function confirmInstallPreview(
+  bridge: Pick<InstallBridge, "confirm">,
+  preview: InstallPreview,
+  ...options: [options?: InstallConfirmOptions]
+) {
+  const result = await bridge.confirm(preview.previewId, ...options);
+  if (result.instanceId !== preview.instanceId || result.action !== preview.action) {
+    throw new UncertainInstallError("partial_write", "酒馆返回的安装确认与预览不一致");
+  }
+  return result;
 }
 
 // When there is no baseline the host lists current content, not evidence of edits.

@@ -116,6 +116,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
 
 export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
   node,
+  targets,
   expandedIds,
   forceExpand,
   pending,
@@ -131,6 +132,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
   onSelectEntry,
 }: {
   node: WorldbookTreeNode;
+  targets: ReadonlyMap<string, WorldbookManagerEntrySummary>;
   expandedIds: ReadonlySet<string>;
   forceExpand: boolean;
   pending: ReadonlyMap<string, boolean>;
@@ -226,6 +228,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
             <WorldbookTreeBranch
               key={child.id}
               node={child}
+              targets={targets}
               expandedIds={expandedIds}
               forceExpand={forceExpand}
               pending={pending}
@@ -244,7 +247,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
 
           {node.entries.length > 0 ? (
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {node.entries.map(({ entry, parsed }) => {
+              {node.entries.map(({ entry, parsed }, index) => {
                 const summary = entry as WorldbookManagerEntrySummary;
                 const key = worldbookEntryKey(summary.bookName, summary.uid);
                 const projectTitle = summary.workshopProjectId
@@ -252,7 +255,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
                   : null;
                 return (
                   <WorldbookEntryRow
-                    key={key}
+                    key={targets.has(key) ? key : `${key}\0${index}`}
                     summary={summary}
                     parsed={parsed}
                     relationCount={relationCountMap.get(key) ?? 0}
@@ -260,7 +263,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
                     isSelected={selectedEntryKey === key}
                     bookLabels={bookLabels}
                     showBookBadge={showBookBadge}
-                    saving={saving}
+                    saving={saving || !targets.has(key)}
                     projectTitle={projectTitle}
                     onToggleEntry={onToggleEntry}
                     onSelectEntry={onSelectEntry}

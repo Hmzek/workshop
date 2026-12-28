@@ -117,13 +117,19 @@ function makeScan(character: string | null, instances: InstallInstance[]): Insta
   };
 }
 
-it("distinguishes an update outside the new scan from one that needs its first worldbook", () => {
+it("checks the exact installation target and only allows updates from the current scan", () => {
   const source = makeInstance({ location: { worldbook: "主世界书", character: null } });
   const intent: InstallIntent = { action: "update", instanceId: source.instanceId, files: { worldbook: "{}" } };
   const rules = makeInstance({ location: { worldbook: null, character: "card-a.png" }, entryCount: 0, regexCount: 1 });
   expect(installReviewMode(intent, source, [])).toBe("rescan");
   expect(installReviewMode(intent, source, [rules])).toBe("rescan");
   expect(installReviewMode(intent, rules, [rules])).toBe("target");
+
+  const install: InstallIntent = { action: "install", files: intent.files, targetWorldbook: "主世界书" };
+  expect(matchesInstallIntent(install, makePreview("install", {}), null)).toBe(true);
+  expect(matchesInstallIntent({ ...install, targetWorldbook: "主世界书 " }, makePreview("install", {}), null)).toBe(
+    false,
+  );
 
   const move = makePreview("update", {
     instance: source,

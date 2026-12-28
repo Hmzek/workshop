@@ -1,4 +1,10 @@
-import type { InstallAnomalyKind, InstallFileSet, InstallPreview, InstallProject } from "@workshop/contracts";
+import type {
+  InstallAnomalyKind,
+  InstallFileSet,
+  InstallIntent,
+  InstallPreview,
+  InstallProject,
+} from "@workshop/contracts";
 import { requiresManualConflictReview } from "@workshop/domain/conflict-detection";
 import { DiagnosticError, formatUserErrorDetail } from "../../api";
 import {
@@ -8,7 +14,13 @@ import {
   UncertainInstallError,
 } from "../../lib/install-bridge";
 import { displayWorldbookName } from "../../lib/worldbookNames";
-import { displayPreviewAnomaly, matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
+import {
+  confirmInstallPreview,
+  displayPreviewAnomaly,
+  matchesInstallIntent,
+  previewAnomalies,
+  previewNotices,
+} from "./installReview";
 
 type Item = { id: string; title: string };
 type Outcome = Item & {
@@ -95,10 +107,7 @@ export async function confirmBatchPreview(
     return { status: "skipped", detail: "该项目声明了需要确认的冲突条目，请单独预览后确认。" };
   }
   try {
-    const result = await bridge.confirm(preview.previewId);
-    if (result.instanceId !== preview.instanceId || result.action !== preview.action) {
-      throw new UncertainInstallError("partial_write", "酒馆返回的安装确认实例与预览不一致");
-    }
+    const result = await confirmInstallPreview(bridge, preview);
     const postNotices = notices.filter(
       (notice) => notice.kind === "unknown_ownership" || notice.kind === "shared_scope",
     );
@@ -195,14 +204,13 @@ export async function runBatchQueue(
 
 function matchesBatchInstall(
   preview: InstallPreview,
-  files: InstallFileSet,
-  project: InstallProject,
-  { targetWorldbook, targetCharacter }: BatchInstallTarget,
+  request: InstallIntent & { files: InstallFileSet },
+  targetCharacter: BatchInstallTarget["targetCharacter"],
 ) {
+  const { files } = request;
   const hasAnomalies = previewAnomalies(preview).length > 0;
   return (
-    matchesInstallIntent({ action: "install", project }, preview, null) &&
-    preview.target.worldbook === (files.worldbook ? targetWorldbook : null) &&
+    matchesInstallIntent(request, preview, null) &&
     preview.target.character === (files.regex || files.start ? targetCharacter : null) &&
     preview.changes.every(({ kind, after }) => Boolean(files[kind]) || (hasAnomalies && after === null))
   );
@@ -228,14 +236,15 @@ export function installJobs(
       const createWorldbook = hasWorldbook && Boolean(create) && !worldbookCreated;
       if ((files.regex || files.start) && !targetCharacter)
         return { status: "skipped", detail: "无法核对目标角色卡，请在原角色卡中单独确认安装。" };
-      const preview = await bridge.preview({
-        action: "install",
+      const request = {
+        action: "install" as const,
         project,
         files,
         ...(hasWorldbook ? { targetWorldbook, createWorldbook } : {}),
-      });
+      };
+      const preview = await bridge.preview(request);
       const cancelled = isCancelled();
-      if (cancelled || !matchesBatchInstall(preview, files, project, { targetWorldbook, targetCharacter })) {
+      if (cancelled || !matchesBatchInstall(preview, request, targetCharacter)) {
         await bridge.cancel(preview.previewId).catch(() => undefined);
         return cancelled
           ? { status: "cancelled" }
