@@ -94,7 +94,9 @@ export function WorldbookTargetFields({
         {target && showTarget ? <span className="block [overflow-wrap:anywhere]">目标世界书「{target}」</span> : null}
         {alreadyBound
           ? `该世界书已绑定到当前角色卡「${activeCharacter}」，无需重复绑定。`
-          : "如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。"}
+          : !options.createWorldbook && bookGroups.rolesByBook.has(value)
+            ? "该世界书当前已生效，无需另行绑定到角色卡。"
+            : "如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。"}
       </p>
     </>
   );

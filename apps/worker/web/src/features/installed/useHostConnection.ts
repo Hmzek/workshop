@@ -77,6 +77,11 @@ function extractClientAuth(current: HostContext | null) {
   };
 }
 
+function markContextUnverified(previous: HostContext | null): HostContext | null {
+  if (!previous?.connected || previous.installCompatibility?.state === "unverified") return previous;
+  return { ...previous, installCompatibility: { state: "unverified" } };
+}
+
 function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string | null) {
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   const [worldbookBridge, setWorldbookBridge] = useState<WorldbookBridge | null>(null);
@@ -175,6 +180,13 @@ export function useHostConnection({
     },
     [markManagerSave, requestHostContext],
   );
+  const invalidateCompatibility = useCallback((): void => {
+    tracker.invalidatePendingProbes();
+    latestHostContext.current = markContextUnverified(latestHostContext.current);
+    setContext(markContextUnverified);
+    postToHost({ type: "cw:invalidate-compatibility" });
+    requestHostContext("cw:request-context");
+  }, [postToHost, requestHostContext, tracker]);
   function prepareInstallInspection(): void {
     invalidateScan();
     clearReceipts();
@@ -205,6 +217,7 @@ export function useHostConnection({
       pushToast,
       dismissToastByKey,
       requestHostContext,
+      invalidateCompatibility,
       onCompleted: updateInstallationScan,
     },
     operation,

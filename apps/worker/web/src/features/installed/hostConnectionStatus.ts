@@ -158,13 +158,14 @@ function parseHostContext(data: Record<string, unknown>): HostContext | null {
 
 export interface HostContextTracker {
   issueProbe(requestId?: string): string;
+  invalidatePendingProbes(): void;
   receiveContext(data: Record<string, unknown>): HostContext | null;
 }
 
 export function createHostContextTracker(): HostContextTracker {
   const probes = new Map<string, { sequence: number; replied: boolean }>();
   let issued = 0;
-  let latestApplied = 0;
+  let supersededThrough = 0;
   let lockedError: string | null = null;
 
   function lock(message: string): HostContext {
@@ -182,6 +183,10 @@ export function createHostContextTracker(): HostContextTracker {
       probes.set(requestId, { sequence: issued, replied: false });
       return requestId;
     },
+    invalidatePendingProbes() {
+      // Keep earlier probes for duplicate-script detection, even on hosts without cache invalidation.
+      supersededThrough = issued;
+    },
     receiveContext(data: Record<string, unknown>): HostContext | null {
       if (lockedError) {
         return { connected: false, duplicateHost: true, error: lockedError };
@@ -198,9 +203,9 @@ export function createHostContextTracker(): HostContextTracker {
       // Even a superseded reply counts toward duplicate-script detection.
       if (probe.replied) return lock(DUPLICATE_HOST_SCRIPT_ERROR);
       probe.replied = true;
-      if (probe.sequence < latestApplied) return null;
+      if (probe.sequence <= supersededThrough) return null;
       const context = parseHostContext(data);
-      if (context) latestApplied = probe.sequence;
+      if (context) supersededThrough = probe.sequence;
       return context;
     },
   };

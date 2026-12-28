@@ -31,6 +31,7 @@ import {
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
+import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import { filterRegexSummaries } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
@@ -849,4 +850,18 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
     expect(cancel).toHaveBeenCalledExactlyOnceWith("pv-dup-ui");
     expect(confirm).not.toHaveBeenCalled();
   });
+});
+
+// A global-only book is active, but an unselected available book must remain a valid installation target.
+it("classifies install targets using current effective worldbooks", () => {
+  const groups = buildWorldbookGroups({
+    primary: "main",
+    global: ["main", "global", "gone"],
+    available: ["main", "global", "other"],
+  });
+  expect(groups.optionGroups[0]?.options).toEqual([
+    { name: "main", label: "main（主世界书 / 全局世界书）" },
+    { name: "global", label: "global（全局世界书）" },
+  ]);
+  expect(groups.optionGroups[1]?.options.map((book) => book.name)).toEqual(["other"]);
 });

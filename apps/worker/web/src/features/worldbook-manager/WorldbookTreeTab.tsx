@@ -12,7 +12,7 @@ import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
-import type { HostWorldbooks } from "../installed/scanScope";
+import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
 import { PendingToggles, ToggleFeedback } from "./LocalToggleControls";
 import { useLocalToggles } from "./useLocalToggles";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
@@ -30,7 +30,6 @@ import {
   mergeWorldbookLinkedSuggestions,
   projectToggles,
   reconcilePendingToggle,
-  resolveEffectiveWorldbooks,
   uniqueToggleTargets,
   type WorldbookFilterState,
   type WorldbookOriginFilter,

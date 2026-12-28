@@ -1,6 +1,7 @@
 import type { InstallConfirmOptions, InstallInstance, InstallIntent, InstallPreview } from "@workshop/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   api,
   captureSession,
   formatUserErrorDetail,
@@ -38,6 +39,7 @@ type HostMutationOptions = {
   pushToast: (input: ToastInput) => void;
   dismissToastByKey: (dedupeKey: string) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
+  invalidateCompatibility: () => void;
   onCompleted: (result: InstallCompletion) => void;
 };
 
@@ -167,11 +169,23 @@ export function useHostMutations(
     const session = captureSession();
     return () => session() && latest.current?.me?.id === userId && latest.current.bridge === bridge;
   }
-  function load(project: ProjectSummary) {
-    const auth = latest.current?.getClientAuth();
-    if (!auth)
-      throw new Error(latest.current?.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-    return fetchProjectFiles(project, auth);
+  async function load(project: ProjectSummary) {
+    const active = latest.current;
+    const auth = active?.getClientAuth();
+    if (!active || !auth)
+      throw new Error(active?.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
+    try {
+      return await fetchProjectFiles(project, auth);
+    } catch (reason) {
+      if (
+        reason instanceof ApiError &&
+        (reason.status === 426 || reason.code === "upgrade_required") &&
+        latest.current?.bridge === active.bridge
+      ) {
+        active.invalidateCompatibility();
+      }
+      throw reason;
+    }
   }
 
   async function runBatch(

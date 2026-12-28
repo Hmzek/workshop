@@ -2,11 +2,18 @@ import { expect, it } from "vitest";
 import { resolveScanScope } from "../web/src/features/installed/scanScope";
 
 const character = { primary: "main", additional: ["extra", "main", "missing"], chat: "chat" };
-const host = { ...character, global: ["other"], available: ["chat", "extra", "main", "other"] };
+const host = { ...character, available: ["chat", "extra", "main", "other"] };
 
-it("scans character bindings once by default but global books only by explicit choice", () => {
+it("scans current effective bindings once by default, including enabled global books, without overriding explicit choices", () => {
+  const withGlobal = {
+    ...host,
+    global: ["global-book", "extra", "missing"],
+    available: [...host.available, "global-book"],
+  };
+  expect(resolveScanScope(withGlobal, null).selectedWorldbooks).toEqual(["main", "extra", "chat", "global-book"]);
+  expect(resolveScanScope(withGlobal, ["other"]).selectedWorldbooks).toEqual(["other"]);
+  expect(resolveScanScope(withGlobal, []).selectedWorldbooks).toEqual([]);
   expect(resolveScanScope(host, null).selectedWorldbooks).toEqual(["main", "extra", "chat"]);
-  expect(resolveScanScope(host, []).selectedWorldbooks).toEqual([]);
 });
 
 it("preserves saved choices while the host list is empty and prunes only after it arrives", () => {

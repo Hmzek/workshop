@@ -1,19 +1,21 @@
-import type { WorldbookManagerBindings } from "@workshop/contracts";
+import type { WorldbookManagerBindingRole, WorldbookManagerBindings } from "@workshop/contracts";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 
 type Bindings = Partial<WorldbookManagerBindings> | null | undefined;
 
-function distinctNames(names: (string | null | undefined)[]) {
-  return [...new Set(names.filter((name): name is string => typeof name === "string" && name.trim().length > 0))];
-}
-
-export function boundWorldbookNames(books: Bindings) {
-  return distinctNames([books?.primary, ...(books?.additional ?? []), books?.chat, ...(books?.global ?? [])]);
-}
+export const BINDING_ROLE_LABELS: Record<WorldbookManagerBindingRole, string> = {
+  primary: "主世界书",
+  additional: "附加世界书",
+  chat: "聊天世界书",
+  global: "全局世界书",
+  available: "未绑定",
+};
 
 // A binding may outlive a book. Reserve its name on both screens without
 // offering it as an installation target or adding it to the scan scope.
 export function knownWorldbookNames(books: Bindings) {
-  return distinctNames([...(books?.available ?? []), ...boundWorldbookNames(books)]);
+  const available = (books?.available ?? []).filter((name) => typeof name === "string" && name.trim());
+  return [...new Set([...available, ...resolveEffectiveWorldbookRoles(books).keys()])];
 }
 
 const whitespace: Record<string, string> = { " ": "空格", "\t": "制表符", "\n": "换行", "\r": "回车", "\f": "换页" };

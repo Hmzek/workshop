@@ -3,7 +3,6 @@ import type {
   RegexManagerSummary,
   RegexToggleChange,
   RegexToggleResult,
-  WorldbookManagerBindingRole,
   WorldbookManagerEntrySummary,
   WorldbookManagerSnapshot,
   WorldbookToggleChange,
@@ -23,8 +22,7 @@ import {
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
 import type { UserFacingError } from "../../api";
-import { boundWorldbookNames, displayWorldbookName, type NameLabels } from "../../lib/worldbookNames";
-import type { HostWorldbooks } from "../installed/scanScope";
+import { displayWorldbookName, type NameLabels } from "../../lib/worldbookNames";
 
 export type WorldbookOriginFilter = "all" | WorldbookEntryOriginKind;
 export type WorldbookStatusFilter = "all" | "enabled" | "disabled" | "constant" | "selective";
@@ -52,14 +50,6 @@ export interface RegexHeuristicPair {
   reason: string;
 }
 
-export const BINDING_ROLE_LABELS: Record<WorldbookManagerBindingRole, string> = {
-  primary: "主世界书",
-  additional: "附加世界书",
-  chat: "聊天世界书",
-  global: "全局世界书",
-  available: "未绑定",
-};
-
 export const ORIGIN_LABELS: Record<WorldbookEntryOriginKind, string> = {
   base: "本体",
   builtin_dlc: "内置DLC",
@@ -75,25 +65,6 @@ export function worldbookEntryKey(bookName: string, uid: number): string {
 // project or version. Pending switches and detail reads must agree on identity.
 export function worldbookEntryIdentity(entry: WorldbookManagerEntrySummary): string {
   return JSON.stringify([entry.bookName, entry.uid, entry.name, entry.workshopProjectId, entry.workshopVersionId]);
-}
-
-// Only the manager preselects global books. A populated host list takes
-// precedence over bindings that may refer to deleted books.
-export function resolveEffectiveWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
-  const available = new Set(worldbooks?.available ?? []);
-  return boundWorldbookNames(worldbooks).filter((name) => !available.size || available.has(name));
-}
-
-export function getWorldbookBindingRoles(
-  bookName: string,
-  worldbooks: HostWorldbooks | null | undefined,
-): WorldbookManagerBindingRole[] {
-  const roles: WorldbookManagerBindingRole[] = [];
-  if (worldbooks?.primary === bookName) roles.push("primary");
-  if ((worldbooks?.additional ?? []).includes(bookName)) roles.push("additional");
-  if (worldbooks?.chat === bookName) roles.push("chat");
-  if ((worldbooks?.global ?? []).includes(bookName)) roles.push("global");
-  return roles.length > 0 ? roles : ["available"];
 }
 
 export function formatStrategyLabel(strategyType: WorldbookEntryStrategyType): string {

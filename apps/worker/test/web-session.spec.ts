@@ -301,6 +301,16 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     expect(installBlockReason(legacyReply, true)).toContain("0.3.0");
   });
 
+  it("does not restore writes from a pre-invalidation probe while rechecking compatibility", () => {
+    const tracker = createHostContextTracker();
+    const stale = tracker.issueProbe();
+    tracker.invalidatePendingProbes();
+    const fresh = tracker.issueProbe();
+    expect(tracker.receiveContext({ ...reply, requestId: stale })).toBeNull();
+    expect(installBlockReason(tracker.receiveContext({ ...reply, requestId: fresh }), true)).toBeNull();
+    expect(tracker.receiveContext({ ...reply, requestId: stale })).toMatchObject({ duplicateHost: true });
+  });
+
   it("blocks all future writes after two replies to a live probe or an explicit conflict", () => {
     for (const explicit of [false, true]) {
       const tracker = createHostContextTracker();

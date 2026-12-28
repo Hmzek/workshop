@@ -1,13 +1,17 @@
-import type { WorldbookManagerEntrySummary, WorldbookManagerSnapshot } from "@workshop/contracts";
+import type {
+  WorldbookManagerBindingRole,
+  WorldbookManagerEntrySummary,
+  WorldbookManagerSnapshot,
+} from "@workshop/contracts";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import type { IndentAttachWarning } from "@workshop/domain/worldbook-tree";
 import { clsx } from "clsx";
 import { AlertTriangle, RefreshCcw, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { WorldbookNameFilter } from "../../components/WorldbookNameFilter";
-import { filterNamedOptions, type NameLabels } from "../../lib/worldbookNames";
+import { BINDING_ROLE_LABELS, filterNamedOptions, type NameLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "../installed/scanScope";
-import { BINDING_ROLE_LABELS, getWorldbookBindingRoles } from "./worldbookManagerModel";
 
 export function WorldbookScopeSection({
   snapshot,
@@ -37,6 +41,7 @@ export function WorldbookScopeSection({
   onLoad: () => void;
 }) {
   const [bookSearch, setBookSearch] = useState("");
+  const bindingRoles = useMemo(() => resolveEffectiveWorldbookRoles(effectiveBindings), [effectiveBindings]);
   const filteredBookPicker = useMemo(
     () => filterNamedOptions(availableBooks, bookSearch, bookLabels.display),
     [availableBooks, bookSearch, bookLabels],
@@ -96,7 +101,7 @@ export function WorldbookScopeSection({
             <div className="grid max-h-52 grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2 overflow-y-auto p-0.5">
               {filteredBookPicker.map((name) => {
                 const checked = selectedBooks.includes(name);
-                const roles = getWorldbookBindingRoles(name, effectiveBindings);
+                const roles: WorldbookManagerBindingRole[] = bindingRoles.get(name) ?? ["available"];
                 return (
                   <label
                     key={name}

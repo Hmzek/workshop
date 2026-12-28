@@ -12,6 +12,8 @@
 
 `installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`client_unverified`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 且同时具备非空 `clientVersion`、`clientChannel` 与 `clientBuildToken` 且写入协议匹配时允许发起宿主写入和获取请求；缺少兼容状态时仍可浏览和扫描。
 
+获取作品或下载文件时，若服务端返回 HTTP 426 或 `upgrade_required`，页面立即将兼容状态改为 `unverified`，先发送仅含 `type` 的 `cw:invalidate-compatibility`，再用 `cw:request-context` 重新核实。宿主收到失效通知后清除兼容缓存和当前窗口的校验结果，无需回复。即使旧脚本忽略通知，失效前已发出的探测也不能恢复写入权限，其回复仍参与多脚本冲突检测。
+
 ## 启动和本地诊断
 
 工坊网页以 Android System WebView（Chromium 111）和 iOS Safari / WKWebView 16.4 为支持起点。脚本保留 Chromium 83 构建目标。脚本在窗口中实际检测工坊布局所需的 CSS 能力（`@layer`、`@media (width >= 0px)` 与 `@supports (height: 1dvh) and (translate: 0) and (color: color-mix(in oklab, #000, #fff))`，不按 UA 拦截；网页入口使用同一检测）。缺失时显示升级指引并记录 `CW-LAYOUT`，网页尚未加载，不保存首次同意，重试或关闭无需确认；同时向工坊 `POST /api/v1/client/startup-blocked` 发送一次匿名拦截计数（纯文本 JSON `{"source":"script","check":"layout"}`，优先 `sendBeacon` 否则无凭据 `fetch`，不含自定义请求头、Cookie、令牌或任何身份标识，服务端仅从 `User-Agent` 归类内核、主版本与平台；客户端通过 `cw_startup_blocked_reported_day` 按 UTC 自然日去重，存储不可用时每次脚本加载最多上报一次，失败静默）。其他环境均尝试加载。
@@ -42,7 +44,7 @@
 
 确认失败回复可附带 `writeOutcome`：`not_started` 仅用于尚未进入确认处理的拒绝。`content_not_written` 表示尚未调用作品内容写入、建书或绑定，但可能留有登记信息，可重新预览。`partial_write` 表示可能已部分写入；`worldbook_written_binding_unconfirmed` 表示已重读核对目标世界书，但无法确认原角色卡的绑定。后两者都应先在「已安装」选择涉及的世界书并重新扫描，回到原角色卡核对绑定，不自动重试或回滚。旧客户端仅返回写入中断消息时按可能已部分写入处理。批量任务在发出确认后遇到无法判定是否已写入的错误（含旧客户端无明确结果、超时、断连）时暂停余项，不根据错误文案推断未写入。
 
-网页请求预览、确认、转换和清理时，客户端检查多脚本冲突和写入协议。安装或更新在预览和确认前均重新联网检查兼容性，无法核实则不写。卸载、迁移、旧格式转换和待核对清理可复用当前窗口已通过的兼容检查，关闭窗口或明确收到版本、频道、构建不符时失效。确认按客户端保存的预览判定动作，忽略网页补传的动作。扫描、取消、`cw:open-external-url` 和关闭不要求兼容性检查。`cw:open-external-url` 仅接受无内嵌凭据、长度不超过 4096 的 `https:` 链接或同源/`localhost`/`127.0.0.1` 的 `http:` 链接；优先调用 Tauri `plugin:opener|open_url` 打开系统浏览器，失败或无该接口时退回无特性参数的 `window.open(url, "_blank")`；在 TauriTavern 宿主下调用失败时，页面不再从 iframe 回退 `window.open`，提示用户手动复制链接。登录、讨论帖、社区邀请、Markdown 和作品外链均使用该能力，普通浏览器保留链接原生跳转。服务端获取另有独立版本校验。
+网页请求预览、确认、转换和清理时，客户端检查多脚本冲突和写入协议。安装或更新在预览和确认前均检查兼容性，可复用[有效的兼容结果](cache-design.md#客户端和资源)，无法核实则不写。卸载、迁移、旧格式转换和待核对清理可复用当前窗口已通过的兼容检查，关闭窗口、收到失效通知或明确收到版本、频道、构建不符时失效。确认按客户端保存的预览判定动作，忽略网页补传的动作。扫描、取消、`cw:open-external-url` 和关闭不要求兼容性检查。`cw:open-external-url` 仅接受无内嵌凭据、长度不超过 4096 的 `https:` 链接或同源/`localhost`/`127.0.0.1` 的 `http:` 链接；优先调用 Tauri `plugin:opener|open_url` 打开系统浏览器，失败或无该接口时退回无特性参数的 `window.open(url, "_blank")`；在 TauriTavern 宿主下调用失败时，页面不再从 iframe 回退 `window.open`，提示用户手动复制链接。登录、讨论帖、社区邀请、Markdown 和作品外链均使用该能力，普通浏览器保留链接原生跳转。服务端获取另有独立版本校验。
 
 `InstallIntent.action` 为 `install`、`update`、`uninstall` 或 `migrate`。`instanceId` 指定已有实例；安装和更新提供 `project`（`InstallProject`：`id`、`version`，可选 `title`、`description`、`author`、`versionLabel`）及 `files`（可选 `worldbook`、`regex`、`start` JSON 文本）。目标选择使用 `targetWorldbook`、`createWorldbook` 和 `bindWorldbook`。新安装不能指定已有实例；其他操作须指定有效实例；卸载不能携带项目、文件或变更目标和绑定。具体校验还包括角色匹配、来源和目标可读、目标身份无歧义及不能在同一目标重复安装同一项目（含同一角色下不能重复安装同一项目的 `start` 开局设定槽位）。
 
@@ -52,7 +54,7 @@
 
 清理操作的 `repair.id` 由当前客户端保存在内存。重扫后相同目标和内容可保留编号，目标变化或关闭窗口后需重新确认。执行时复核角色及受影响的原始内容，不能按同名、同键执行之前的删除。没有工坊索引数据的同名私人笔记不参与索引维护。旧正则清单须整份有效才能认领其中的规则。
 
-`InstallScan` 返回 `instances`、`scope`、`failures` 和 `ambiguous`。实例包含 ID、项目、版本、世界书及角色位置、`native`/`legacy` 来源、`clean`/`localChanged`/`baselineUnknown` 状态和条目数量（`entryCount`、`regexCount`、`startCount`；页面桥接对旧版客户端省略的 `startCount` 兼容读取以便正常完成版本不兼容提示握手）。`ambiguous` 条目可附带可选 `projectId`，便于网页在项目详情中提示「修复并重新安装」。`scope.worldbooks` 是扫描的世界书名称，`scope.character` 是当前角色；正则与受控角色变量槽位范围为 `current-character-only`，其他角色标记 `not-scanned`（当共享世界书实例登记在另一角色名下时，因未扫描该角色的正则与开局设定，世界书无改动的实例状态报告为 `baselineUnknown`）。读取失败与身份存疑不等同于未安装。
+`InstallScan` 返回 `instances`、`scope`、`failures` 和 `ambiguous`。实例包含 ID、项目、版本、世界书及角色位置、`native`/`legacy` 来源、`clean`/`localChanged`/`baselineUnknown` 状态和条目数量（`entryCount`、`regexCount`、`startCount`；页面桥接对旧版客户端省略的 `startCount` 兼容读取以便正常完成版本不兼容提示握手）。`ambiguous` 条目可附带可选 `projectId`，便于网页在项目详情中提示「修复并重新安装」。`scope.worldbooks` 是扫描的世界书名称，`scope.character` 是当前角色；正则与受控角色变量槽位范围为 `current-character-only`，其他角色标记 `not-scanned`（当共享世界书实例登记在另一角色名下时，因未扫描该角色的正则与开局设定，世界书无改动的实例状态报告为 `baselineUnknown`）。读取失败与身份存疑不等同于未安装。网页「已安装」手动扫描默认选择当前生效世界书（主、附加、聊天、已启用的全局世界书，去重并排除已知不可用的书）；显式选择范围或不扫描世界书时不改为默认。
 
 预览返回 `previewId`、`instanceId`、`action`、原 `instance` 或 null、`target`、`playerChanges`、`changes`、可选结构化异常清单 `anomalies`（`InstallPreviewAnomaly[]`，列出确认后将覆盖或移除的目标副本旧内容）、可选结构化提示 `notices`（`InstallPreviewNotice[]`，区分 `host_write_risk`、`unknown_ownership`、`shared_scope`）及兼容旧版网页的 `warnings`。差异项有 `kind`（`worldbook`、`regex` 或 `start`）、`key`、`before`、`after`，null 表示该侧不存在。`playerChanges` 是相对基线的差异（世界书与正则比对均先做规范化投影并剥离工坊身份元数据，避免格式转换或旧字段漂移触发误报）；基线未知时列出当前归属内容，并不证明全是玩家修改。预览不写入宿主数据。
 

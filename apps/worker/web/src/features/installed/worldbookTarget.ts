@@ -1,36 +1,34 @@
-import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
+import { BINDING_ROLE_LABELS, knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
 import type { HostWorldbooks } from "./scanScope";
 
 export function buildWorldbookGroups(worldbooks: HostWorldbooks | null | undefined, scanned: readonly string[] = []) {
   const primary = worldbooks?.primary ?? null;
   const additional = new Set(worldbooks?.additional ?? []);
-  const chat = worldbooks?.chat ?? null;
   const available = [...new Set(worldbooks?.available ?? [])];
   // Use the whole host list, even when the scan or confirmation contains just one copy.
   // Old scan names can help distinguish receipts but must never become selectable targets.
   const { display, ambiguous } = whitespaceLabels([...knownWorldbookNames(worldbooks), ...scanned]);
   const receiptTitle = (title: string, name: string | null) =>
     name && ambiguous(name) ? `${title} · 世界书「${display(name)}」` : title;
+  const rolesByBook = resolveEffectiveWorldbookRoles(worldbooks, available);
   const bound: Array<{ name: string; label: string }> = [];
   const unbound: Array<{ name: string; label: string }> = [];
 
   for (const name of available) {
     const title = display(name);
-    const tags: string[] = [];
-    if (name === primary) tags.push("主世界书");
-    if (additional.has(name)) tags.push("附加世界书");
-    if (chat && name === chat) tags.push("聊天世界书");
+    const tags = (rolesByBook.get(name) ?? []).map((role) => BINDING_ROLE_LABELS[role]);
     if (tags.length > 0) {
       bound.push({ name, label: `${title}（${tags.join(" / ")}）` });
     } else {
-      unbound.push({ name, label: `${title}（未绑定）` });
+      unbound.push({ name, label: `${title}（未生效）` });
     }
   }
   const optionGroups = [
-    { label: "当前角色卡 / 聊天世界书", options: bound },
-    { label: "未绑定世界书", options: unbound },
+    { label: "当前生效世界书", options: bound },
+    { label: "其他世界书（未生效）", options: unbound },
   ].filter((group) => group.options.length > 0);
-  return { primary, additional, available, optionGroups, receiptTitle };
+  return { primary, additional, available, rolesByBook, optionGroups, receiptTitle };
 }
 
 export type WorldbookGroups = ReturnType<typeof buildWorldbookGroups>;
