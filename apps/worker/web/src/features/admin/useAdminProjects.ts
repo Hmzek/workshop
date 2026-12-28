@@ -39,7 +39,7 @@ export function useAdminProjects({
   async function commit({ kind, project }: ProjectAction, current: () => boolean) {
     const { id, title, rowVersion } = project;
     try {
-      let patch: Partial<AdminProject> | null;
+      let patch: (Partial<AdminProject> & { rowVersion: number }) | null;
       let message: string;
       switch (kind) {
         case "visibility": {
@@ -71,7 +71,7 @@ export function useAdminProjects({
       cancel();
       setProjects((rows) =>
         patch
-          ? rows.map((item) => (item.id === id ? { ...item, ...patch } : item))
+          ? rows.map((item) => (item.id === id && item.rowVersion < patch.rowVersion ? { ...item, ...patch } : item))
           : rows.filter((item) => item.id !== id),
       );
       if (!patch && applied.current.includeDeleted) void reloadAfterDelete();

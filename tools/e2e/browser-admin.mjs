@@ -132,34 +132,55 @@ async function checkProjectWriteRecovery(page, row, search) {
   const project = data.items.find((item) => item.title === "E2E Project");
   const path = `**/api/v1/projects/${project.id}`;
   // Simulate writes locally so later journeys can keep using this published fixture.
-  const version = project.rowVersion + 1;
-  await page.route(
-    `${path}/archive`,
-    (route) => route.fulfill({ json: { rowVersion: version, archivedAt: new Date().toISOString() } }),
-    { times: 1 },
-  );
-  const release = Promise.withResolvers();
-  let listHandled = false;
-  await page.route(list, async (route) => {
-    if (listHandled) return route.continue();
-    listHandled = true;
-    await release.promise;
-    if (page.isClosed()) return;
-    await route.fulfill({ json: data });
+  const version = project.rowVersion + 3;
+  const newer = { ...project, rowVersion: version - 1, author: { ...project.author, name: "Newer author" } };
+  const writes = [];
+  const releaseArchive = Promise.withResolvers();
+  await page.route(`${path}/archive`, async (route) => {
+    const req = route.request();
+    writes.push([req.headers()["if-match"], req.postDataJSON().archived]);
+    if (writes.length > 2) return route.abort();
+    const first = writes.length === 1;
+    if (first) await releaseArchive.promise;
+    await route.fulfill({ json: { rowVersion: first ? version - 2 : version, archivedAt: new Date().toISOString() } });
   });
-  const [request] = await Promise.all([
-    page.waitForRequest((req) => new URL(req.url()).pathname === "/api/v1/admin/projects"),
-    searchButton.click(),
-  ]);
+  // Let the newer search render before the older archive receipt.
+  const searchOnce = async () => {
+    const held = Promise.withResolvers();
+    await page.route(list, (route) => held.resolve(route), { times: 1 });
+    await Promise.all([page.waitForRequest(list), searchButton.click()]);
+    return held.promise;
+  };
+  const newerAuthor = row.locator("small").filter({ hasText: newer.author.name });
+  const early = await searchOnce();
+  try {
+    await action("归档").click();
+    await Promise.all([page.waitForRequest(`${path}/archive`), confirm("确认执行")]);
+    await early.fulfill({ json: { items: [newer] } });
+    await newerAuthor.waitFor();
+  } finally {
+    releaseArchive.resolve();
+  }
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert(
+    (await action("归档").isVisible()) && (await newerAuthor.isVisible()),
+    "older archive receipt cannot overwrite the newer search",
+  );
+  // The reverse order must still discard a search that predates the write.
+  const late = await searchOnce();
   try {
     await action("归档").click();
     await confirm("确认执行");
     await action("取消归档").waitFor();
   } finally {
-    release.resolve();
+    await late.fulfill({ json: data });
   }
-  await (await request.response()).finished();
-  await searchButton.waitFor();
+  await (await late.request().response()).finished();
+  assert(
+    writes.length === 2 &&
+      writes.every(([match, archived], i) => match === String(project.rowVersion + 2 * i) && archived === true),
+    "each archive uses the latest displayed row version exactly once",
+  );
   const draft = "x".repeat(81);
   await search.fill(draft);
   let deletes = 0;
