@@ -15,6 +15,7 @@ import type { LocalCheck } from "./checker";
 import {
   captureDraftFlushScope,
   type DraftFlushOperation,
+  type DraftFlushResult,
   hasPendingDraftChanges,
   markDraftUpload,
   readbackTokenNotice,
@@ -61,36 +62,22 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   onError: ReportRequiredError;
 }
 
-function runDraftWrite(
+// The upload, submit or recovery entry owns the busy state until the whole chain settles.
+async function runDraftWrite(
   options: DraftSubmissionOptions,
+  scope: ReturnType<typeof captureDraftFlushScope>,
+  target: EditableVersionTarget,
   command: DraftCommand,
   success: string,
-  writeOpts?: {
-    versionId?: string;
-    before?: number;
-    skipBusyCheck?: boolean;
-    flushedBeforeSubmit?: boolean;
-    forkedBeforeWrite?: boolean;
-    tokenNotice?: string;
-  },
+  flushed?: DraftFlushResult,
 ) {
-  const { entry, setBusy, setRecovery, assets, onRefresh, onNotice, onError } = options;
-  const before = writeOpts?.before ?? options.rowVersion;
-  const resolvedVersionId = writeOpts?.versionId ?? options.workingVersionId;
-  if (
-    !resolvedVersionId ||
-    (!writeOpts?.skipBusyCheck && options.busy) ||
-    options.readOnly ||
-    assets.parsingAssets > 0
-  ) {
-    return;
-  }
-  const versionId: string = resolvedVersionId;
+  const { entry, setRecovery, onRefresh, onNotice, onError } = options;
+  const { versionId } = target;
+  const before = flushed?.rowVersion ?? target.rowVersion;
   const id = entry.project.id;
-  const scope = captureDraftFlushScope(options);
-  const { session, isCurrent: active, selectionVer } = scope;
+  const { isCurrent: active, selectionVer } = scope;
   const submit = command.kind === "submit";
-  const carriedNotice = writeOpts?.tokenNotice ?? "";
+  const carriedNotice = flushed?.tokenNotice ?? "";
   function markSubmitted() {
     options.setSubmittedVersionId(versionId);
     options.refreshSubmissions();
@@ -103,7 +90,6 @@ function runDraftWrite(
   }
 
   async function write() {
-    if (!active()) return;
     const result = await sendDraftWrite(id, before, async () =>
       command.kind === "submit"
         ? api.submitProject(id, versionId, before, command.body)
@@ -117,50 +103,44 @@ function runDraftWrite(
     await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion, isCurrent: active });
   }
 
-  async function send() {
+  try {
+    await write();
+  } catch (reason) {
     if (!active()) return;
-    setBusy(true);
-    try {
-      await write();
-    } catch (reason) {
-      if (!active()) return;
-      if (!outcomeUnknown(reason)) {
-        onError(formatUserError(reason) + carriedNotice);
-        if (writeOpts?.flushedBeforeSubmit || writeOpts?.forkedBeforeWrite) {
-          void onRefresh().catch(() => {
-            if (active()) noteWrite(id, Math.max(0, before - 1));
-          });
-        }
-        return;
+    if (!outcomeUnknown(reason)) {
+      onError(formatUserError(reason) + carriedNotice);
+      if (flushed || target.forked) {
+        void onRefresh().catch(() => {
+          if (active()) noteWrite(id, Math.max(0, before - 1));
+        });
       }
-      recoverDraftWrite(options, scope, {
-        command,
-        versionId,
-        before,
-        saved: options.saved,
-        coverUrl: options.coverUrl,
-        retry: write,
-        onConfirmed: async (result) => {
-          const tokenNotice = readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, result);
-          // A record proves this version was submitted, not which tab submitted it.
-          // Only the editor sync can adopt its row together with the saved content.
-          if (submit) markSubmitted();
-          else apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
-          await onRefresh({ confirmed: result });
-          if (active())
-            onNotice(
-              (submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。") +
-                carriedNotice +
-                tokenNotice,
-            );
-        },
-      });
-    } finally {
-      if (session === getSessionGeneration()) setBusy(false);
+      return;
     }
+    recoverDraftWrite(options, scope, {
+      command,
+      versionId,
+      before,
+      saved: options.saved,
+      coverUrl: options.coverUrl,
+      retry: write,
+      onConfirmed: async (result) => {
+        const tokenNotice = readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, result);
+        // A record proves this version was submitted, not which tab submitted it.
+        // Only the editor sync can adopt its row together with the saved content.
+        if (submit) markSubmitted();
+        else apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
+        await onRefresh({ confirmed: result });
+        if (active())
+          onNotice(
+            (submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。") +
+              carriedNotice +
+              tokenNotice,
+          );
+      },
+    });
   }
-  return send();
 }
+
 function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, setRowVersion, busy, setBusy, readOnly, ensureEditableVersion, dirty, cover } =
     options;
@@ -170,26 +150,21 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || assets.parsingAssets > 0) return;
-    const { session, isCurrent } = captureDraftFlushScope(options);
+    const scope = captureDraftFlushScope(options);
     setSavingAsset(command.kind);
     setBusy(true);
-    let handedOff = false;
     try {
       const target = await ensureEditableVersion();
-      if (!target || !isCurrent()) return;
-      handedOff = true;
-      await runDraftWrite(options, command, target.forked ? `已创建新版本，${success}` : success, {
-        versionId: target.versionId,
-        before: target.rowVersion,
-        skipBusyCheck: true,
-        forkedBeforeWrite: target.forked,
-      });
+      if (!target || !scope.isCurrent()) return;
+      await runDraftWrite(options, scope, target, command, target.forked ? `已创建新版本，${success}` : success);
     } catch (reason) {
-      if (!isCurrent()) return;
+      if (!scope.isCurrent()) return;
       if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
     } finally {
-      if (session === getSessionGeneration()) setSavingAsset(null);
-      if (!handedOff && session === getSessionGeneration()) setBusy(false);
+      if (scope.session === getSessionGeneration()) {
+        setSavingAsset(null);
+        setBusy(false);
+      }
     }
   }
 
@@ -297,34 +272,6 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   }
 
   return { savingAsset, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
-}
-
-async function flushAndSubmit(
-  options: DraftSubmissionOptions,
-  target: EditableVersionTarget,
-  submitCommand: DraftCommand,
-): Promise<void> {
-  const scope = captureDraftFlushScope(options);
-  options.setBusy(true);
-  let submitted = false;
-  try {
-    submitted = await runRecoverableDraftFlush(options, scope, target, {
-      submitAfterSave: true,
-      reject: options.metadataFeedback.reject,
-      onComplete: async (result) => {
-        await runDraftWrite(options, submitCommand, "已提交审核。", {
-          versionId: target.versionId,
-          before: result.rowVersion,
-          skipBusyCheck: true,
-          flushedBeforeSubmit: true,
-          forkedBeforeWrite: target.forked,
-          ...(result.tokenNotice ? { tokenNotice: result.tokenNotice } : {}),
-        });
-      },
-    });
-  } finally {
-    if (!submitted && scope.session === getSessionGeneration()) options.setBusy(false);
-  }
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
@@ -447,7 +394,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       onError(fileBlock);
       return;
     }
-    const { session, isCurrent } = captureDraftFlushScope(options);
+    const scope = captureDraftFlushScope(options);
     if (assets.pending.worldbook && worldbookEstimateDirty) {
       const ok = await options.confirmDraft({
         title: "继续提交审核？",
@@ -455,10 +402,9 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
         confirmLabel: "继续并提交",
         dedupeKey: "draft-submit-worldbook-estimate",
       });
-      if (!ok || !isCurrent()) return;
+      if (!ok || !scope.isCurrent()) return;
     }
 
-    const needsFlush = hasPendingDraftChanges(options);
     setConfirm(false);
     const submitCommand: DraftCommand = {
       kind: "submit",
@@ -468,27 +414,25 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       },
     };
     setBusy(true);
-    let handedOff = false;
     try {
       const target = await ensureEditableVersion();
-      if (!target || !isCurrent()) return;
-      handedOff = true;
-      if (needsFlush) {
-        await flushAndSubmit(options, target, submitCommand);
-        return;
+      if (!target || !scope.isCurrent()) return;
+      const submit = (result?: DraftFlushResult) =>
+        runDraftWrite(options, scope, target, submitCommand, "已提交审核。", result);
+      if (hasPendingDraftChanges(options)) {
+        await runRecoverableDraftFlush(options, scope, target, {
+          submitAfterSave: true,
+          reject: options.metadataFeedback.reject,
+          onComplete: submit,
+        });
+      } else {
+        await submit();
       }
-      await runDraftWrite(options, submitCommand, "已提交审核。", {
-        versionId: target.versionId,
-        before: target.rowVersion,
-        skipBusyCheck: true,
-        flushedBeforeSubmit: false,
-        forkedBeforeWrite: target.forked,
-      });
     } catch (reason) {
-      if (!isCurrent()) return;
+      if (!scope.isCurrent()) return;
       if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
     } finally {
-      if (!handedOff && session === getSessionGeneration()) setBusy(false);
+      if (scope.session === getSessionGeneration()) setBusy(false);
     }
   }
 

@@ -156,7 +156,7 @@ export function CreateProject({
     !feedback.first;
 
   async function create(): Promise<void> {
-    if (!canSubmit || creating.current || !intent.isCurrent()) return;
+    if (!canSubmit || creating.current) return;
     creating.current = true;
     setBusy(true);
     const active = intent.isCurrent;

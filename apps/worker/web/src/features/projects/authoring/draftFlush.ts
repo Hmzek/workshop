@@ -134,7 +134,7 @@ export async function runRecoverableDraftFlush(
     onComplete: (result: DraftFlushResult, finalReadback: AuthorProject | undefined) => Promise<void>;
     onNoResult?: () => void;
   },
-): Promise<boolean> {
+): Promise<void> {
   const { entry, assets, form, cover, onRefresh, onError, setRowVersion, setSavedForm } = operation;
   const { selectionVer, isCurrent } = scope;
   const { versionId } = target;
@@ -157,7 +157,7 @@ export async function runRecoverableDraftFlush(
   }
 
   function failed(error: unknown) {
-    if (!isCurrent()) return false;
+    if (!isCurrent()) return;
     if (!reject(error)) onError(formatUserError(error));
     if (outcomeUnknown(error)) {
       noteWrite(id, result.rowVersion);
@@ -167,7 +167,6 @@ export async function runRecoverableDraftFlush(
         if (isCurrent()) noteWrite(id, Math.max(0, result.rowVersion - 1));
       });
     }
-    return false;
   }
 
   async function saveCover() {
@@ -238,12 +237,12 @@ export async function runRecoverableDraftFlush(
   // Hold one ordered selection. A verified or retried upload resumes at the
   // next file, never at the beginning of the save or submit workflow.
   const queue = pendingAssetQueue(assets);
-  async function saveFiles(index: number, readback?: AuthorProject): Promise<boolean> {
+  async function saveFiles(index: number, readback?: AuthorProject): Promise<void> {
     try {
       const command = queue[index];
       if (!command) {
         await onComplete(result, readback);
-        return true;
+        return;
       }
       const { kind, file } = command;
       const before = result.rowVersion;
@@ -270,7 +269,7 @@ export async function runRecoverableDraftFlush(
       try {
         receipt = await upload();
       } catch (error) {
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return;
         if (!outcomeUnknown(error)) throw error;
         const moreFiles = index + 1 < queue.length;
         recoverDraftWrite(operation, scope, {
@@ -299,21 +298,21 @@ export async function runRecoverableDraftFlush(
             if (isCurrent()) await saveFiles(index + 1, draft);
           },
         });
-        return false;
+        return;
       }
-      if (!isCurrent()) return false;
+      if (!isCurrent()) return;
       apply(receipt);
       return saveFiles(index + 1);
     } catch (error) {
-      return failed(error);
+      failed(error);
     }
   }
 
   try {
-    if (cover.pending && !(await saveCover())) return false;
-    if (!isCurrent() || !(await saveMetadata()) || !isCurrent()) return false;
+    if (cover.pending && !(await saveCover())) return;
+    if (!isCurrent() || !(await saveMetadata()) || !isCurrent()) return;
     return saveFiles(0);
   } catch (error) {
-    return failed(error);
+    failed(error);
   }
 }
