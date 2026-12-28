@@ -1,5 +1,4 @@
-import type { CheckerFile, CheckerReport } from "@workshop/content";
-import { evaluateServerBudgetUsage } from "@workshop/content/policy-utils";
+import type { CheckerFile, CheckerReport, ServerBudgetEvaluation } from "@workshop/content";
 import {
   areContentFilesIdentical,
   type BaselineExemptionResult,
@@ -23,7 +22,7 @@ import {
   subscribeSessionChange,
 } from "../../../api";
 import { analyzeProjectCodeInWorker, isCheckerAbortError } from "../../../lib/checkerWorkerClient";
-import { inspectFormMetadata, type ProjectForm } from "../projectMetadata";
+import type { ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import { mergedRegexText, type RegexAsset } from "./preview";
 
@@ -41,22 +40,6 @@ export interface PublishedBaselineState {
   error: string | null;
   exemption: BaselineExemptionResult | null;
   retry: () => void;
-}
-
-function applyMetadataGateToExemption(
-  contentExemption: BaselineExemptionResult | null,
-  metadataBlocked: boolean,
-): BaselineExemptionResult | null {
-  if (!contentExemption) return null;
-  if (!metadataBlocked) return contentExemption;
-  return {
-    eligible: false,
-    tier: null,
-    reason: "metadata_blocked",
-    matchedFingerprints: [],
-    unmatchedFingerprints: [],
-    matchedEntryKeys: [],
-  };
 }
 
 function getCachedBaselineIndex(
@@ -149,7 +132,7 @@ export function usePublishedBaseline(input: {
   workingVersionId: string | null;
   readOnly: boolean;
   publishedBaseline: PublishedBaseline | null;
-  remoteCheckerEnabled: boolean;
+  serverBudget: ServerBudgetEvaluation | null;
   form: ProjectForm;
   check: LocalCheck | null;
   hasPendingContentFiles: boolean;
@@ -160,7 +143,7 @@ export function usePublishedBaseline(input: {
     workingVersionId,
     readOnly,
     publishedBaseline,
-    remoteCheckerEnabled,
+    serverBudget,
     form,
     check,
     hasPendingContentFiles,
@@ -171,17 +154,6 @@ export function usePublishedBaseline(input: {
   const [reloadNonce, setReloadNonce] = useState(0);
   const evaluatorRef = useRef<ReturnType<typeof createBaselineContentEvaluator> | null>(null);
   if (!evaluatorRef.current) evaluatorRef.current = createBaselineContentEvaluator();
-
-  const serverBudget = useMemo(
-    () =>
-      check
-        ? evaluateServerBudgetUsage(check.rawReport.budgetUsage, {
-            totalBytes: check.totalBytes,
-            remoteCheckerEnabled,
-          })
-        : null,
-    [check, remoteCheckerEnabled],
-  );
 
   const needsExemptionCheck = Boolean(
     !readOnly && publishedBaseline && check && (check.gate === "block" || serverBudget?.requiresManualReview),
@@ -200,7 +172,6 @@ export function usePublishedBaseline(input: {
   const [loaded, setLoaded] = useState<{
     key: string;
     nonce: number;
-    entry: BaselineCacheEntry | null;
     error: string | null;
   } | null>(null);
 
@@ -245,10 +216,10 @@ export function usePublishedBaseline(input: {
         if (isStale()) return;
         const entry: BaselineCacheEntry = { files, report, cachedIndex: null };
         baselineCache.set(cacheKey, entry);
-        setLoaded({ key: cacheKey, nonce: reloadNonce, entry, error: null });
+        setLoaded({ key: cacheKey, nonce: reloadNonce, error: null });
       } catch (reason: unknown) {
         if (isStale() || isCheckerAbortError(reason)) return;
-        setLoaded({ key: cacheKey, nonce: reloadNonce, entry: null, error: formatUserError(reason) });
+        setLoaded({ key: cacheKey, nonce: reloadNonce, error: formatUserError(reason) });
       }
     })();
     return () => {
@@ -268,7 +239,7 @@ export function usePublishedBaseline(input: {
   const currentVariableUsage = form.variableUsage;
   const extractionComplete = serverBudget?.requiresManualReview ? false : undefined;
 
-  const contentExemption = useMemo((): BaselineExemptionResult | null => {
+  const exemption = useMemo((): BaselineExemptionResult | null => {
     if (!needsExemptionCheck || !publishedBaseline || !check) return null;
     if (!isUnforkedSameFiles && !cachedEntry) return null;
     const result = evaluatorRef.current!({
@@ -311,14 +282,6 @@ export function usePublishedBaseline(input: {
     currentVariableUsage,
     extractionComplete,
   ]);
-
-  const exemption = useMemo(
-    () =>
-      contentExemption
-        ? applyMetadataGateToExemption(contentExemption, inspectFormMetadata(form).gate === "block")
-        : null,
-    [contentExemption, form],
-  );
 
   return {
     loading,

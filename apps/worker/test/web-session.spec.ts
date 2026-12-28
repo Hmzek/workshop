@@ -15,7 +15,7 @@ import {
   installBlockReason,
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
-import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
+import { inspectTokenEstimate } from "../web/src/features/projects/projectMetadata";
 import { formatApiErrorMessage, formatExceptionDiagnostic } from "../web/src/lib/api-errors";
 import {
   createInstallBridge,
@@ -796,7 +796,7 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
 });
 
 describe("authoring validation formatting and token focus parity", () => {
-  it("translates Discord slugs inside Zod fieldErrors and aligns legacy token estimates with tokenEstimateError", () => {
+  it("translates Discord slugs inside Zod fieldErrors and accepts legacy token estimates without a focus error", () => {
     const discordMessage = formatApiErrorMessage(400, "bad_request", "Invalid project metadata", {
       formErrors: [],
       fieldErrors: { discordThreadUrl: ["Discord 线程地址无效：not-discord-host"] },
@@ -826,13 +826,14 @@ describe("authoring validation formatting and token focus parity", () => {
     const worldbookEntries = [
       { entryKey: "uid:1", name: "旧条目", enabled: true, staticTokens: 100, hasEjs: false, isPureDynamic: false },
     ];
-    expect(tokenEstimateError(legacyForm, legacyPrevious)).toBeNull();
-    expect(findTokenEstimateIssue(legacyForm, legacyPrevious, worldbookEntries)).toBeNull();
+    const legacy = inspectTokenEstimate(legacyForm, legacyPrevious, worldbookEntries);
+    expect(legacy.error).toBeNull();
+    expect(legacy.issue).toBeNull();
 
-    const reversedConstant = findTokenEstimateIssue(
+    const reversedConstant = inspectTokenEstimate(
       { constantMin: "120", constantMax: "80", peakMin: "", peakMax: "", entries: {} },
       null,
     );
-    expect(reversedConstant).toMatchObject({ scope: "project", field: "constantMin" });
+    expect(reversedConstant.issue).toMatchObject({ scope: "project", field: "constantMin" });
   });
 });

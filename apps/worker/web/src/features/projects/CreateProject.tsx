@@ -30,7 +30,7 @@ import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
 import {
   countCodePoints,
-  findTokenEstimateIssue,
+  inspectTokenEstimate,
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   type ProjectForm,
@@ -61,7 +61,7 @@ export function CreateProject({
   communityInviteUrl?: string | null;
   onCreated: (projectId: string) => void;
   onCancel: () => void;
-  onOpenAgentSkill?: () => void;
+  onOpenAgentSkill: () => void;
   onOpenSubmissionToken?: () => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -93,10 +93,11 @@ export function CreateProject({
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
   const changelogCount = countCodePoints(form.changelog);
   const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
-  const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate);
+  const estimate = inspectTokenEstimate(form.authorTokenEstimate);
+  const tokenIssue = estimate.issue;
   const relations = requirementStatus(form.requirements);
   const { issue: requirementIssue, firstError: requirementError } = relations;
-  const feedback = useMetadataFeedback(form, "create", relations, undefined, (field) => {
+  const feedback = useMetadataFeedback(form, "create", relations, estimate, (field) => {
     if (field === "authorTokenEstimate" && tokenIssue) {
       jumpToTarget({ tab: "advanced", kind: "tokenEstimate", tokenIssue });
       return "handled";
@@ -273,71 +274,63 @@ export function CreateProject({
             </p>
           </div>
 
-          {onOpenAgentSkill || onOpenSubmissionToken ? (
-            <div className="flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-ink">
-                <Bot aria-hidden="true" className="size-3.5 text-accent-strong" />
-                <span>使用 AI 工具协助创作</span>
-              </div>
-              <p className="m-0 leading-[1.55] text-muted">
-                可获取工坊 Skill 与 Manifest 地址给 AI 协助编写、打包与自检，也可按需生成投稿令牌直接送审。
-              </p>
-              <div className="flex flex-col gap-1.5 pt-0.5">
-                {onOpenAgentSkill ? (
-                  <button
-                    type="button"
-                    onClick={onOpenAgentSkill}
-                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:text-accent-strong"
-                  >
-                    <Bot aria-hidden="true" className="size-3.5" />
-                    <span>查看 Skill 与 Manifest</span>
-                  </button>
-                ) : null}
-                {onOpenSubmissionToken ? (
-                  <button
-                    type="button"
-                    onClick={onOpenSubmissionToken}
-                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-transparent px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
-                  >
-                    <KeyRound aria-hidden="true" className="size-3.5" />
-                    <span>管理投稿令牌</span>
-                  </button>
-                ) : null}
-              </div>
+          <div className="flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
+            <div className="flex items-center gap-1.5 font-semibold text-ink">
+              <Bot aria-hidden="true" className="size-3.5 text-accent-strong" />
+              <span>使用 AI 工具协助创作</span>
             </div>
-          ) : null}
+            <p className="m-0 leading-[1.55] text-muted">
+              可获取工坊 Skill 与 Manifest 地址给 AI 协助编写、打包与自检，也可按需生成投稿令牌直接送审。
+            </p>
+            <div className="flex flex-col gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={onOpenAgentSkill}
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:text-accent-strong"
+              >
+                <Bot aria-hidden="true" className="size-3.5" />
+                <span>查看 Skill 与 Manifest</span>
+              </button>
+              {onOpenSubmissionToken ? (
+                <button
+                  type="button"
+                  onClick={onOpenSubmissionToken}
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-transparent px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
+                >
+                  <KeyRound aria-hidden="true" className="size-3.5" />
+                  <span>管理投稿令牌</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
         </aside>
 
         <div className="flex min-w-0 flex-col gap-5 pb-12">
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
-          {onOpenAgentSkill || onOpenSubmissionToken ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-white/[0.09] bg-surface px-3.5 py-2.5 text-xs lg:hidden">
-              <span className="flex items-center gap-1.5 text-muted">
-                <Bot aria-hidden="true" className="size-3.5 shrink-0 text-accent-strong" />
-                <span>用 AI 协助本地制作或送审？</span>
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {onOpenAgentSkill ? (
-                  <button
-                    type="button"
-                    onClick={onOpenAgentSkill}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs font-medium text-ink hover:border-accent"
-                  >
-                    <span>Skill 与 Manifest</span>
-                  </button>
-                ) : null}
-                {onOpenSubmissionToken ? (
-                  <button
-                    type="button"
-                    onClick={onOpenSubmissionToken}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-transparent px-2.5 text-xs text-muted hover:border-border-strong hover:text-ink"
-                  >
-                    <span>投稿令牌</span>
-                  </button>
-                ) : null}
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-white/[0.09] bg-surface px-3.5 py-2.5 text-xs lg:hidden">
+            <span className="flex items-center gap-1.5 text-muted">
+              <Bot aria-hidden="true" className="size-3.5 shrink-0 text-accent-strong" />
+              <span>用 AI 协助本地制作或送审？</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenAgentSkill}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs font-medium text-ink hover:border-accent"
+              >
+                <span>Skill 与 Manifest</span>
+              </button>
+              {onOpenSubmissionToken ? (
+                <button
+                  type="button"
+                  onClick={onOpenSubmissionToken}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-transparent px-2.5 text-xs text-muted hover:border-border-strong hover:text-ink"
+                >
+                  <span>投稿令牌</span>
+                </button>
+              ) : null}
             </div>
-          ) : null}
+          </div>
           {intent.uncertain ? (
             <div
               role="alert"

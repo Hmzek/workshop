@@ -2,7 +2,7 @@ import { type Dispatch, type SetStateAction, useState } from "react";
 import { type AuthorProject, api, withErrorPrefix } from "../../../api";
 import { outcomeUnknown } from "../../../lib/api-errors";
 import { metadataPayload, projectForm } from "../projectMetadata";
-import { captureDraftFlushScope, type DraftFlushOperation } from "./draftFlush";
+import type { DraftFlushOperation, DraftFlushScope } from "./draftFlush";
 import { recoverDraftWrite, sendDraftWrite } from "./draftWrite";
 
 interface EditorVersionAccessInput {
@@ -88,6 +88,7 @@ export function useEditorVersion(
 
   async function ensureEditableVersion(
     operation: DraftFlushOperation,
+    scope: DraftFlushScope,
     origin?: VersionOrigin,
   ): Promise<EditableVersionTarget | null> {
     const afterWithdrawal = typeof origin === "object";
@@ -95,7 +96,6 @@ export function useEditorVersion(
     if (origin === "manual" && (!access.underReview || !canAuthor || archived || access.hiddenPublished)) return null;
     if (!origin && workingVersionId && !access.workingVersionFrozen)
       return { versionId: workingVersionId, rowVersion, forked: false };
-    const scope = captureDraftFlushScope(operation);
     const before = afterWithdrawal ? origin.withdrawnAtRow : rowVersion;
     if (!scope.mayWrite(before)) return null;
     const saved = afterWithdrawal ? projectForm(entry) : workingVersionId ? operation.saved : operation.form;

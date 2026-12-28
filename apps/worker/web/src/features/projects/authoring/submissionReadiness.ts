@@ -1,12 +1,7 @@
 import type { ServerBudgetBreach, ServerBudgetEvaluation } from "@workshop/content";
 import { evaluateServerBudgetUsage, REMOTE_CHECKER_MAX_REQUEST_BYTES } from "@workshop/content/policy-utils";
 import type { BaselineExemptionResult, BaselineExemptionTier } from "@workshop/domain";
-import {
-  inspectFormMetadata,
-  type MetadataIssue,
-  type ProjectForm,
-  parseAuthorTokenEstimateForm,
-} from "../projectMetadata";
+import { inspectFormMetadata, type MetadataIssue, type ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import type { DraftCommand } from "./draftWrite";
 
@@ -29,13 +24,8 @@ export interface SubmissionReadiness {
   headline: string;
   summary: string;
   requirements: ReadinessRequirement[];
-  blockingCount: number;
-  advisoryCount: number;
-  infoCount: number;
-  hasVariableBlocker: boolean;
   hasUnsavedChanges: boolean;
   baselineExemptionTier?: BaselineExemptionTier | null;
-  serverBudget?: ServerBudgetEvaluation | null;
 }
 
 export interface SubmissionReadinessInput {
@@ -54,10 +44,18 @@ export interface SubmissionReadinessInput {
   metadataIssue: MetadataIssue | null;
   form: ProjectForm;
   check: LocalCheck | null;
-  remoteCheckerEnabled?: boolean;
+  serverBudget: ServerBudgetEvaluation | null;
+  parseError: string | null;
   baselineLoading?: boolean;
   baselineError?: string | null;
   baselineExemption?: BaselineExemptionResult | null;
+}
+
+export function submissionCheck(check: LocalCheck | null, remoteCheckerEnabled: boolean) {
+  const serverBudget = check
+    ? evaluateServerBudgetUsage(check.rawReport.budgetUsage, { totalBytes: check.totalBytes, remoteCheckerEnabled })
+    : null;
+  return { check, serverBudget };
 }
 
 // Local findings survive a baseline exemption. Only readiness predicts the submission outcome.
@@ -75,21 +73,21 @@ function summarizeRuleIds(ruleIds: readonly string[]): string {
   return unique.length <= 4 ? unique.join("、") : `${unique.slice(0, 4).join("、")} 等 ${unique.length} 类`;
 }
 
-function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequirement[] {
+function collectSubmitBlockers(
+  input: SubmissionReadinessInput,
+  metadataBlock: string | undefined,
+): ReadinessRequirement[] {
   const requirements: ReadinessRequirement[] = [];
   const titleMissing = !input.form.title.trim();
   const projectTypeMissing = !input.form.projectType;
-  const tokenParse = parseAuthorTokenEstimateForm(input.form.authorTokenEstimate);
-  const metadataInspection = inspectFormMetadata(input.form);
-  const metadataBlockFindings = metadataInspection.findings.filter((item) => item.severity === "block");
 
   if (
     titleMissing ||
     projectTypeMissing ||
     input.metadataInvalid ||
     input.metadataIssue ||
-    tokenParse.error ||
-    metadataBlockFindings.length > 0
+    input.parseError ||
+    metadataBlock !== undefined
   ) {
     const detail = input.metadataIssue
       ? input.metadataIssue.message
@@ -97,9 +95,9 @@ function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequir
         ? "请先填写作品标题。"
         : projectTypeMissing
           ? "请先选择主要分类。"
-          : tokenParse.error
-            ? tokenParse.error
-            : (input.metadataError ?? metadataBlockFindings[0]?.message ?? "部分作品资料超出限制或格式无效。");
+          : input.parseError
+            ? input.parseError
+            : (input.metadataError ?? metadataBlock ?? "部分作品资料超出限制或格式无效。");
     requirements.push({
       id: "metadata",
       kind: "cannot_submit",
@@ -303,28 +301,16 @@ function collectAutoPublishBlockers(
  */
 function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness {
   const hasUnsavedChanges = input.metadataDirty || input.pendingCover || input.pendingFileLabels.length > 0;
-  const blockingFindings = input.check?.blockingFindings ?? [];
-  const advisoryCount = input.check?.advisoryFindings.length ?? 0;
-  const infoCount = input.check?.infoFindings.length ?? 0;
-  const blockingCount = blockingFindings.length;
-  const hasVariableBlocker = Boolean(input.check?.blockers.confirm || input.check?.blockers.red);
-  const serverBudget = input.check
-    ? evaluateServerBudgetUsage(input.check.rawReport.budgetUsage, {
-        totalBytes: input.check.totalBytes ?? 0,
-        remoteCheckerEnabled: input.remoteCheckerEnabled ?? false,
-      })
-    : null;
+  const { serverBudget } = input;
+  const loading = input.checkingFiles || input.inventoryLoading || input.baselineLoading;
+  const metadata = !loading || input.baselineExemption ? inspectFormMetadata(input.form) : null;
+  const exemption = metadata?.gate === "block" ? null : input.baselineExemption;
   const base = {
-    blockingCount,
-    advisoryCount,
-    infoCount,
-    hasVariableBlocker,
     hasUnsavedChanges,
-    baselineExemptionTier: input.baselineExemption?.eligible ? input.baselineExemption.tier : null,
-    serverBudget,
+    baselineExemptionTier: exemption?.eligible ? exemption.tier : null,
   };
 
-  if (input.checkingFiles || input.inventoryLoading || input.baselineLoading) {
+  if (loading) {
     return {
       ...base,
       outcome: "loading",
@@ -337,7 +323,10 @@ function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness
     };
   }
 
-  const submitBlockers = collectSubmitBlockers(input);
+  const submitBlockers = collectSubmitBlockers(
+    input,
+    metadata?.findings.find((item) => item.severity === "block")?.message,
+  );
   if (submitBlockers.length > 0) {
     const autoPublishBlockers = collectAutoPublishBlockers(input.check, true, serverBudget, input.baselineError);
     return {
@@ -350,11 +339,8 @@ function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness
     };
   }
 
-  const exemptionApplies =
-    Boolean(input.baselineExemption?.eligible) &&
-    (input.baselineExemption?.tier === "tier0_content_identical" || !serverBudget?.requiresManualReview);
-  if (exemptionApplies && input.baselineExemption) {
-    const isTier0 = input.baselineExemption.tier === "tier0_content_identical";
+  if (exemption?.eligible && (exemption.tier === "tier0_content_identical" || !serverBudget?.requiresManualReview)) {
+    const isTier0 = exemption.tier === "tier0_content_identical";
     return {
       ...base,
       outcome: "auto_publish",
@@ -362,7 +348,7 @@ function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness
       headline: "预计结果：送审后将豁免人工复核并自动发布",
       summary: isTier0
         ? "本次内容文件与当前公开版本完全一致（仅改资料或封面），元数据无阻断，送审后将直接自动过审发布。"
-        : `本次命中的 ${Math.max(1, input.baselineExemption.matchedFingerprints.length)} 项旧阻断均来自已公开版本且关联条目未改动，无新增或变化阻断，送审后将豁免人工复核并自动发布。`,
+        : `本次命中的 ${Math.max(1, exemption.matchedFingerprints.length)} 项旧阻断均来自已公开版本且关联条目未改动，无新增或变化阻断，送审后将豁免人工复核并自动发布。`,
       requirements: [],
     };
   }
@@ -371,6 +357,7 @@ function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness
   const requirements = [...submitBlockers, ...autoPublishBlockers];
 
   if (autoPublishBlockers.length > 0) {
+    const blockingCount = input.check?.blockingFindings.length ?? 0;
     const manualCount = blockingCount > 0 ? blockingCount : autoPublishBlockers.length;
     return {
       ...base,
@@ -382,6 +369,7 @@ function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness
     };
   }
 
+  const advisoryCount = input.check?.advisoryFindings.length ?? 0;
   const remoteNote = serverBudget?.canUseRemoteFallback
     ? "部分脚本超出服务端单次检查上限，送审后将交由远程检查节点复检；若远程节点超时或不可用会兜底转人工。"
     : "";

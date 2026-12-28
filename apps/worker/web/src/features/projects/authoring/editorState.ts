@@ -1,5 +1,5 @@
 import type { AuthorProject } from "../../../api";
-import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
+import type { ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import type { usePendingCover } from "./usePendingImage";
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
@@ -279,14 +279,14 @@ export function resolvePublicStatusLabel(project: AuthorProject["project"]): str
   return project.visibility === "public" ? "公开展示中" : "未公开";
 }
 
-export function hasAdvancedContent(form: ProjectForm): boolean {
+export function hasAdvancedContent(form: ProjectForm, hasEstimate: boolean): boolean {
   return (
     form.variableUsage.entries.length > 0 ||
     form.requirements.dependencies.length > 0 ||
     form.requirements.conflicts.length > 0 ||
     (form.requirements.recommended?.length ?? 0) > 0 ||
     form.requirements.notes.trim().length > 0 ||
-    Boolean(parseAuthorTokenEstimateForm(form.authorTokenEstimate).value)
+    hasEstimate
   );
 }
 

@@ -51,18 +51,6 @@ const GATE_LABELS: Record<LocalGate | "missing", string> = {
   missing: "未在本地检查",
 };
 
-export function collectCheckerFiles(
-  worldbook: WorldbookAsset | null,
-  regexAssets: readonly RegexAsset[],
-  startAsset: StartAsset | null = null,
-): CheckerFile[] {
-  const files: CheckerFile[] = [];
-  if (worldbook) files.push({ fileName: worldbook.file.name, type: "worldbook", text: worldbook.text });
-  for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
-  if (startAsset) files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
-  return files;
-}
-
 export function groupFindings(findings: readonly CheckerFinding[]): FindingGroup[] {
   const byKey = new Map<string, FindingGroup>();
   for (const finding of findings) {
@@ -80,23 +68,28 @@ export function groupFindings(findings: readonly CheckerFinding[]): FindingGroup
   return Array.from(byKey.values());
 }
 
+type PendingFiles = {
+  worldbook?: WorldbookAsset | null;
+  regex?: readonly RegexAsset[] | null;
+  start?: StartAsset | null;
+};
 type DraftFiles = {
   saved: Partial<Record<ProjectEntryKind, unknown>>;
   expectedCounts: Record<ProjectEntryKind, number>;
 };
 function previewFiles(
   sources: DraftFiles,
-  pending: CheckerFile[],
+  pending: PendingFiles,
 ): CheckerFile[] | Extract<VariableDeclarationPreview, { status: "incomplete" }> {
   const files: CheckerFile[] = [];
   for (const kind of CONTENT_CARRIER_KINDS) {
-    const selected = pending.filter((file) => file.type === kind);
-    if (selected.length) {
-      for (const file of selected) {
-        const validation = validateProjectContentText(file.text, kind);
+    const selected = kind === "regex" ? pending.regex : pending[kind] ? [pending[kind]] : null;
+    if (selected?.length) {
+      for (const asset of selected) {
+        const validation = validateProjectContentText(asset.text, kind);
         if (!validation.valid) return { status: "incomplete", message: validation.error };
+        files.push({ fileName: asset.file.name, type: kind, text: asset.text });
       }
-      files.push(...selected);
       continue;
     }
     const expected = sources.expectedCounts[kind];
@@ -126,7 +119,7 @@ function previewFiles(
 }
 
 export async function runLocalCheck(
-  pending: CheckerFile[],
+  pending: PendingFiles,
   variableUsage: CheckerVariableUsage | null,
   draft: DraftFiles,
   signal?: AbortSignal,

@@ -2,7 +2,7 @@ import type { VariableUsage } from "@workshop/domain";
 import { useEffect, useMemo, useState } from "react";
 import { type AuthorProject, formatUserError } from "../../../api";
 import { isCheckerAbortError } from "../../../lib/checkerWorkerClient";
-import { collectCheckerFiles, type LocalCheck, runLocalCheck } from "./checker";
+import { type LocalCheck, runLocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { SavedEntries } from "./useSavedEntries";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
@@ -33,7 +33,7 @@ export function useDraftChecks(
   const projectId = entry.project.id;
   const job = useMemo(() => {
     if (!editable || loading || changed || fileError || !saved) return null;
-    return { projectId, saved, books, starts, rules, worldbook, regex, start, usage };
+    return { projectId, saved, books, starts, rules, pending: { worldbook, regex, start }, usage };
   }, [editable, projectId, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
 
   const [computed, setComputed] = useState<{
@@ -46,8 +46,7 @@ export function useDraftChecks(
     if (!job) return;
     const controller = new AbortController();
     const draft = { saved: job.saved, expectedCounts: { worldbook: job.books, start: job.starts, regex: job.rules } };
-    const pending = collectCheckerFiles(job.worldbook, job.regex ?? [], job.start);
-    void runLocalCheck(pending, job.usage, draft, controller.signal).then(
+    void runLocalCheck(job.pending, job.usage, draft, controller.signal).then(
       (result) => {
         if (!controller.signal.aborted) {
           setComputed({ projectId: job.projectId, job, result });

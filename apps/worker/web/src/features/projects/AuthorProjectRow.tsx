@@ -1,4 +1,3 @@
-import { clsx } from "clsx";
 import { Bookmark, BookOpen, Code2, Compass, Download, ThumbsUp } from "lucide-react";
 import { type Ref, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type AuthorProject, api } from "../../api";
@@ -105,7 +104,6 @@ export function AuthorProjectRow({
   cover,
   coverUrl,
   rowRef,
-  selected,
   onCoverError,
   onRemoved,
   onRefreshed,
@@ -114,7 +112,6 @@ export function AuthorProjectRow({
   cover: { uploading: boolean; status: string | null; activate: () => void };
   coverUrl: string | null | undefined;
   rowRef?: Ref<HTMLButtonElement>;
-  selected: boolean;
   onCoverError: () => void;
   onRemoved: (id: string, receipt: "deleted" | "absent") => void;
   onRefreshed: (entry: AuthorProject) => void;
@@ -127,10 +124,7 @@ export function AuthorProjectRow({
       <button
         ref={rowRef}
         type="button"
-        className={clsx(
-          "workspace-project-row grid w-full min-w-0 grid-cols-[96px_minmax(0,1fr)_auto] items-center justify-between gap-x-4 gap-y-3.5 rounded-lg border px-4 py-3.5 text-left transition-colors hover:border-border-strong hover:bg-surface-raised max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-x-3 max-[900px]:gap-y-2",
-          selected ? "selected border-accent-border bg-surface-raised" : "border-border bg-surface",
-        )}
+        className="workspace-project-row grid w-full min-w-0 grid-cols-[96px_minmax(0,1fr)_auto] items-center justify-between gap-x-4 gap-y-3.5 rounded-lg border px-4 py-3.5 text-left transition-colors hover:border-border-strong hover:bg-surface-raised max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-x-3 max-[900px]:gap-y-2 border-border bg-surface"
         aria-disabled={cover.uploading || undefined}
         onClick={cover.activate}
       >

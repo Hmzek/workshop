@@ -18,7 +18,13 @@ import {
   type UserFacingError,
 } from "../../../api";
 import { useDirtyRevision, useReportDirtyState } from "../../../hooks/useReportDirtyState";
-import { findEditorMetadataIssue, type ProjectForm, projectForm, requirementStatus } from "../projectMetadata";
+import {
+  findEditorMetadataIssue,
+  inspectTokenEstimate,
+  type ProjectForm,
+  projectForm,
+  requirementStatus,
+} from "../projectMetadata";
 import { hasPendingDraftChanges } from "./draftFlush";
 import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
 import type { EditorTabId } from "./editorState";
@@ -35,14 +41,13 @@ import {
   resolveRefreshReason,
   resolveTabBadge,
 } from "./editorState";
-import { useEditorVersion, type VersionOrigin } from "./lazyVersionFork";
+import { useEditorVersion } from "./lazyVersionFork";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
-import { evaluateSubmissionReadiness } from "./submissionReadiness";
+import { evaluateSubmissionReadiness, submissionCheck } from "./submissionReadiness";
 import { type useCoverWrites, useEditorCoverWrite } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { useDraftChecks } from "./useDraftChecks";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
-import { useDraftMetadataActions } from "./useDraftMetadataActions";
 import { type RecordWithdrawal, useDraftSubmissionActions } from "./useDraftSubmissionActions";
 import { beforeLocateEditorField, useEditorNavigation } from "./useEditorNavigation";
 import {
@@ -55,6 +60,7 @@ import {
   useRowConfirmation,
   useWorldbookTokenPreview,
 } from "./useEditorSync";
+import { useMetadataFeedback } from "./useMetadataFeedback";
 import { usePendingCover } from "./usePendingImage";
 import { usePublishedBaseline } from "./usePublishedBaseline";
 import { type SavedEntries, useSavedEntries } from "./useSavedEntries";
@@ -116,14 +122,17 @@ function useEditorChecksAndBaseline(
   const publishedBaseline = inventory.publishedBaseline ?? entry.publishedBaseline ?? null;
   const remoteCheckerEnabled =
     inventory.provenance === "confirmed" ? inventory.remoteCheckerEnabled : Boolean(entry.remoteCheckerEnabled);
+  const currentCheck = useMemo(
+    () => submissionCheck(checkPending ? null : check, remoteCheckerEnabled),
+    [checkPending, check, remoteCheckerEnabled],
+  );
   const baseline = usePublishedBaseline({
     projectId: entry.project.id,
     workingVersionId: ctx.workingVersionId,
     readOnly: ctx.readOnly,
     publishedBaseline,
-    remoteCheckerEnabled,
+    ...currentCheck,
     form,
-    check: checkPending ? null : check,
     hasPendingContentFiles: assets.pendingKinds.length > 0,
     pendingRegex: assets.pending.regex,
   });
@@ -140,9 +149,8 @@ function useEditorChecksAndBaseline(
       inventoryError: inventory.error,
       inventoryProvenance: inventory.provenance,
       savedEntryCount: inventory.entries.length,
-      check: checkPending ? null : check,
+      ...currentCheck,
       fileError: assets.fileError,
-      remoteCheckerEnabled,
       baselineLoading: baseline.loading,
       baselineError: baseline.error,
       baselineExemption: baseline.exemption,
@@ -295,7 +303,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     form,
   );
   const relations = requirementStatus(form.requirements);
-  const metadataIssue = findEditorMetadataIssue(form, relations, previousEstimate, liveWorldbookEntries);
+  const estimate = inspectTokenEstimate(form.authorTokenEstimate, previousEstimate, liveWorldbookEntries);
+  const metadataIssue = findEditorMetadataIssue(form, relations, estimate.issue);
   const changes = useEditorDirtyState(writes, cover, assets, savedFormObj, metadataDirty, onDirtyChange);
   const { dirty, dirtyTabs, pendingFileLabels, galleryPending } = changes;
   const { openedCoverUrl, conflict, rejectCover, applyRecoveredCover } = useEditorProjectSync({
@@ -335,7 +344,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     coverUrl: openedCoverUrl.current,
     metadataDirty,
     savedEstimateForm,
-    previousEstimate,
     worldbookEstimateDirty,
     onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
       applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm),
@@ -352,21 +360,12 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onError,
   };
   const { begin, confirmDraft } = useDraftConfirmation({ ...draftWrite, busy: blocked });
-  const sharedDraftWrite = {
-    ...draftWrite,
-    begin,
-    confirmDraft,
-    ensureEditableVersion: (origin?: VersionOrigin) => ensureEditableVersion(draftWrite, origin),
-  };
-  const { save, feedback } = useDraftMetadataActions({
-    relations,
-    ...sharedDraftWrite,
-    onBeforeLocate: (field) =>
-      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, issueFocus.jumpToMetadataIssue),
-  });
+  const feedback = useMetadataFeedback(form, `${entry.project.id}:${workingVersionId}`, relations, estimate, (field) =>
+    beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, issueFocus.jumpToMetadataIssue),
+  );
   const checkingFiles = parsingAssets > 0 || cover.checking;
   const metadataInvalid = Boolean(feedback.first);
-  const advancedFilled = hasAdvancedContent(form);
+  const advancedFilled = hasAdvancedContent(form, estimate.value !== null);
   const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
   const readiness =
     !readOnly && workingVersionId
@@ -379,12 +378,16 @@ export function useProjectEditorState(props: ProjectEditorProps) {
           metadataDirty,
           metadataInvalid,
           metadataError: feedback.first,
+          parseError: estimate.parseError,
           metadataIssue,
           form,
         })
       : null;
   const actions = useDraftSubmissionActions({
-    ...sharedDraftWrite,
+    ...draftWrite,
+    begin,
+    confirmDraft,
+    ensureEditableVersion,
     offerFork,
     metadataFeedback: feedback,
     dirty,
@@ -399,7 +402,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const coverBlocked = blocked || actions.bannerBusy;
   const readSavedCover = useDraftCoverRecovery({
-    ...sharedDraftWrite,
+    ...draftWrite,
+    confirmDraft,
     projectId: entry.project.id,
     savedForm,
     busy: coverBlocked || cover.checking,
@@ -447,10 +451,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     liveWorldbookEntries,
     liveTokenEstimate,
     metadataDirty,
-    previousEstimate,
     variablePreview,
     metadataIssue,
-    save: () => begin(save),
     feedback,
     actions,
     readSavedCover,

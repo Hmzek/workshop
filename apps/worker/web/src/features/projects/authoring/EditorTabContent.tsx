@@ -39,7 +39,6 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     actions,
     check,
     variablePreview,
-    previousEstimate,
     liveTokenEstimate,
     liveWorldbookEntries,
     issueFocus,
@@ -206,7 +205,6 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           disabled={disabled}
           variablePreview={variablePreview}
           onRetryVariables={inventory.refresh}
-          previousEstimate={previousEstimate}
           systemTokenEstimate={liveTokenEstimate}
           worldbookEntries={liveWorldbookEntries}
           worldbookPending={pendingWorldbook}

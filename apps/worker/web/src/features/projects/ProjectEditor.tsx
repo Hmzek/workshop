@@ -64,7 +64,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
         }
         onBack={onBack}
         onPreview={onPreview}
-        onSave={() => void state.save()}
+        onSave={() => void state.actions.save()}
         onNewVersion={() => void state.actions.createVersion(confirmNewVersion)}
         onCreateFirstVersion={() => void state.actions.createVersion()}
         onSubmit={state.actions.submit}

@@ -42,7 +42,7 @@ export function MyProjects({
   communityInviteUrl?: string | null;
   onCreate: () => void;
   accountIsCurrent: () => boolean;
-  onOpenAgentSkill?: () => void;
+  onOpenAgentSkill: () => void;
   onPreview?: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
@@ -205,12 +205,10 @@ export function MyProjects({
                     新建项目
                   </button>
                 ) : null}
-                {onOpenAgentSkill ? (
-                  <button type="button" className={WS_BTN} onClick={onOpenAgentSkill}>
-                    <Bot aria-hidden="true" />
-                    AI 创作助手
-                  </button>
-                ) : null}
+                <button type="button" className={WS_BTN} onClick={onOpenAgentSkill}>
+                  <Bot aria-hidden="true" />
+                  AI 创作助手
+                </button>
                 <button type="button" className={WS_BTN} onClick={() => void refresh()} disabled={loading}>
                   <RefreshCcw aria-hidden="true" />
                   {loading ? "刷新中…" : "刷新"}
@@ -305,7 +303,6 @@ export function MyProjects({
                       cover={cover}
                       coverUrl={hasCover ? resolvedCoverUrl : null}
                       rowRef={p.id === returnedId ? returnedRow : undefined}
-                      selected={p.id === selectedId}
                       onCoverError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
                       onRemoved={removeDraft}
                       onRefreshed={updateCheckedDraft}
