@@ -79,7 +79,7 @@ export function CreateProject({
   const cover = usePendingImage();
   const intent = useCreateIntent(authorId, accountIsCurrent, form, cover.pending?.file);
   const readOnly = busy || !!createdId || !canAuthor;
-  const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
+  const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || cover.checking || Boolean(cover.pending);
 
   useReportDirtyState(busy || (!createdId && dirty), onDirtyChange, [
     form,
