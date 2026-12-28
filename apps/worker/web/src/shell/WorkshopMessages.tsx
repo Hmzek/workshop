@@ -1,16 +1,16 @@
 import { Megaphone, ShieldAlert } from "lucide-react";
 import { createPortal } from "react-dom";
-import type { MeResponse, SiteSettings, UserFacingError } from "../api";
+import type { MeResponse, UserFacingError } from "../api";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../components/ui/error-state";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
-import { parseSiteContent } from "../lib/siteContent";
 import { WorkshopLink } from "../lib/WorkshopLink";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 export function WorkshopMessages({
-  site: home,
+  announcement,
+  communityInviteUrl,
   view,
   error,
   dismissError,
@@ -23,7 +23,8 @@ export function WorkshopMessages({
   cancelLogin,
   setNotice,
 }: {
-  site: SiteSettings | null;
+  announcement: string;
+  communityInviteUrl: string;
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   error: UserFacingError | null;
   dismissError: () => void;
@@ -36,7 +37,6 @@ export function WorkshopMessages({
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
   setNotice: (message: string) => void;
 }) {
-  const { communityInviteUrl, announcement } = parseSiteContent(home);
   const { copy, copyState } = useCopyFeedback(loginFallback);
   const hasFloating = Boolean(error || sessionError || loginFallback !== null);
   const portalTarget = typeof document !== "undefined" ? document.body : null;

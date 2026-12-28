@@ -36,7 +36,7 @@ import { WorkshopGlobalDialogs } from "./shell/WorkshopGlobalDialogs";
 import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
-import { REVIEWER_VIEWS } from "./shell/workshopPage";
+import { canShowView, viewAccess } from "./shell/workshopPage";
 
 const CreateProject = lazy(() =>
   import("./features/projects/CreateProject").then((module) => ({ default: module.CreateProject })),
@@ -258,8 +258,16 @@ function WorkshopApp() {
   };
   const openAgentSkill = () => void setView("toolbox", () => setOpenSkill(true));
   const enabled = view === "browse" && !isBanned && !direct;
-  const { home, discoverySnapshot, discoveryNow, discoveryPoolById, site, communityInviteUrl, refresh, onPublication } =
-    useWorkshopHome(enabled);
+  const {
+    home,
+    discoverySnapshot,
+    discoveryNow,
+    discoveryPoolById,
+    announcement,
+    communityInviteUrl,
+    refresh,
+    onPublication,
+  } = useWorkshopHome(enabled);
   const catalogue = useCatalogue({
     query: nav.query,
     setQuery: nav.setQuery,
@@ -305,7 +313,7 @@ function WorkshopApp() {
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   // Keep the workspace during verification. A rejected role or failed identity lookup falls back to public browsing.
   useEffect(() => {
-    if (pendingPolicyUser || (!me && sessionError) || (me && !reviewer && REVIEWER_VIEWS.has(view)))
+    if (pendingPolicyUser || (!me && sessionError) || (me && !reviewer && viewAccess[view] === "reviewer"))
       resetAuthView("revoked");
   }, [me, pendingPolicyUser, resetAuthView, reviewer, sessionError, view]);
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
@@ -315,7 +323,7 @@ function WorkshopApp() {
       apply?.();
     });
   };
-  const { inboxOpen, setInboxOpen, inbox, handleEditProject, handleInboxNavigate } = useInboxNavigation({
+  const { inboxOpen, setInboxOpen, inbox, handleInboxNavigate } = useInboxNavigation({
     identity,
     unreadNotificationsCount,
     unreadNotificationsByKind,
@@ -358,8 +366,18 @@ function WorkshopApp() {
     setError(null);
   }
 
+  const routes = {
+    view,
+    signedIn: Boolean(identity),
+    reviewer,
+    installedAvailable,
+    installedUpdateCount,
+    subscriptionUpdateCount: subscriptions.updatedSubscriptionIds.size,
+  };
+
   function renderWorkspace(coverWrites: ReturnType<typeof useCoverWrites>) {
-    if (view === "toolbox") {
+    const target = canShowView(view, routes) || (view === "installed" && import.meta.env.DEV) ? view : "browse";
+    if (target === "toolbox") {
       return (
         <DeferredView title="官方工具">
           <OfficialToolbox
@@ -370,7 +388,7 @@ function WorkshopApp() {
         </DeferredView>
       );
     }
-    if (view === "collections") {
+    if (target === "collections") {
       return (
         <DeferredView key="collections" title="合集目录">
           <CollectionsDirectory
@@ -381,7 +399,7 @@ function WorkshopApp() {
         </DeferredView>
       );
     }
-    if (view === "create" && identity) {
+    if (target === "create" && identity) {
       return (
         <DeferredView key="create" title="新建项目">
           <CreateProject
@@ -404,7 +422,7 @@ function WorkshopApp() {
         </DeferredView>
       );
     }
-    return view === "projects" && identity ? (
+    return target === "projects" && identity ? (
       <DeferredView key="projects" title="我的项目">
         <MyProjects
           key={identity.generation}
@@ -424,7 +442,7 @@ function WorkshopApp() {
           onNotice={reportSuccess}
         />
       </DeferredView>
-    ) : view === "subs" && identity ? (
+    ) : target === "subs" && identity ? (
       <DeferredView key="subs" title="我的订阅">
         <Subscriptions
           key={identity.generation}
@@ -434,7 +452,7 @@ function WorkshopApp() {
           onError={setError}
         />
       </DeferredView>
-    ) : view === "admin" && reviewer && identity ? (
+    ) : target === "admin" && identity ? (
       <DeferredView key="admin" title="审核面板">
         <ReviewWorkbench
           key={identity.generation}
@@ -445,7 +463,7 @@ function WorkshopApp() {
           onNotice={reportSuccess}
         />
       </DeferredView>
-    ) : view === "tools" && reviewer && identity ? (
+    ) : target === "tools" && identity ? (
       <DeferredView key="tools" title="管理工具">
         <AdminTools
           key={identity.generation}
@@ -456,7 +474,7 @@ function WorkshopApp() {
           onNotice={reportSuccess}
         />
       </DeferredView>
-    ) : view === "installed" && (installation.workspace.available || import.meta.env.DEV) ? (
+    ) : target === "installed" ? (
       <InstalledWorkspace
         key="installed"
         state={installation.workspace}
@@ -478,7 +496,7 @@ function WorkshopApp() {
         {...installation.projectActions}
         installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
         onLogin={login}
-        onEditProject={handleEditProject}
+        onEditProject={(project) => void nav.openAuthorProject(project.id, "profile")}
         setError={setError}
         pushToast={pushToast}
         onOpenProject={(project, trigger) => openProject(project, trigger, "catalogue")}
@@ -512,10 +530,7 @@ function WorkshopApp() {
             hasUnreadChangelog={changelog.hasUnread}
             logout={logout}
             login={login}
-            reviewer={reviewer}
-            installedAvailable={installedAvailable}
-            installedUpdateCount={installedUpdateCount}
-            subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
+            routes={routes}
             onToggleDesktopSidebar={() => setSidebarCollapsed((prev) => !prev)}
           />
 
@@ -543,11 +558,7 @@ function WorkshopApp() {
             {...catalogue}
             collapsedDesktop={collapsedDesktop}
             onCollapseDesktop={() => setSidebarCollapsed(true)}
-            me={me}
-            reviewer={reviewer}
-            installedAvailable={installedAvailable}
-            installedUpdateCount={installedUpdateCount}
-            subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
+            routes={routes}
           />
         ) : null}
 
@@ -556,7 +567,8 @@ function WorkshopApp() {
           inert={sidebarOpen}
         >
           <WorkshopMessages
-            site={site}
+            announcement={announcement}
+            communityInviteUrl={communityInviteUrl}
             view={view}
             error={loginError ?? error}
             dismissError={loginError ? dismissLoginError : () => setError(null)}
@@ -625,9 +637,8 @@ function WorkshopApp() {
         setDiscordPrompt={setDiscordPrompt}
         helpDialog={helpDialog}
         setHelpDialog={setHelpDialog}
-        inboxOpen={inboxOpen}
         setInboxOpen={setInboxOpen}
-        inbox={inbox}
+        inbox={inboxOpen ? inbox.dialog : null}
         tokenDialogOpen={!!tokenTarget && tokenTarget.current === accountIsCurrent}
         tokenDialogReturnFocusSelector={tokenTarget?.selector}
         onCloseSubmissionToken={() => setTokenTarget(null)}

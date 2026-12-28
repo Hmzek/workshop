@@ -13,9 +13,8 @@ import { type RefObject, useState } from "react";
 import { useHorizontalSwipe } from "../components/ui/use-horizontal-swipe";
 import type { CatalogueState } from "../features/catalogue/useCatalogue";
 import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
-import type { useWorkshopSession } from "./useWorkshopSession";
-import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
-import type { Navigate, WorkshopView } from "./workshopPage";
+import { type RouteLinksProps, WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import type { Navigate } from "./workshopPage";
 
 const TYPE_CHIP_HUE: Record<string, string> = {
   角色: "[--chip-hue:#e0b35a]",
@@ -60,20 +59,15 @@ export function WorkshopSidebar({
   isMobile,
   collapsedDesktop = false,
   onCollapseDesktop,
-  me,
-  reviewer,
+  routes,
   drawerClose,
   setSidebarOpen,
   drawerToggle,
-  view,
   projectTypes,
   setView,
   setProjectTypes,
   includeContained,
   setIncludeContained,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
   tags,
   tagLimitMessage,
   author,
@@ -93,20 +87,15 @@ export function WorkshopSidebar({
   isMobile: boolean;
   collapsedDesktop?: boolean;
   onCollapseDesktop: () => void;
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  reviewer: boolean;
+  routes: RouteLinksProps;
   drawerClose: RefObject<HTMLButtonElement | null>;
   setSidebarOpen: (open: boolean) => void;
   drawerToggle: RefObject<HTMLButtonElement | null>;
-  view: WorkshopView;
   projectTypes: CatalogueState["projectTypes"];
   setView: Navigate;
   setProjectTypes: CatalogueState["setProjectTypes"];
   includeContained: CatalogueState["includeContained"];
   setIncludeContained: CatalogueState["setIncludeContained"];
-  installedAvailable: boolean;
-  installedUpdateCount: number | null;
-  subscriptionUpdateCount: number;
   tags: CatalogueState["tags"];
   tagLimitMessage: CatalogueState["tagLimitMessage"];
   author: CatalogueState["author"];
@@ -145,7 +134,7 @@ export function WorkshopSidebar({
   });
   const drawerDragX = drawerSwipe.dragging && drawerSwipe.dragOffset < 0 ? drawerSwipe.dragOffset : 0;
   const mobileConfirmLabel =
-    view === "browse"
+    routes.view === "browse"
       ? listLoading
         ? "正在筛选…"
         : hasFilters
@@ -271,12 +260,7 @@ export function WorkshopSidebar({
         <nav className="grid gap-0.5" aria-label="浏览范围">
           <WorkshopRouteLinks
             placement={isMobile ? "mobileSidebar" : "desktopSidebar"}
-            view={view}
-            signedIn={Boolean(me)}
-            reviewer={reviewer}
-            installedAvailable={installedAvailable}
-            installedUpdateCount={installedUpdateCount}
-            subscriptionUpdateCount={subscriptionUpdateCount}
+            {...routes}
             hasFilters={hasFilters}
             onNavigate={(target) => {
               void setView(target, () => {

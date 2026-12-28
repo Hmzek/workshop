@@ -251,7 +251,6 @@ export function WorkshopGlobalDialogs({
   setDiscordPrompt,
   helpDialog,
   setHelpDialog,
-  inboxOpen,
   setInboxOpen,
   inbox,
   tokenDialogOpen,
@@ -275,12 +274,11 @@ export function WorkshopGlobalDialogs({
   setDiscordPrompt: Dispatch<SetStateAction<DiscordPromptTarget | null>>;
   helpDialog: "faq" | "migration" | null;
   setHelpDialog: (dialog: "faq" | "migration" | null) => void;
-  inboxOpen: boolean;
   setInboxOpen: (open: boolean) => void;
   tokenDialogOpen: boolean;
   tokenDialogReturnFocusSelector?: string;
   onCloseSubmissionToken: () => void;
-  inbox: ReturnType<typeof useInboxNotifications>;
+  inbox: ReturnType<typeof useInboxNotifications>["dialog"] | null;
   isReviewer: boolean;
   onInboxNavigate: (action: NotificationAction) => void;
   changelog: ReturnType<typeof useSiteChangelogUnread>;
@@ -434,7 +432,7 @@ export function WorkshopGlobalDialogs({
         </Activity>
       ) : null}
 
-      {me && inboxOpen ? (
+      {inbox ? (
         <Dialog open onOpenChange={setInboxOpen}>
           <PendingDialog
             title="收件箱"
@@ -450,7 +448,7 @@ export function WorkshopGlobalDialogs({
             }}
           >
             <InboxDialogContent
-              dialog={inbox.dialog}
+              dialog={inbox}
               isReviewer={isReviewer}
               onNavigate={onInboxNavigate}
               onClose={() => setInboxOpen(false)}

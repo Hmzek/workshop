@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getSessionGeneration, type ProjectSummary } from "../api";
+import { getSessionGeneration } from "../api";
 import type { NotificationAction } from "../features/notifications/notificationModel";
 import { useInboxNotifications } from "../features/notifications/useInboxNotifications";
 import type { DetailExitState } from "../features/projects/useDetailExitState";
@@ -47,10 +47,6 @@ export function useInboxNavigation({
     setInboxOpen(open);
   };
 
-  const editProject = (project: ProjectSummary) => {
-    void openAuthorProject(project.id, "profile");
-  };
-
   const detailSaving = () => {
     if (!detail.selected || readDetailExitState() !== "saving") return false;
     setNotice("请等待当前项目详情保存完成后再跳转。");
@@ -94,7 +90,6 @@ export function useInboxNavigation({
     inboxOpen,
     setInboxOpen: setInboxOpenSafe,
     inbox,
-    handleEditProject: editProject,
     handleInboxNavigate,
   };
 }

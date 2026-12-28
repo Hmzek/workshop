@@ -8,10 +8,35 @@ import {
 } from "../features/catalogue/catalogueQuery";
 import type { PublishedRead } from "../features/projects/usePublishedDetail";
 
-export type WorkshopView =
-  "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "toolbox" | "installed";
+export const viewAccess = {
+  browse: "public",
+  collections: "public",
+  toolbox: "public",
+  installed: "host",
+  projects: "member",
+  create: "member",
+  subs: "member",
+  admin: "reviewer",
+  tools: "reviewer",
+} as const;
 
-export const REVIEWER_VIEWS: ReadonlySet<WorkshopView> = new Set(["admin", "tools"]);
+export type WorkshopView = keyof typeof viewAccess;
+
+export function canShowView(
+  view: WorkshopView,
+  access: { signedIn: boolean; reviewer: boolean; installedAvailable: boolean },
+) {
+  switch (viewAccess[view]) {
+    case "public":
+      return true;
+    case "host":
+      return access.installedAvailable;
+    case "member":
+      return access.signedIn;
+    case "reviewer":
+      return access.signedIn && access.reviewer;
+  }
+}
 
 export type Navigate = (target: WorkshopView, apply?: () => void) => Promise<boolean>;
 

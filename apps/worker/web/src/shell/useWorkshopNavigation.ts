@@ -7,9 +7,7 @@ import type { EditorRequest } from "../features/projects/useProjectList";
 import { usePageHistory } from "./usePageHistory";
 import { useWorkshopLayout } from "./useWorkshopLayout";
 
-import { type Navigate, REVIEWER_VIEWS, type WorkshopPage, type WorkshopView } from "./workshopPage";
-
-const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", ...REVIEWER_VIEWS]);
+import { type Navigate, viewAccess, type WorkshopPage, type WorkshopView } from "./workshopPage";
 
 function initialView(): WorkshopView {
   const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
@@ -196,7 +194,8 @@ export function useWorkshopNavigation(
   }
   const resetAuthView = useCallback(
     (reason?: "revoked") => {
-      if (!AUTH_ONLY_VIEWS.has(currentPage.current.view)) return;
+      const access = viewAccess[currentPage.current.view];
+      if (access !== "member" && access !== "reviewer") return;
       dirty.current = null;
       if (reason === "revoked") restorePublicPage();
       else setPage((previous) => ({ ...previous, view: "browse", detail: null }));

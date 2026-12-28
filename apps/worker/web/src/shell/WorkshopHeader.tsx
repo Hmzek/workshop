@@ -26,8 +26,8 @@ import { webBuildLabel } from "../lib/web-build";
 import { bindAccountMenuDismiss } from "./accountMenu";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
-import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
-import type { Navigate, WorkshopView } from "./workshopPage";
+import { type RouteLinksProps, WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import type { Navigate } from "./workshopPage";
 
 const HEADER_TWO_ROW_GRID = {
   embeddedAuth:
@@ -76,47 +76,6 @@ const TAVERN_STATUS_CLASSES = {
   error: "border-danger/40 bg-danger/10 text-danger",
   disconnected: "border-border bg-white/3 text-dim",
 } as const;
-
-type HeaderLayoutTier = keyof typeof HEADER_TWO_ROW_GRID;
-
-function HeaderDesktopNav({
-  layoutTier,
-  view,
-  setView,
-  me,
-  reviewer,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
-}: {
-  layoutTier: HeaderLayoutTier;
-  view: WorkshopView;
-  setView: Navigate;
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  reviewer: boolean;
-  installedAvailable: boolean;
-  installedUpdateCount: number | null;
-  subscriptionUpdateCount: number;
-}) {
-  if (!me && !installedAvailable) return null;
-  return (
-    <nav
-      className={clsx("flex flex-none flex-nowrap items-center gap-0.5 max-[820px]:hidden", NAV_TWO_ROW[layoutTier])}
-      aria-label="个人导航"
-    >
-      <WorkshopRouteLinks
-        placement="header"
-        view={view}
-        signedIn={Boolean(me)}
-        reviewer={reviewer}
-        installedAvailable={installedAvailable}
-        installedUpdateCount={installedUpdateCount}
-        subscriptionUpdateCount={subscriptionUpdateCount}
-        onNavigate={(target) => void setView(target)}
-      />
-    </nav>
-  );
-}
 
 function HeaderAccountControls({
   accountId,
@@ -339,11 +298,7 @@ export function WorkshopHeader({
   drawerToggle,
   setSidebarOpen,
   hasFilters,
-  view,
-  reviewer,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
+  routes,
   sidebarCollapsed,
   onToggleDesktopSidebar,
 }: {
@@ -374,11 +329,7 @@ export function WorkshopHeader({
   drawerToggle: ReturnType<typeof useWorkshopNavigation>["drawerToggle"];
   setSidebarOpen: ReturnType<typeof useWorkshopNavigation>["setSidebarOpen"];
   hasFilters: boolean;
-  view: ReturnType<typeof useWorkshopNavigation>["view"];
-  reviewer: boolean;
-  installedAvailable: boolean;
-  installedUpdateCount: number | null;
-  subscriptionUpdateCount: number;
+  routes: RouteLinksProps;
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
 }) {
@@ -392,6 +343,7 @@ export function WorkshopHeader({
 
   const layoutTier = embedded && me ? "embeddedAuth" : me ? "auth" : embedded ? "embedded" : "default";
   const hasPendingPolicy = Boolean(pendingPolicyUser);
+  const { view, subscriptionUpdateCount, installedUpdateCount } = routes;
   const showSearch = !isMobile || view === "browse";
 
   return (
@@ -578,16 +530,17 @@ export function WorkshopHeader({
             ) : null}
           </form>
         ) : null}
-        <HeaderDesktopNav
-          layoutTier={layoutTier}
-          view={view}
-          setView={setView}
-          me={me}
-          reviewer={reviewer}
-          installedAvailable={installedAvailable}
-          installedUpdateCount={installedUpdateCount}
-          subscriptionUpdateCount={subscriptionUpdateCount}
-        />
+        {routes.signedIn || routes.installedAvailable ? (
+          <nav
+            className={clsx(
+              "flex flex-none flex-nowrap items-center gap-0.5 max-[820px]:hidden",
+              NAV_TWO_ROW[layoutTier],
+            )}
+            aria-label="个人导航"
+          >
+            <WorkshopRouteLinks placement="header" {...routes} onNavigate={(target) => void setView(target)} />
+          </nav>
+        ) : null}
       </div>
 
       <div

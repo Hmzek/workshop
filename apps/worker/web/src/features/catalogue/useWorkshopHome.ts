@@ -143,11 +143,11 @@ export function useWorkshopHome(browsing: boolean) {
 
   const { home, discovery, freshUntil, nextPeriodicRefreshAt } = snapshot;
   const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
-  const { communityInviteUrl } = parseSiteContent(site);
+  const { communityInviteUrl, announcement } = parseSiteContent(site);
   const { discoveryNow, discoveryPoolById } = useDiscoveryPresentation(discovery);
   return {
     home,
-    site,
+    announcement,
     communityInviteUrl,
     discoveryNow,
     discoveryPoolById,
