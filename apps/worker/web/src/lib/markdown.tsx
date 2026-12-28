@@ -364,32 +364,7 @@ function parseListItem(raw: string, ordered: boolean): ListItem {
 function parseBlocks(source: string, depth = 0): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
-  let paragraph: string[] = [];
-  let quote: string[] = [];
-  let list: { ordered: boolean; items: ListItem[] } | null = null;
   let code: { language: string; lines: string[] } | null = null;
-
-  const flushParagraph = (): void => {
-    if (!paragraph.length) return;
-    blocks.push({ kind: "paragraph", lines: paragraph });
-    paragraph = [];
-  };
-  const flushQuote = (): void => {
-    if (!quote.length) return;
-    blocks.push({ kind: "quote", lines: quote });
-    quote = [];
-  };
-  const flushList = (): void => {
-    if (!list) return;
-    blocks.push({ kind: "list", ordered: list.ordered, items: list.items });
-    list = null;
-  };
-  const flushText = (): void => {
-    flushParagraph();
-    flushQuote();
-    flushList();
-  };
-
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
 
@@ -405,18 +380,15 @@ function parseBlocks(source: string, depth = 0): Block[] {
 
     const fence = CODE_FENCE_RE.exec(line);
     if (fence) {
-      flushText();
       code = { language: (fence[1] ?? "").trim(), lines: [] };
       continue;
     }
 
     if (!line.trim()) {
-      flushText();
       continue;
     }
 
     if (DETAILS_OPEN_RE.test(line)) {
-      flushText();
       const parsed = parseDetailsAt(lines, i, depth);
       blocks.push(parsed.block);
       i = parsed.nextIndex - 1;
@@ -424,59 +396,44 @@ function parseBlocks(source: string, depth = 0): Block[] {
     }
 
     if (HR_RE.test(line)) {
-      flushText();
       blocks.push({ kind: "hr" });
       continue;
     }
 
     const heading = HEADING_RE.exec(line);
     if (heading) {
-      flushText();
       blocks.push({ kind: "heading", level: heading[1]?.length ?? 1, text: heading[2] ?? "" });
       continue;
     }
 
     const table = parseTableAt(lines, i);
     if (table) {
-      flushText();
       blocks.push(table.block);
       i = table.nextIndex - 1;
       continue;
     }
 
-    const quoteMatch = QUOTE_RE.exec(line);
-    if (quoteMatch) {
-      flushParagraph();
-      flushList();
-      quote.push(quoteMatch[1] ?? "");
+    const tail = lines[i - 1]?.trim() ? blocks.at(-1) : undefined;
+    const quote = QUOTE_RE.exec(line);
+    if (quote) {
+      const text = quote[1] ?? "";
+      if (tail?.kind === "quote") tail.lines.push(text);
+      else blocks.push({ kind: "quote", lines: [text] });
       continue;
     }
-    flushQuote();
-
     const unordered = UNORDERED_RE.exec(line);
-    if (unordered) {
-      flushParagraph();
-      if (list?.ordered) flushList();
-      list = list ?? { ordered: false, items: [] };
-      list.items.push(parseListItem(unordered[1] ?? "", false));
+    const list = unordered ?? ORDERED_RE.exec(line);
+    if (list) {
+      const ordered = !unordered;
+      const item = parseListItem(list[1] ?? "", ordered);
+      if (tail?.kind === "list" && tail.ordered === ordered) tail.items.push(item);
+      else blocks.push({ kind: "list", ordered, items: [item] });
       continue;
     }
-
-    const ordered = ORDERED_RE.exec(line);
-    if (ordered) {
-      flushParagraph();
-      if (list && !list.ordered) flushList();
-      list = list ?? { ordered: true, items: [] };
-      list.items.push(parseListItem(ordered[1] ?? "", true));
-      continue;
-    }
-
-    flushList();
-    paragraph.push(line);
+    if (tail?.kind === "paragraph") tail.lines.push(line);
+    else blocks.push({ kind: "paragraph", lines: [line] });
   }
-
   if (code) blocks.push({ kind: "code", language: code.language, text: code.lines.join("\n") });
-  flushText();
   return blocks;
 }
 

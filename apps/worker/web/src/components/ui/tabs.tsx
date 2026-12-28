@@ -27,7 +27,7 @@ export function handleTabListKeyDown<T extends string>(
 
 export interface TabButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active: boolean;
-  variant?: "rail" | "pill" | "underline" | "custom";
+  variant?: "rail" | "pill" | "custom";
   panelId: string;
 }
 
@@ -92,11 +92,6 @@ export function TabButton({ active, variant = "pill", panelId, className, ...pro
             active
               ? "border-accent-border bg-accent-soft font-semibold text-accent-strong"
               : "border-border bg-transparent text-muted hover:text-ink",
-          ),
-        variant === "underline" &&
-          clsx(
-            "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 bg-transparent px-3 py-2 text-compact font-medium",
-            active ? "border-b-accent text-accent-strong" : "border-b-transparent text-muted hover:text-ink",
           ),
         className,
       )}
