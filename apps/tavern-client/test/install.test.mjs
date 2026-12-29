@@ -2130,17 +2130,21 @@ test("start-only uninstall restores its record after a proven slot race and allo
   const intent = { action: "uninstall", instanceId: install.instanceId };
   const preview = await h.manager.preview(intent);
   h.state.beforeUpdate = () => {
-    h.state.packs.start.user = { presets: [{ id: "racing-user-edit" }] };
+    h.state.packs.start.external["cw:start-mod"].openings[0].text.value = "racing-selected-edit";
   };
-  await assert.rejects(h.manager.confirm(preview.previewId), /角色开局设定已改变/);
+  await assert.rejects(h.manager.confirm(preview.previewId), /所选开局设定已改变/);
   assert.equal(h.state.records[install.instanceId].pending, undefined);
   assert.ok(h.state.packs.start.external["cw:start-mod"]);
-  h.state.beforeUpdate = null;
+  h.state.beforeUpdate = () => {
+    h.state.packs.start.user = { presets: [{ id: "racing-user-edit" }] };
+    h.state.packs.start.external["third-party"] = { text: "late unrelated pack" };
+  };
   const retry = await h.manager.preview(intent);
   await h.manager.confirm(retry.previewId);
   assert.equal(h.state.records[install.instanceId], undefined);
   assert.equal(h.state.packs.start.external?.["cw:start-mod"], undefined);
   assert.deepEqual(h.state.packs.start.user.presets, [{ id: "racing-user-edit" }]);
+  assert.deepEqual(h.state.packs.start.external["third-party"], { text: "late unrelated pack" });
 });
 
 test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/third-party packs, adopts manual imports, and guards character integrity", async () => {

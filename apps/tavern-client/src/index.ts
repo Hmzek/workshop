@@ -11,6 +11,7 @@ import { createCompatibilityCache, probeInstallCompatibility } from "./compatibi
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
   confirmSavedBookAppend,
+  confirmSavedFields,
   hostWindow,
   overlayMountRoot,
   showAgreement,
@@ -367,7 +368,9 @@ function openingAdapter() {
   return nativeOpening({
     context: getSillyTavernContext,
     editor: () => hostWindow().document.querySelector<HTMLInputElement>("#character_json_data"),
+    editorAvatar: () => hostWindow().document.querySelector<HTMLInputElement>("#avatar_url_pole")?.value,
     request: (url, init) => hostWindow().fetch(url, init),
+    confirm: confirmSavedFields,
     read: () => ({ scripts: scripts({ type: "character" }), variables: getVariables({ type: "character" }) }),
     replace: (variables) => sync(variables, { type: "character" }),
   });

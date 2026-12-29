@@ -104,7 +104,10 @@ export async function verifyRecordContents(host: InstallHost, snapshot: Snapshot
     await host.preflightRegex(snapshot.regex, snapshot.regex);
   }
   if (record.baseline.start) {
-    if (!host.preflightStart) throw new Error("无法核实开局设定，请重新扫描");
-    await host.preflightStart(snapshot.packs?.start, snapshot.packs?.start);
+    if (host.verifyStoredOpening) await host.verifyStoredOpening(record.instance.projectId, snapshot.packs?.start);
+    else {
+      if (!host.preflightStart) throw new Error("无法核实开局设定，请重新扫描");
+      await host.preflightStart(snapshot.packs?.start, snapshot.packs?.start);
+    }
   }
 }

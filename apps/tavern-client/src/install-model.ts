@@ -232,11 +232,12 @@ export interface InstallHost {
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
-  preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<void>;
+  preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<string | undefined>;
+  verifyStoredOpening?(projectId: string, expected: unknown): Promise<void>;
   updatePack?(
     kind: PackKind,
     update: (current: unknown) => unknown,
-    options?: { allowReset?: boolean },
+    options?: { allowReset?: boolean; reviewed?: string; checkOperation?: () => void },
   ): Promise<unknown>;
   createBook(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;

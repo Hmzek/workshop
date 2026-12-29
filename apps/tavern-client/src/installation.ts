@@ -5,7 +5,7 @@ import type {
   InstallScan,
   InstallWriteOutcome,
 } from "@workshop/contracts/install";
-import { isRegExp } from "@workshop/domain";
+import { hasOwn, isRegExp } from "@workshop/domain";
 import { PACK_SLOTS } from "@workshop/domain/start-pack";
 import { CharacterWriteConflict } from "./character-target.js";
 import { executePostInstallConflictDisables } from "./conflict-disable-exec.js";
@@ -40,6 +40,7 @@ import {
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { InstallStorageError } from "./install-storage-error.js";
+import { OpeningWriteCancelled } from "./opening-host.js";
 import { inspectExternalPackContainer, writeExternalPackSlot } from "./pack-host.js";
 import { mergeRules, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
 import { pruneRemovedCrossProjectIndices, resolveDuplicateOverwriteCleanup } from "./unmanaged-duplicate.js";
@@ -512,8 +513,10 @@ function desiredStartPackContainer(plan: Plan, current: unknown) {
 function changesOpening(plan: Plan, fresh?: Snapshot) {
   if (plan.keepStart || plan.intent.action === "migrate") return false;
   if (fresh && (plan.start || plan.old?.start)) {
-    const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
-    return stable(fresh.packs?.start ?? null) !== stable(desired);
+    const live = inspectExternalPackContainer("start", fresh.packs?.start);
+    if (!live.ok) throw new Error(live.reason);
+    const key = PACK_SLOTS.start.idPrefix + (plan.intent.project?.id ?? plan.old!.instance.projectId);
+    return plan.start === null ? hasOwn(live.external, key) : stable(live.external[key]) !== stable(plan.start);
   }
   return stable(plan.old?.start ?? null) !== stable(plan.start);
 }
@@ -551,12 +554,15 @@ async function preflightChanges(
   owners: ReadonlySet<string>,
 ) {
   const { intent, old, result, book, regex } = plan;
+  let reviewedOpening: string | undefined;
   if (changesOpening(plan, fresh)) {
     requireOpeningWriter(host);
     const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
-    await host.preflightStart?.(fresh.packs?.start, desired);
-  } else if (plan.start && intent.action !== "migrate") {
-    await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
+    reviewedOpening = (await host.preflightStart?.(fresh.packs?.start, desired)) || undefined;
+  } else if ((plan.start || old?.start) && intent.action !== "migrate") {
+    if (host.verifyStoredOpening)
+      await host.verifyStoredOpening(intent.project?.id ?? old!.instance.projectId, fresh.packs?.start);
+    else await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
   }
   const moving = await verifyBookMove(host, plan, fresh);
   const touched = touchedBookNames(fresh, old, result.target.worldbook, book, effectiveCleanup);
@@ -596,7 +602,7 @@ async function preflightChanges(
     const desired = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex);
     await host.preflightRegex?.(fresh.regex, desired);
   }
-  return { touched, moving, scopedReviews };
+  return { touched, moving, scopedReviews, reviewedOpening };
 }
 
 // Recompute the operation under the mutation lock, checking the reviewed
@@ -754,7 +760,11 @@ export async function applyPlan(
     try {
       await write();
     } catch (error) {
-      if (!replacementProposed && comparisonRejection && error === comparisonRejection) hostMayHaveWritten = before;
+      if (
+        error instanceof OpeningWriteCancelled ||
+        (!replacementProposed && comparisonRejection && error === comparisonRejection)
+      )
+        hostMayHaveWritten = before;
       throw error;
     }
   };
@@ -764,7 +774,7 @@ export async function applyPlan(
     checkContext();
     checkCancelled();
     // An unchanged cache is not proof of a prior successful disk write.
-    const { moving, touched, scopedReviews } = await preflightChanges(
+    const { moving, touched, scopedReviews, reviewedOpening } = await preflightChanges(
       host,
       plan,
       fresh,
@@ -895,14 +905,36 @@ export async function applyPlan(
         let desiredAfter: unknown;
         checkContext();
         await writeHost(() =>
-          updatePack.call(host, "start", (current) => {
-            checkContext(rejectComparison);
-            if (stable(current ?? null) !== stable(expectedBefore)) rejectComparison("角色开局设定已改变，请重新预览");
-            desiredAfter = desiredStartPackContainer(plan, current);
-            return propose(desiredAfter);
-          }),
+          updatePack.call(
+            host,
+            "start",
+            (current) => {
+              checkContext(rejectComparison);
+              const key = PACK_SLOTS.start.idPrefix + (intent.project?.id ?? old!.instance.projectId);
+              const reviewed = inspectExternalPackContainer("start", expectedBefore);
+              const live = inspectExternalPackContainer("start", current);
+              if (!reviewed.ok || !live.ok || stable(reviewed.external[key]) !== stable(live.external[key]))
+                rejectComparison("所选开局设定已改变，请重新预览");
+              desiredAfter = desiredStartPackContainer(plan, current);
+              return propose(desiredAfter);
+            },
+            {
+              reviewed: reviewedOpening,
+              checkOperation: () => {
+                checkContext();
+                checkCancelled();
+              },
+            },
+          ),
         );
-        if (stable(packs.call(host).start ?? null) !== stable(desiredAfter))
+        const resultContainer = inspectExternalPackContainer("start", packs.call(host).start);
+        const expectedContainer = inspectExternalPackContainer("start", desiredAfter);
+        const key = PACK_SLOTS.start.idPrefix + (intent.project?.id ?? old!.instance.projectId);
+        if (
+          !resultContainer.ok ||
+          !expectedContainer.ok ||
+          stable(resultContainer.external[key]) !== stable(expectedContainer.external[key])
+        )
           throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
       }
       if (host.character() !== fresh.character) throw new Error("角色已改变，请重新扫描");

@@ -514,7 +514,15 @@ export function showHostToast(
   return dismiss;
 }
 
-export type HostFieldDifference = { item: string; field: string; current: unknown; saved: unknown; result: unknown };
+export type HostFieldDifference = {
+  item: string;
+  field: string;
+  current: unknown;
+  saved: unknown;
+  result: unknown;
+  currentLabel?: string;
+  savedLabel?: string;
+};
 export class HostFieldReviewUnavailable extends Error {}
 
 /** The player sees the actual conflicting values only in the local host. */
@@ -531,12 +539,12 @@ export async function confirmSavedFields(
     wording.explanation ?? "本次操作会写入下列差异的最终值；请核对。取消会保留现状，可先在酒馆核对和保存。";
   const text =
     subject +
-    "当前编辑与已保存内容不同。" +
+    "本次操作发现以下差异。" +
     explanation +
     differences
       .map(
         (d) =>
-          `\n\n${d.item} · ${d.field}\n当前显示：${value(d.current)}\n已经保存：${value(d.saved)}\n${action}后：${value(d.result)}`,
+          `\n\n${d.item} · ${d.field}\n${d.currentLabel ?? "当前显示"}：${value(d.current)}\n${d.savedLabel ?? "已经保存"}：${value(d.saved)}\n${action}后：${value(d.result)}`,
       )
       .join("");
   const host = (

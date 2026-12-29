@@ -418,7 +418,7 @@ async function prepareStartRepair(host: InstallHost, snapshot: Snapshot, batch: 
     for (const id of batch.startPackProjectIds) after = writeExternalPackSlot("start", after, id, null);
   }
   const startOptions = batch.resetStartContainer ? { allowReset: true } : undefined;
-  await host.preflightStart?.(before, after, startOptions);
+  const reviewed = (await host.preflightStart?.(before, after, startOptions)) || undefined;
   return async () => {
     checkRepairScope(host, confirmed, snapshot.character);
     await host.updatePack(
@@ -428,7 +428,7 @@ async function prepareStartRepair(host: InstallHost, snapshot: Snapshot, batch: 
         if (stable(current ?? null) !== stable(before)) throw new Error("角色开局设定已改变，请重新扫描");
         return after;
       },
-      startOptions,
+      { ...startOptions, reviewed },
     );
     if (stable(host.packs().start ?? null) !== stable(after))
       throw new Error("角色开局设定写入后重读不一致，请重新扫描检查");
