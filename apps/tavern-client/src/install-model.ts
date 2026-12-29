@@ -214,6 +214,7 @@ export interface InstallHost {
   book(name: string): Promise<Row[]>;
   // True only when the raw cache agrees with a fresh server read. Unsupported hosts return false.
   verifyBookSave?(name: string): Promise<boolean>;
+  verifyBookProjectSave?(name: string, projectId: string, expected: Row[]): Promise<boolean>;
   regex(): Row[];
   regexSubstitutions?(character: string): Record<string, number> | undefined;
   preflightRegex?(before: Row[], after: Row[]): Promise<void>;

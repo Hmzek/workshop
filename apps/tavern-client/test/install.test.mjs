@@ -10,6 +10,7 @@ const {
   scopedWorldbookAppend,
   projectWorldbook,
   HostAppendCancelled,
+  verifyWorldbookProjectSave,
 } = await loadClient("install", "regex-host", "worldbook-host", "host-projection");
 const clone = (value) => structuredClone(value);
 const registryName = "[工坊]创意工坊项目注册表";
@@ -1466,6 +1467,99 @@ test("interrupted migration retains ownership of locally removed regexes", async
   assert.equal(h.state.records[instanceId].instance.location.worldbook, "B");
   assert.equal((await reopened.manager.scan()).instances[0].state, "localChanged");
 });
+
+for (const mode of ["unrelated changes", "retained source copy", "conflicting ownership", "unknown source ownership"]) {
+  test(`record-only migration recovery verifies selected project rather than entire books: ${mode}`, async () => {
+    const h = harness();
+    const id = seedRecordedInstall(h, "A");
+    const source = clone(h.state.books.A);
+    h.state.failFinalSave = true;
+    await assert.rejects(
+      deliver(h.manager, { action: "migrate", instanceId: id, targetWorldbook: "B" }),
+      /save interrupted/,
+    );
+    h.state.failFinalSave = false;
+    const asNative = (rows) => ({
+      entries: Object.fromEntries(
+        rows.map((row) => [
+          row.uid,
+          {
+            uid: row.uid,
+            comment: row.name,
+            content: row.content,
+            disable: !row.enabled,
+            constant: true,
+            position: 4,
+            depth: 4,
+            order: 100,
+            // TH displays disabled probability as effective 100, even when raw
+            // data retains another saved probability value.
+            useProbability: false,
+            probability: 40,
+          },
+        ]),
+      ),
+    });
+    const saved = Object.fromEntries(Object.entries(h.state.books).map(([name, rows]) => [name, asNative(rows)]));
+    const reopened = harness(undefined, h.state, undefined, {
+      verifyBookSave: async () => {
+        throw new Error("不应要求整本书一致");
+      },
+      verifyBookProjectSave: (name, projectId, expected) =>
+        verifyWorldbookProjectSave(
+          name,
+          projectId,
+          expected,
+          {
+            loadWorldInfo: async () => asNative(h.state.books[name]),
+            getRequestHeaders: () => ({}),
+          },
+          async (_url, init) => Response.json(saved[JSON.parse(init.body).name]),
+        ),
+    });
+    const scan = await reopened.manager.scan();
+    const repair = scan.ambiguous.find(
+      (row) => row.repair?.kind === "recover-record" && row.repair.instanceId === id,
+    )?.repair;
+    assert.ok(repair);
+    const unrelated = persistBook({ uid: 1234, name: "另一个作品的设置", content: "玩家新修改" });
+    h.state.books.B.push(unrelated);
+    // Different state in saved and displayed copies, equally unrelated to the recovered project.
+    saved.B.entries[1234] = { ...asNative([unrelated]).entries[1234], content: "原设置" };
+    // Broken metadata known to belong to another project should not block the
+    // source absence proof. Unattributed broken data is not evidence against
+    // an otherwise confirmed present destination project.
+    const uncertainRow = {
+      uid: 2345,
+      comment: "旧条目",
+      content: "<%#\nworkshop_entry:\n",
+      constant: true,
+    };
+    saved.A.entries[2345] = { ...uncertainRow, extensions: { cw_project_id: "other-project" } };
+    saved.B.entries[2345] = { ...uncertainRow };
+    if (mode === "unknown source ownership") delete saved.A.entries[2345].extensions;
+    if (mode === "retained source copy") saved.A = asNative(source);
+    if (mode === "conflicting ownership") {
+      const row = Object.values(saved.B.entries).find((item) => namespace(item, "workshop_entry")?.project_id === "p");
+      row.extensions = { cw_project_id: "some-other-project" };
+    }
+    const before = clone(h.state.books);
+    const beforeSaved = clone(saved);
+    const writes = h.state.writes;
+    if (mode === "unrelated changes") {
+      assert.deepEqual(await reopened.manager.repairAmbiguous(["A", "B"], [repair.id]), { repaired: 1, skipped: 0 });
+      assert.equal(h.state.records[id].pending, undefined);
+      assert.equal(h.state.records[id].instance.location.worldbook, "B");
+      assert.equal(h.state.writes, writes + 1); // Only the local installation record was saved.
+    } else {
+      await assert.rejects(reopened.manager.repairAmbiguous(["A", "B"], [repair.id]), /无法核实/);
+      assert.equal(h.state.records[id].pending, true);
+      assert.equal(h.state.writes, writes);
+    }
+    assert.deepEqual(h.state.books, before);
+    assert.deepEqual(saved, beforeSaved);
+  });
+}
 
 test("registry previews match the writes for installation, update, migration and removal", async () => {
   const h = harness();

@@ -21,8 +21,8 @@ import {
   resetExternalPackContainer,
   writeExternalPackSlot,
 } from "./pack-host.js";
-import { uncertainPendingRules } from "./project-ownership.js";
-import { verifyRecordContents } from "./record-recovery.js";
+import { projectBookEvidence, uncertainPendingRules } from "./project-ownership.js";
+import { verifyRecordContents, verifyRecoveredProjectBook } from "./record-recovery.js";
 import { ruleIdentity } from "./regex-identity.js";
 import { isIndex, rebuildBookIndexRows } from "./workshop-yaml.js";
 
@@ -354,8 +354,19 @@ function repairSignature(snapshot: Snapshot, found: Discovery, target: RepairTar
         const group = found.groups.get(target.instanceId);
         return [record(target.instanceId), group?.book, group?.regex, group?.start];
       }
-      case "recover-move":
-        return [record(target.instanceId), snapshot.books.get(target.source), snapshot.books.get(target.destination)];
+      case "recover-move": {
+        const entry = record(target.instanceId);
+        const evidence = (name: string) => {
+          const rows = snapshot.books.get(name);
+          if (!rows || !entry) return null;
+          try {
+            return projectBookEvidence(rows, entry.instance.projectId);
+          } catch {
+            return null; // Recovery itself requires unambiguous project evidence.
+          }
+        };
+        return [entry, evidence(target.source), evidence(target.destination)];
+      }
       case "clear-pending": {
         const batch = collectRepairBatch([target], snapshot, found);
         return {
@@ -546,8 +557,7 @@ export async function executeAmbiguousRepairs(
     const record = snapshot.records[id]!;
     if (recovery.kind === "recover-move") {
       for (const name of [recovery.source, recovery.destination]) {
-        if (stable(await host.book(name)) !== stable(snapshot.books.get(name)) || !(await host.verifyBookSave?.(name)))
-          throw new Error("世界书已变化，请重新扫描");
+        await verifyRecoveredProjectBook(host, snapshot, name, record.instance.projectId);
       }
     } else {
       await verifyRecordContents(host, snapshot, record);

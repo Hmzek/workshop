@@ -32,7 +32,12 @@ import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
 import { monitorStartup, reportStartupBlocked } from "./startup.js";
-import { createWorldbookUpdater, scopedWorldbookAppend, verifyWorldbookSave } from "./worldbook-host.js";
+import {
+  createWorldbookUpdater,
+  scopedWorldbookAppend,
+  verifyWorldbookProjectSave,
+  verifyWorldbookSave,
+} from "./worldbook-host.js";
 import {
   createTavernWorldbookManager,
   disableNativeBookEntries,
@@ -377,6 +382,10 @@ const installationHost: InstallHost = {
     disableNativeBookEntries(name, getSillyTavernContext(), () => getWorldbook(name), select),
   verifyBookSave: (name) =>
     verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
+  verifyBookProjectSave: (name, projectId, expected) =>
+    verifyWorldbookProjectSave(name, projectId, expected, getSillyTavernContext(), (url, init) =>
+      hostWindow().fetch(url, init),
+    ),
   // Resolve host globals lazily so an older helper without them fails the regex
   // operation with a reported error instead of aborting the whole script at load.
   ...characterRegexHost(

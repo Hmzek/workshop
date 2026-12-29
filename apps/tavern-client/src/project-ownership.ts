@@ -25,7 +25,7 @@ import {
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 import { ruleIdentity } from "./regex-identity.js";
-import { inspectEntryMetadataProjects, isIndex } from "./workshop-yaml.js";
+import { inspectEntryMetadataProjects, isIndex, readIndex } from "./workshop-yaml.js";
 
 export type ArtifactOwnership =
   | {
@@ -120,6 +120,37 @@ export function classifyWorldbookRow(row: Row): ArtifactOwnership {
     return { kind: "unknown", reason: identityError ?? "条目身份标记已损坏，无法确认归属" };
   }
   return { kind: "unknown" };
+}
+
+// Evidence for a record-only operation: content and index membership of one project.
+export function projectBookEvidence(rows: Row[], projectId: string, payload: (row: Row) => unknown = (row) => row) {
+  let unknownOwner = false;
+  const entries = rows.filter((row) => {
+    const owner = classifyWorldbookRow(row);
+    if (owner.kind === "owned" && owner.projectId === projectId && owner.trust === "healthy") return true;
+    if (
+      (owner.kind === "owned" && owner.projectId === projectId) ||
+      (owner.kind === "cross_project_conflict" && owner.projectIds.includes(projectId))
+    )
+      throw new Error("无法核实该作品的世界书条目归属，请重新扫描。");
+    if (owner.kind === "unknown" && owner.reason) {
+      const hints = [
+        ...inspectEntryMetadataProjects(String(row.content ?? "")).projectIds,
+        row.extra?.cw_project_id,
+        row.extensions?.cw_project_id,
+      ].filter(Boolean);
+      if (hints.includes(projectId)) throw new Error("无法核实该作品的世界书条目归属，请重新扫描。");
+      if (!hints.length) unknownOwner = true;
+    }
+    return false;
+  });
+  // Unknown unattributed metadata is not evidence against a known present copy,
+  // but it also cannot prove the project is absent from a migration side.
+  if (!entries.length && unknownOwner) throw new Error("无法核实该作品是否已从世界书移除，请重新扫描。");
+  return stable({
+    entries: entries.map((row) => stable(payload(row))).sort(),
+    index: readIndex(rows).find((item) => item.project_id === projectId),
+  });
 }
 
 export function classifyRegexRow(

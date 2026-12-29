@@ -1,4 +1,5 @@
-import { copy, type Row, stable } from "./install-model.js";
+import { copy, identity, type Row, stable } from "./install-model.js";
+import { projectBookEvidence } from "./project-ownership.js";
 import { type AppendDifference, appendOnlyChange, isNativeBook, planNativeAppend } from "./worldbook-append.js";
 
 export interface WorldbookFlushContext {
@@ -81,6 +82,28 @@ export async function verifyWorldbookSave(
     throw new Error("世界书保存内容与当前显示不一致，请重新加载后扫描");
   }
   return true;
+}
+
+// Recovery only records which already-saved project exists; it never rewrites a book.
+export async function verifyWorldbookProjectSave(
+  name: string,
+  projectId: string,
+  expected: Row[],
+  context: WorldbookFlushContext | null | undefined,
+  request: typeof fetch,
+): Promise<boolean> {
+  if (!context?.loadWorldInfo || !context.getRequestHeaders) return false;
+  const current = await context.loadWorldInfo(name);
+  const saved = await readSavedBook(name, { getRequestHeaders: context.getRequestHeaders }, request);
+  if (!isNativeBook(current) || !isNativeBook(saved)) return false;
+  const currentRows = Object.values(JSON.parse(JSON.stringify(current.entries))) as Row[];
+  const savedRows = Object.values(saved.entries);
+  return (
+    projectBookEvidence(currentRows, projectId) === projectBookEvidence(savedRows, projectId) &&
+    // TavernHelper normalizes gameplay fields for its own view. Compare only
+    // common durable identity here; the caller separately checks reviewed TH rows.
+    projectBookEvidence(currentRows, projectId, identity) === projectBookEvidence(expected, projectId, identity)
+  );
 }
 
 export class HostAppendCancelled extends Error {}
