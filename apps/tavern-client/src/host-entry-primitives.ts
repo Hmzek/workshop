@@ -120,6 +120,20 @@ export function parseExactUid(raw: unknown): number | null {
   return null;
 }
 
+export type NativeEntryLookup =
+  { status: "found"; key: string; entry: Row } | { status: "missing" } | { status: "ambiguous" };
+
+export function findNativeEntry(entries: Record<string, unknown>, uid: number): NativeEntryLookup {
+  const matches = Object.entries(entries).flatMap(([key, item]) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const row = item as Row;
+    return parseExactUid(row.uid === undefined ? key : row.uid) === uid ? [{ key, entry: row }] : [];
+  });
+  if (matches.length === 0) return { status: "missing" };
+  if (matches.length > 1) return { status: "ambiguous" };
+  return { status: "found", ...matches[0]! };
+}
+
 /** Read a worldbook row's raw title (`comment` preferred for native SillyTavern entries, falling back to `name`). */
 export function readWorldbookRowName(row: Record<string, unknown>): string {
   const comment = typeof row.comment === "string" ? row.comment : "";

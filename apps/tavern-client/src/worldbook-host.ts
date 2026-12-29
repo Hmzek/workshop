@@ -1,6 +1,12 @@
+import type {
+  WorldbookToggleChange,
+  WorldbookToggleSkippedItem,
+  WorldbookToggleUpdatedItem,
+} from "@workshop/contracts/worldbook-manager";
 import { copy, identity, type Row, stable } from "./install-model.js";
 import { projectBookEvidence } from "./project-ownership.js";
 import { type AppendDifference, appendOnlyChange, isNativeBook, planNativeAppend } from "./worldbook-append.js";
+import { planNativeToggles, verifyNativeToggles } from "./worldbook-toggle.js";
 
 export interface WorldbookFlushContext {
   getRequestHeaders?: () => HeadersInit;
@@ -108,10 +114,16 @@ export async function verifyWorldbookProjectSave(
 
 export class HostAppendCancelled extends Error {}
 
-export function scopedWorldbookAppend(options: {
+export type ScopedBookToggle = (
+  name: string,
+  changes: readonly WorldbookToggleChange[],
+  checkOperation?: () => void,
+) => Promise<{ updated: WorldbookToggleUpdatedItem[]; skipped: WorldbookToggleSkippedItem[]; saved: boolean } | null>;
+
+export function scopedWorldbookWrites(options: {
   context: () => WorldbookFlushContext | null | undefined;
   request: typeof fetch;
-  confirm: (name: string, differences: AppendDifference[]) => Promise<boolean>;
+  confirm: (name: string, differences: AppendDifference[], operation?: "toggle") => Promise<boolean>;
 }) {
   const nativeContext = (): NativeContext | null => {
     const context = options.context();
@@ -134,7 +146,47 @@ export function scopedWorldbookAppend(options: {
     }
     return plan.token;
   }
+  const toggleScopedBook: ScopedBookToggle = async (name, changes, checkOperation) => {
+    const context = nativeContext();
+    if (!context) return null;
+    checkOperation?.();
+    const current = copy(await context.loadWorldInfo(name));
+    const saved = await readSavedBook(name, context, options.request);
+    if (!isNativeBook(current)) throw new Error("无法读取世界书原始条目，请重新加载");
+    const plan = planNativeToggles(name, changes, current, saved);
+    const verifySelected = async (durable: typeof saved) => {
+      if (!plan.updated.length) return;
+      const latest = await context.loadWorldInfo(name);
+      checkOperation?.();
+      if (
+        !isNativeBook(latest) ||
+        !verifyNativeToggles(latest, plan.target, plan.updated) ||
+        !verifyNativeToggles(durable, plan.target, plan.updated)
+      ) {
+        throw new Error("所选条目的当前与已保存开关未能一致核实，请重新扫描核对。");
+      }
+    };
+    if (!plan.needsSave) {
+      await verifySelected(saved);
+      return { updated: plan.updated, skipped: plan.skipped, saved: false };
+    }
+    if (plan.conflicts.length && !(await options.confirm(name, plan.conflicts, "toggle"))) {
+      throw new HostAppendCancelled("已取消切换状态，当前编辑和已保存内容均未被更改。");
+    }
+    if (
+      stable(saved) !== stable(await readSavedBook(name, context, options.request)) ||
+      stable(current) !== stable(await context.loadWorldInfo(name))
+    ) {
+      throw new HostAppendCancelled("核对期间世界书再次变化，未切换状态，请刷新后重试。");
+    }
+    checkOperation?.();
+    await context.saveWorldInfo(name, plan.target, true);
+    await verifySelected(await readSavedBook(name, context, options.request));
+    context.reloadWorldInfoEditor(name);
+    return { updated: plan.updated, skipped: plan.skipped, saved: true };
+  };
   return {
+    toggleScopedBook,
     async preflightScopedBook(name: string, before: Row[], after: Row[]) {
       const context = nativeContext();
       if (!context) return null;

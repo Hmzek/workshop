@@ -34,7 +34,7 @@ import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning }
 import { monitorStartup, reportStartupBlocked } from "./startup.js";
 import {
   createWorldbookUpdater,
-  scopedWorldbookAppend,
+  scopedWorldbookWrites,
   verifyWorldbookProjectSave,
   verifyWorldbookSave,
 } from "./worldbook-host.js";
@@ -373,6 +373,11 @@ function openingAdapter() {
   });
 }
 const opening = openingAdapter();
+const scopedBooks = scopedWorldbookWrites({
+  context: getSillyTavernContext,
+  request: (url, init) => hostWindow().fetch(url, init),
+  confirm: confirmSavedBookAppend,
+});
 const installationHost: InstallHost = {
   character: () => selectedCharacter(getSillyTavernContext())?.avatar ?? null,
   names: () => getWorldbookNames(),
@@ -408,11 +413,7 @@ const installationHost: InstallHost = {
   },
   packs: () => readCharacterPacks(getVariables),
   ...opening,
-  ...scopedWorldbookAppend({
-    context: getSillyTavernContext,
-    request: (url, init) => hostWindow().fetch(url, init),
-    confirm: confirmSavedBookAppend,
-  }),
+  ...scopedBooks,
   updateBook: createWorldbookUpdater((name, update) => updateWorldbookWith(name, update), getSillyTavernContext),
   createBook: (name) => createWorldbook(name, []),
   records: () => readInstallRecords() as Record<string, RecordSet>,
@@ -495,7 +496,11 @@ async function manualStorage() {
 
 const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
-const worldbookManager = createTavernWorldbookManager(getSillyTavernContext, installationHost);
+const worldbookManager = createTavernWorldbookManager(
+  getSillyTavernContext,
+  installationHost,
+  scopedBooks.toggleScopedBook,
+);
 
 async function checkInstallCompatibility(origin: string) {
   const timeout = createTimeoutSignal(5000);
@@ -990,7 +995,11 @@ function onMessage(
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),
     "cw:open-external-url": () => openExternalUrlInHost(hostWindow(), data.url, workshopOrigin()),
   };
-  const worldbookAction = dispatchWorldbookManagerAction(worldbookManager, data.type, data);
+  const worldbookAction = dispatchWorldbookManagerAction(worldbookManager, data.type, data, () => {
+    if (activeFrame !== frame || workshopOrigin() !== origin || liveOfficialInstanceCount() > 1) {
+      throw new Error("工坊会话已关闭或环境变化，未继续切换状态。");
+    }
+  });
   const handler = worldbookAction
     ? () => {
         if (data?.worldbookManagerProtocol !== WORLDBOOK_MANAGER_PROTOCOL)

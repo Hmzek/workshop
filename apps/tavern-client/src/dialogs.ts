@@ -514,21 +514,29 @@ export function showHostToast(
   return dismiss;
 }
 
+export type HostFieldDifference = { item: string; field: string; current: unknown; saved: unknown; result: unknown };
+export class HostFieldReviewUnavailable extends Error {}
+
 /** The player sees the actual conflicting values only in the local host. */
-export async function confirmSavedBookAppend(name: string, differences: AppendDifference[]) {
+export async function confirmSavedFields(
+  subject: string,
+  differences: readonly HostFieldDifference[],
+  action: string,
+  wording: { explanation?: string; button?: string } = {},
+) {
   const win = hostWindow();
   const value = (data: unknown) =>
     data === undefined ? "（不存在）" : typeof data === "string" ? data || "（空字符串）" : JSON.stringify(data);
+  const explanation =
+    wording.explanation ?? "本次操作会写入下列差异的最终值；请核对。取消会保留现状，可先在酒馆核对和保存。";
   const text =
-    `世界书「${name}」当前编辑与已保存内容不同。按已保存版安装将舍弃下列当前编辑差异；取消会保留现状，可先在酒馆核对和保存。` +
+    subject +
+    "当前编辑与已保存内容不同。" +
+    explanation +
     differences
       .map(
-        (d) => `
-
-${d.item} · ${d.field}
-当前显示：${value(d.current)}
-已经保存：${value(d.saved)}
-安装后：${value(d.result)}`,
+        (d) =>
+          `\n\n${d.item} · ${d.field}\n当前显示：${value(d.current)}\n已经保存：${value(d.saved)}\n${action}后：${value(d.result)}`,
       )
       .join("");
   const host = (
@@ -548,8 +556,8 @@ ${d.item} · ${d.field}
     }
   ).SillyTavern?.getContext?.();
   if (!host?.callGenericPopup || !host.POPUP_TYPE || !host.POPUP_RESULT) {
-    throw new HostAppendCancelled(
-      "当前酒馆无法完整显示本次世界书差异，作品未写入。请保留现场，先在酒馆核对并保存，再重试安装。",
+    throw new HostFieldReviewUnavailable(
+      `当前酒馆无法完整显示本次差异，尚未${action}。请保留现场，先在酒馆核对并保存，再重试。`,
     );
   }
   const body = win.document.createElement("pre");
@@ -557,11 +565,26 @@ ${d.item} · ${d.field}
   Object.assign(body.style, { whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" });
   return (
     (await host.callGenericPopup(body, host.POPUP_TYPE.CONFIRM, "", {
-      okButton: "按已保存版安装",
+      okButton: wording.button ?? `确认${action}`,
       cancelButton: "取消，保留现状",
       defaultResult: host.POPUP_RESULT.NEGATIVE,
       allowVerticalScrolling: true,
       leftAlign: true,
     })) === host.POPUP_RESULT.AFFIRMATIVE
   );
+}
+
+export async function confirmSavedBookAppend(name: string, differences: AppendDifference[], operation?: "toggle") {
+  const action = operation === "toggle" ? "切换状态" : "安装";
+  try {
+    return await confirmSavedFields(`世界书「${name}」`, differences, action, {
+      explanation: `按已保存版${action}将舍弃下列当前编辑差异；取消会保留现状，可先在酒馆核对和保存。`,
+      button: `按已保存版${action}`,
+    });
+  } catch (error) {
+    if (!(error instanceof HostFieldReviewUnavailable)) throw error;
+    throw new HostAppendCancelled(
+      `当前酒馆无法完整显示本次世界书差异，${operation === "toggle" ? "未切换状态" : "作品未写入"}。请保留现场，先在酒馆核对并保存，再重试${action}。`,
+    );
+  }
 }

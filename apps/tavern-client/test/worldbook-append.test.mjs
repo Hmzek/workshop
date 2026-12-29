@@ -3,7 +3,7 @@ import test from "node:test";
 import { loadClient } from "./load-client.mjs";
 
 const {
-  scopedWorldbookAppend,
+  scopedWorldbookWrites,
   HostAppendCancelled,
   projectWorldbook,
   updateIndex,
@@ -41,7 +41,7 @@ function fixture(current, saved, approve = true) {
       reloads++;
     },
   };
-  const host = scopedWorldbookAppend({
+  const host = scopedWorldbookWrites({
     context: () => context,
     request: async (url) => Response.json(url === "/api/worldinfo/list" ? [{ file_id: "Book" }] : disk),
     confirm: async (_name, changes) => {

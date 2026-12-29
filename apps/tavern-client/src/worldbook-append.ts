@@ -124,8 +124,16 @@ const defaultFields = new Set([
   "groupOverride",
 ]);
 
-function differences(item: string, current: Row, saved: Row, result: Row, entry = false): AppendDifference[] {
+function differences(
+  item: string,
+  current: Row,
+  saved: Row,
+  result: Row,
+  entry = false,
+  skipDisable = false,
+): AppendDifference[] {
   return [...new Set([...Object.keys(current), ...Object.keys(saved)])].flatMap((key) => {
+    if (skipDisable && key === "disable") return [];
     if (stable(current[key]) === stable(saved[key]) && (current[key] === undefined) === (saved[key] === undefined))
       return [];
     if (
@@ -192,17 +200,31 @@ export function planNativeAppend(
     const native = nextNative({ ...index, uid: change.index.uid });
     written.set(String(native.uid), native);
   }
+  Object.assign(target.entries, Object.fromEntries(written));
+  const conflicts = nativeBookDifferences(name, current, saved, target);
+  return { target, conflicts, written };
+}
+
+/** Describe only current/saved discrepancies that the host's whole-file
+ * save resolves. A selected toggle already authorizes its own disable bit. */
+export function nativeBookDifferences(
+  name: string,
+  current: NativeBook,
+  saved: NativeBook,
+  target: NativeBook,
+  toggledKeys: ReadonlySet<string> = new Set(),
+) {
   const { entries: _currentRows, ...currentHeader } = current;
   const { entries: _savedRows, ...savedHeader } = saved;
-  const conflicts = differences(`世界书「${name}」`, currentHeader, savedHeader, savedHeader);
+  const { entries: _targetRows, ...targetHeader } = target;
+  const conflicts = differences(`世界书「${name}」`, currentHeader, savedHeader, targetHeader);
   for (const key of new Set([...Object.keys(current.entries), ...Object.keys(saved.entries)])) {
     const live = current.entries[key],
       disk = saved.entries[key],
-      result = written.get(key) ?? disk;
+      result = target.entries[key];
     const item = `世界书「${name}」 / ${readWorldbookRowName(live ?? disk ?? {})}`;
     if (!live || !disk) conflicts.push({ item, field: "条目是否存在", current: live, saved: disk, result });
-    else conflicts.push(...differences(item, live, disk, result!, true));
+    else conflicts.push(...differences(item, live, disk, result!, true, toggledKeys.has(key)));
   }
-  Object.assign(target.entries, Object.fromEntries(written));
-  return { target, conflicts, written };
+  return conflicts;
 }

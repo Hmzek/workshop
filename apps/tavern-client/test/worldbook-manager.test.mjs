@@ -3,8 +3,15 @@ import test from "node:test";
 import { rawRegex, regex, worldbook } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createWorldbookManager, disableNativeBookEntries, characterRegexHost, entryIdentity, MANIFEST, REGEX_RECORD } =
-  await loadClient("worldbook-manager", "regex-host", "workshop-yaml", "install-model");
+const {
+  createWorldbookManager,
+  disableNativeBookEntries,
+  characterRegexHost,
+  entryIdentity,
+  MANIFEST,
+  REGEX_RECORD,
+  scopedWorldbookWrites,
+} = await loadClient("worldbook-manager", "regex-host", "workshop-yaml", "install-model", "worldbook-host");
 
 function makeBaseHost(overrides = {}) {
   const lockCalls = [];
@@ -1061,4 +1068,202 @@ test("worldbook-manager blocks toggling internal Workshop system rows/regexes wh
   assert.match(rxRes.skipped[0].reason, /内部系统正则不允许切换/);
   assert.equal(charRegexes[0].enabled, false);
   assert.equal(charRegexes[1].enabled, false);
+});
+
+function scopedToggleFixture(current, saved, confirm = async () => true, persists = true, onRead = () => {}) {
+  let cache = structuredClone(current),
+    disk = structuredClone(saved);
+  let writes = 0,
+    reloads = 0;
+  const prompts = [];
+  const context = {
+    loadWorldInfo: async () => cache,
+    saveWorldInfo: async (_name, next) => {
+      writes++;
+      cache = structuredClone(next);
+      if (persists) disk = structuredClone(next);
+    },
+    getRequestHeaders: () => ({}),
+    reloadWorldInfoEditor: () => {
+      reloads++;
+    },
+  };
+  const adapter = scopedWorldbookWrites({
+    context: () => context,
+    request: async () => {
+      onRead(cache, writes);
+      return Response.json(disk);
+    },
+    confirm: async (_name, changes, operation) => {
+      prompts.push({ changes, operation });
+      return confirm();
+    },
+  });
+  const { host } = makeBaseHost({
+    context,
+    hostOverrides: {
+      toggleScopedBook: adapter.toggleScopedBook,
+      verifyWorldbookSave: async () => assert.fail("Do not use whole-book verification on a scoped toggle"),
+    },
+  });
+  return {
+    manager: createWorldbookManager(host),
+    prompts,
+    current: () => cache,
+    saved: () => disk,
+    writes: () => writes,
+    reloads: () => reloads,
+  };
+}
+
+test("a selected toggle reviews unrelated unsaved differences, verifies the persisted bit, and never rebuilds native data", async () => {
+  const selected = { uid: 1, comment: "Selected", disable: false, custom: { kept: 1 } };
+  const draft = { uid: 2, comment: "Other", content: "current draft" };
+  const durable = { ...draft, content: "saved" };
+  const current = { metadata: "keep", entries: { 1: { ...selected, disable: true }, 2: draft } };
+  const saved = { metadata: "keep", entries: { 1: selected, 2: durable } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+
+  const refused = scopedToggleFixture(current, saved, async () => false);
+  const canceled = await refused.manager.toggleWorldbooks(change);
+  assert.equal(canceled.updated.length, 0);
+  assert.equal(canceled.failures.length, 1);
+  assert.equal(refused.writes(), 0);
+  assert.deepEqual(refused.current(), current);
+  assert.deepEqual(refused.saved(), saved);
+  assert.deepEqual(refused.prompts[0], {
+    operation: "toggle",
+    changes: [
+      {
+        item: "世界书「PrimaryBook」 / Other",
+        field: "正文",
+        current: "current draft",
+        saved: "saved",
+        result: "saved",
+      },
+    ],
+  });
+
+  const accepted = scopedToggleFixture(current, saved);
+  const result = await accepted.manager.toggleWorldbooks(change);
+  assert.deepEqual(
+    result.updated.map((row) => row.enabled),
+    [false],
+  );
+  assert.equal(result.failures.length, 0);
+  assert.equal(accepted.writes(), 1);
+  assert.equal(accepted.reloads(), 1);
+  assert.deepEqual(accepted.saved(), { ...saved, entries: { 1: { ...selected, disable: true }, 2: durable } });
+
+  const failed = scopedToggleFixture(current, saved, async () => true, false);
+  const uncertain = await failed.manager.toggleWorldbooks(change);
+  assert.equal(uncertain.updated.length, 0);
+  assert.equal(uncertain.failures.length, 1);
+  assert.deepEqual(failed.saved(), saved);
+});
+
+test("durably satisfied toggle is a no-op even with unrelated draft content, but saved-only desired state synchronizes only after review", async () => {
+  const target = { uid: 1, comment: "Selected", disable: true };
+  const current = { entries: { 1: target, 2: { uid: 2, comment: "Other", content: "draft" } } };
+  const saved = { entries: { 1: target, 2: { uid: 2, comment: "Other", content: "saved" } } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+  const already = scopedToggleFixture(current, saved);
+  const result = await already.manager.toggleWorldbooks(change);
+  assert.deepEqual(
+    result.updated.map((row) => row.enabled),
+    [false],
+  );
+  assert.equal(already.writes(), 0);
+  assert.equal(already.prompts.length, 0);
+  assert.deepEqual(already.current(), current);
+
+  const stale = scopedToggleFixture(
+    { ...current, entries: { ...current.entries, 1: { ...target, disable: false } } },
+    saved,
+    async () => false,
+  );
+  const canceled = await stale.manager.toggleWorldbooks(change);
+  assert.equal(canceled.updated.length, 0);
+  assert.equal(stale.writes(), 0);
+  assert.equal(stale.current().entries[1].disable, false);
+  assert.equal(stale.saved().entries[1].disable, true);
+  const synchronized = scopedToggleFixture(stale.current(), saved);
+  const applied = await synchronized.manager.toggleWorldbooks(change);
+  assert.deepEqual(
+    applied.updated.map((row) => row.enabled),
+    [false],
+  );
+  assert.equal(synchronized.current().entries[1].disable, true);
+  assert.deepEqual(synchronized.saved(), saved);
+});
+
+test("ambiguous saved target, changed name, or closed operation cannot authorize a native toggle", async () => {
+  const selected = { uid: 1, comment: "Selected", disable: false };
+  const current = { entries: { 1: selected } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+  for (const saved of [
+    { entries: { 1: selected, 9: { ...selected } } },
+    { entries: { 1: { ...selected, comment: "Other identity" } } },
+    {
+      entries: {
+        1: {
+          ...selected,
+          content:
+            "<%#\nworkshop_entry:\n  version: 1\n  project_id: other-project\n  entry_key: entry-1\n  version_id: ver-1\n%>",
+        },
+      },
+    },
+  ]) {
+    const rejected = scopedToggleFixture(current, saved);
+    const result = await rejected.manager.toggleWorldbooks(change);
+    assert.equal(result.updated.length, 0);
+    assert.equal(result.skipped.length, 1);
+    assert.equal(rejected.writes(), 0);
+  }
+  let active = true;
+  const saved = { entries: { 1: { ...selected, content: "durable different" } } };
+  const canceled = scopedToggleFixture(current, saved, async () => {
+    active = false;
+    return true;
+  });
+  const result = await canceled.manager.toggleWorldbooks(change, () => {
+    if (!active) throw new Error("closed");
+  });
+  assert.equal(result.updated.length, 0);
+  assert.equal(result.failures.length, 1);
+  assert.equal(canceled.writes(), 0);
+});
+
+test("a live selected-entry change during the durable read cannot produce a stale no-op or write receipt", async () => {
+  const target = { uid: 1, comment: "Selected", disable: true };
+  const book = { entries: { 1: target } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+  const stale = scopedToggleFixture(
+    book,
+    book,
+    async () => true,
+    true,
+    (cache) => {
+      cache.entries[1].disable = false;
+    },
+  );
+  const noOpResult = await stale.manager.toggleWorldbooks(change);
+  assert.equal(noOpResult.updated.length, 0);
+  assert.equal(noOpResult.failures.length, 1);
+  assert.equal(stale.writes(), 0);
+  const active = { entries: { 1: { ...target, disable: false } } };
+  const changedAfterSave = scopedToggleFixture(
+    active,
+    active,
+    async () => true,
+    true,
+    (cache, writes) => {
+      if (writes) cache.entries[1].disable = false;
+    },
+  );
+  const writeResult = await changedAfterSave.manager.toggleWorldbooks(change);
+  assert.equal(writeResult.updated.length, 0);
+  assert.equal(writeResult.failures.length, 1);
+  assert.equal(changedAfterSave.writes(), 1);
+  assert.equal(changedAfterSave.saved().entries[1].disable, true);
 });

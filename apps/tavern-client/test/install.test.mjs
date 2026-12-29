@@ -7,7 +7,7 @@ import { loadClient } from "./load-client.mjs";
 const {
   createInstallManager,
   characterRegexRewriteWarning,
-  scopedWorldbookAppend,
+  scopedWorldbookWrites,
   projectWorldbook,
   HostAppendCancelled,
   verifyWorldbookProjectSave,
@@ -534,7 +534,7 @@ test("ordinary native append preserves a disk-only UID and resolves the installe
   const updateHelper = () => {
     h.state.books.A = Object.values(cache.entries).map(projectWorldbook);
   };
-  const adapter = scopedWorldbookAppend({
+  const adapter = scopedWorldbookWrites({
     context: () => ({
       loadWorldInfo: async () => clone(cache),
       saveWorldInfo: async (_name, data) => {
