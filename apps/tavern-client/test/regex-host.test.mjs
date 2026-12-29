@@ -115,12 +115,16 @@ function nativeHost() {
   const context = () => ({
     characterId: 0,
     characters: [{ avatar: state.avatar ?? "A.png", data: state.raw }],
-    getOneCharacter: state.refresh,
+    getOneCharacter: () => {
+      state.refreshes = (state.refreshes ?? 0) + 1;
+      throw Error("unnecessary full card reload");
+    },
     getRequestHeaders: () => ({ "X-CSRF-Token": "test" }),
     async writeExtensionFieldBulk(avatars, field, rows) {
       state.writes.push({ avatars, field, rows });
       state.raw.extensions.regex_scripts = rows;
       if (!state.drop) state.disk.extensions.regex_scripts = structuredClone(rows);
+      await state.afterNativeSave?.();
       if (state.lost) throw Error("receipt lost");
       return { updated: avatars, failed: [], skipped: [] };
     },
@@ -137,7 +141,7 @@ function nativeHost() {
       state.fallback++;
       throw Error("unexpected whole card save");
     },
-    { context, request, editor: () => state.editor },
+    { context, request },
   );
   return { host, state, special };
 }
@@ -182,10 +186,10 @@ test("a dropped disk write cannot be acknowledged or retried as a whole-card sav
   assert.equal(state.fallback, 0);
 });
 
-test("switching characters during native refresh never mirrors the saved rules into another editor", async () => {
+test("Workshop does not acknowledge the old target or reload or patch the editor after a character switch", async () => {
   const { host, state } = nativeHost();
   const other = JSON.stringify({ avatar: "B.png", data: { extensions: { regex_scripts: [{ id: "B" }] } } });
-  state.refresh = async () => {
+  state.afterNativeSave = async () => {
     state.avatar = "B.png";
     state.editor = { value: other };
   };
@@ -195,6 +199,7 @@ test("switching characters during native refresh never mirrors the saved rules i
   );
   assert.equal(state.editor.value, other);
   assert.equal(state.writes.length, 1);
+  assert.equal(state.refreshes ?? 0, 0);
 });
 
 test("legacy whole-card regex changes stop before overwriting a player prompt", async () => {
@@ -211,7 +216,7 @@ test("legacy whole-card regex changes stop before overwriting a player prompt", 
   assert.deepEqual(writes, []);
 });
 
-test("native regex save syncs card.json_data, editor mirror, preserves substituteRegex, and allows full removal of duplicate target IDs while blocking partial duplicate removal", async () => {
+test("native host owns card and editor mirrors; installation preserves raw fields and rejects ambiguous partial removal", async () => {
   const dupRow = regex({
     id: "cw2_proj_dup",
     script_name: "dup",
@@ -256,9 +261,18 @@ test("native regex save syncs card.json_data, editor mirror, preserves substitut
       state.refreshed += 1;
       state.cardJsonData = JSON.stringify({ data: structuredClone(state.disk) });
     },
-    async writeExtensionFieldBulk(_avatars, _field, rows) {
+    // Model the public writeExtensionFieldBulk contract in ST 1.19.1/1.20.2,
+    // public/scripts/extensions.js. On a successful response the host updates each
+    // selected avatar's runtime + json_data and its active editor, not the full card.
+    async writeExtensionFieldBulk(avatars, field, rows) {
+      assert.deepEqual(avatars, ["A.png"]);
+      assert.equal(field, "regex_scripts");
       state.raw.extensions.regex_scripts = structuredClone(rows);
       state.disk.extensions.regex_scripts = structuredClone(rows);
+      const card = JSON.parse(state.cardJsonData);
+      card.data.extensions.regex_scripts = structuredClone(rows);
+      state.cardJsonData = JSON.stringify(card);
+      editorField.value = state.cardJsonData;
       return { updated: ["A.png"], failed: [], skipped: [] };
     },
   });
@@ -266,7 +280,7 @@ test("native regex save syncs card.json_data, editor mirror, preserves substitut
   const host = characterRegexHost(
     () => state.visible,
     async () => assert.fail("unexpected fallback"),
-    { context, request, editor: () => editorField },
+    { context, request },
   );
 
   // Partial removal of duplicate ID is still rejected as ambiguous.
@@ -289,13 +303,13 @@ test("native regex save syncs card.json_data, editor mirror, preserves substitut
     substitute_regex: 1,
   };
   await host.updateRegex(() => [keepRow, missingIdRow, added]);
-  assert.equal(state.refreshed, 1);
+  assert.equal(state.refreshed, 0, "Workshop must not reload the entire card after native save");
   assert.equal(state.disk.extensions.regex_scripts.length, 3);
   assert.deepEqual(state.disk.extensions.regex_scripts[0], rawKeep);
   assert.deepEqual(state.disk.extensions.regex_scripts[1], rawMissing);
   assert.equal(state.disk.extensions.regex_scripts[2].id, "cw2_proj_fresh");
   assert.equal(state.disk.extensions.regex_scripts[2].substituteRegex, 1);
-  // Both card.json_data and #character_json_data mirror reflect the persisted regex_scripts.
+  // The host-maintained mirrors reflect persistence without Workshop reloading the card.
   assert.deepEqual(JSON.parse(editorField.value).data.extensions.regex_scripts, state.disk.extensions.regex_scripts);
   assert.deepEqual(JSON.parse(state.cardJsonData).data.extensions.regex_scripts, state.disk.extensions.regex_scripts);
 });

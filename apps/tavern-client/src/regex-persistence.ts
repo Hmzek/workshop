@@ -7,7 +7,6 @@ type Context = ReturnType<NonNullable<typeof SillyTavern.getContext>>;
 export type RegexPersistence = {
   context: () => Context | undefined;
   request: typeof fetch;
-  editor?: () => { value: string } | null;
 };
 
 const placement = [
@@ -131,44 +130,6 @@ function preserveRaw(raw: Row[], before: Row[], next: Row[]) {
   return result;
 }
 
-function mirrorRegexIntoJsonString(rawJson: string, avatar: string, original: string, next: Row[]): string | null {
-  try {
-    const parsed = JSON.parse(rawJson) as { avatar?: string; data?: { extensions?: Record<string, unknown> } };
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    if (parsed.avatar && parsed.avatar !== avatar) return null;
-    if (!parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) return null;
-    parsed.data.extensions ??= {};
-    if (typeof parsed.data.extensions !== "object" || Array.isArray(parsed.data.extensions)) return null;
-    if (stable(parsed.data.extensions.regex_scripts ?? []) !== original) return null;
-    parsed.data.extensions.regex_scripts = cloneValue(next);
-    return JSON.stringify(parsed);
-  } catch {
-    return null;
-  }
-}
-
-async function syncRegexMirrors(io: RegexPersistence, ctx: Context, avatar: string, original: string, next: Row[]) {
-  if (typeof ctx.getOneCharacter === "function") {
-    try {
-      await ctx.getOneCharacter(avatar);
-    } catch {
-      // Disk and live runtime already verified; fallback to mirroring json_data directly below.
-    }
-  }
-  const { card, raw } = selected(io.context());
-  if (card.avatar !== avatar || stable(raw) !== stable(next))
-    throw Error("刷新时角色卡或正则已改变，请重新加载并核对保存结果");
-  if (typeof card.json_data === "string" && card.json_data) {
-    const updatedCardJson = mirrorRegexIntoJsonString(card.json_data, avatar, original, next);
-    if (updatedCardJson) card.json_data = updatedCardJson;
-  }
-  const field = io.editor?.();
-  if (field && typeof field.value === "string" && field.value) {
-    const updatedEditorJson = mirrorRegexIntoJsonString(field.value, avatar, original, next);
-    if (updatedEditorJson) field.value = updatedEditorJson;
-  }
-}
-
 // The native API treats an empty avatar list as ALL characters. Construct only a
 // one-element list from the verified card, never from the incoming project.
 export async function runNativeRules(
@@ -190,6 +151,9 @@ export async function runNativeRules(
   if (mode !== "write") return;
   const expected = stable(next);
   if (expected === original) return;
+  // SillyTavern 1.19.1 and 1.20.2 writeExtensionFieldBulk (public/scripts/extensions.js)
+  // synchronize runtime, json_data and the active editor themselves. A full card reload
+  // here is unrelated to our write and could disturb the player's active editor/chat.
   try {
     await ctx.writeExtensionFieldBulk!([avatar], "regex_scripts", next);
   } catch {
@@ -200,5 +164,4 @@ export async function runNativeRules(
   const live = selected(io.context());
   if (live.avatar !== avatar || stable(actual) !== expected || stable(live.raw) !== expected)
     throw Error("正则保存结果与酒馆不一致，请重新加载角色卡后核对");
-  await syncRegexMirrors(io, ctx, avatar, original, next);
 }
