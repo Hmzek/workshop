@@ -123,7 +123,12 @@ export function classifyWorldbookRow(row: Row): ArtifactOwnership {
 }
 
 // Evidence for a record-only operation: content and index membership of one project.
-export function projectBookEvidence(rows: Row[], projectId: string, payload: (row: Row) => unknown = (row) => row) {
+export function projectBookEvidence(
+  rows: Row[],
+  projectId: string,
+  payload: (row: Row) => unknown = (row) => row,
+  knownRemoved = false,
+) {
   let unknownOwner = false;
   const entries = rows.filter((row) => {
     const owner = classifyWorldbookRow(row);
@@ -146,7 +151,10 @@ export function projectBookEvidence(rows: Row[], projectId: string, payload: (ro
   });
   // Unknown unattributed metadata is not evidence against a known present copy,
   // but it also cannot prove the project is absent from a migration side.
-  if (!entries.length && unknownOwner) throw new Error("无法核实该作品是否已从世界书移除，请重新扫描。");
+  // knownRemoved is only valid for a writer separately verifying the actual
+  // reviewed native keys were removed; record-only recovery stays strict.
+  if (!entries.length && unknownOwner && !knownRemoved)
+    throw new Error("无法核实该作品是否已从世界书移除，请重新扫描。");
   return stable({
     entries: entries.map((row) => stable(payload(row))).sort(),
     index: readIndex(rows).find((item) => item.project_id === projectId),

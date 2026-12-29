@@ -379,6 +379,7 @@ const opening = openingAdapter();
 const scopedBooks = scopedWorldbookWrites({
   context: getSillyTavernContext,
   request: (url, init) => hostWindow().fetch(url, init),
+  read: (name) => getWorldbook(name),
   confirm: confirmSavedBookAppend,
 });
 const installationHost: InstallHost = {

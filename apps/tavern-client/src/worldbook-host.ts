@@ -5,12 +5,15 @@ import type {
 } from "@workshop/contracts/worldbook-manager";
 import { copy, identity, type Row, type ScopedConflictDisable, stable } from "./install-model.js";
 import { projectBookEvidence } from "./project-ownership.js";
+import { isIndex } from "./workshop-yaml.js";
 import {
   type AppendDifference,
   appendOnlyChange,
+  existingProjectChange,
   isNativeBook,
   type NativeBook,
   planNativeAppend,
+  planNativeProjectChange,
 } from "./worldbook-append.js";
 import {
   planNativeToggles,
@@ -134,10 +137,11 @@ export type ScopedBookToggle = (
 export function scopedWorldbookWrites(options: {
   context: () => WorldbookFlushContext | null | undefined;
   request: typeof fetch;
+  read?: (name: string) => Promise<Row[]>;
   confirm: (
     name: string,
     differences: AppendDifference[],
-    operation?: "toggle" | "conflict-disable",
+    operation?: "toggle" | "conflict-disable" | "update" | "uninstall",
   ) => Promise<boolean>;
 }) {
   const nativeContext = (): NativeContext | null => {
@@ -148,16 +152,54 @@ export function scopedWorldbookWrites(options: {
   };
   async function inspect(name: string, before: Row[], after: Row[], context: NativeContext) {
     const change = appendOnlyChange(before, after);
-    if (!change) return null;
-    const current = copy(await context.loadWorldInfo(name));
+    const projectChange = change ? null : existingProjectChange(before, after);
+    if (!change && (!projectChange || !options.read)) return null;
+    const initial = copy(await context.loadWorldInfo(name));
     const saved = await readSavedBook(name, context, options.request);
-    if (!isNativeBook(current)) throw new Error("无法读取世界书原始条目，请重新加载");
-    const planned = planNativeAppend(name, current, saved, change);
-    return { ...planned, current, saved, token: planned.conflicts.length ? stable(planned.conflicts) : "" };
+    if (!isNativeBook(initial)) throw new Error("无法读取世界书原始条目，请重新加载");
+    let current = initial;
+    if (projectChange) {
+      const liveRows = await options.read!(name);
+      const evidence = (rows: Row[]) => projectBookEvidence(rows, projectChange.projectId);
+      const latest = copy(await context.loadWorldInfo(name));
+      if (
+        !isNativeBook(latest) ||
+        evidence(liveRows) !== evidence(before) ||
+        evidence(Object.values(current.entries)) !== evidence(Object.values(latest.entries))
+      )
+        throw new HostAppendCancelled("所选作品已变化，请重新预览。");
+      current = latest;
+    }
+    const planned = change
+      ? { ...planNativeAppend(name, current, saved, change), removed: new Set<string>() }
+      : planNativeProjectChange(name, current, saved, projectChange!);
+    return {
+      ...planned,
+      projectReceipt: projectChange
+        ? {
+            id: projectChange.projectId,
+            evidence: projectBookEvidence(
+              JSON.parse(JSON.stringify(Object.values(planned.target.entries))),
+              projectChange.projectId,
+              undefined,
+              !projectChange.project,
+            ),
+            knownRemoved: !projectChange.project,
+          }
+        : null,
+      operation: projectChange ? (projectChange.project ? ("update" as const) : ("uninstall" as const)) : undefined,
+      current,
+      saved,
+      token: planned.conflicts.length ? stable(planned.conflicts) : "",
+    };
   }
   async function approve(name: string, plan: NonNullable<Awaited<ReturnType<typeof inspect>>>, token?: string) {
-    if (plan.conflicts.length && plan.token !== token && !(await options.confirm(name, plan.conflicts))) {
-      throw new HostAppendCancelled("已取消安装，当前编辑和已保存内容均未被更改。");
+    if (
+      plan.conflicts.length &&
+      plan.token !== token &&
+      !(await options.confirm(name, plan.conflicts, plan.operation))
+    ) {
+      throw new HostAppendCancelled("已取消操作，当前编辑和已保存内容均未被更改。");
     }
     return plan.token;
   }
@@ -271,22 +313,49 @@ export function scopedWorldbookWrites(options: {
       checkBeforeWrite();
       const context = nativeContext();
       if (!context) return false;
-      const plan = await inspect(name, before, after, context);
-      if (!plan) return false;
-      await approve(name, plan, reviewed);
-      if (
-        stable(plan.saved) !== stable(await readSavedBook(name, context, options.request)) ||
-        stable(plan.current) !== stable(await context.loadWorldInfo(name))
-      ) {
-        throw new HostAppendCancelled("核对期间世界书再次变化，未写入作品，请重新预览。");
+      let plan: Awaited<ReturnType<typeof inspect>>;
+      try {
+        plan = await inspect(name, before, after, context);
+        if (!plan) return false;
+        await approve(name, plan, reviewed);
+        if (
+          stable(plan.saved) !== stable(await readSavedBook(name, context, options.request)) ||
+          stable(plan.current) !== stable(await context.loadWorldInfo(name))
+        ) {
+          throw new HostAppendCancelled("核对期间世界书再次变化，未写入作品，请重新预览。");
+        }
+        checkBeforeWrite();
+      } catch (error) {
+        // This branch has not invoked any writer yet; an invalidated selection
+        // or failed review is not an uncertain write receipt.
+        if (error instanceof HostAppendCancelled) throw error;
+        throw new HostAppendCancelled(error instanceof Error ? error.message : String(error), { cause: error });
       }
-      // A local field-confirmation can outlive the Workshop session or card.
-      checkBeforeWrite();
       await context.saveWorldInfo(name, plan.target, true);
       const actual = await readSavedBook(name, context, options.request);
-      for (const [key, row] of plan.written) {
-        if (stable(actual.entries[key]) !== stable(JSON.parse(JSON.stringify(row)))) {
-          throw new Error("新增条目或安装记录保存结果未核实，请重新扫描。");
+      if (plan.projectReceipt) {
+        const live = await context.loadWorldInfo(name);
+        const expected = plan.projectReceipt;
+        // Only the selected project's entries and index membership are the receipt.
+        // An unrelated edit after the save must not invalidate a completed operation.
+        if (
+          !isNativeBook(live) ||
+          [live, actual].some(
+            (book) =>
+              projectBookEvidence(Object.values(book.entries), expected.id, undefined, expected.knownRemoved) !==
+                expected.evidence ||
+              [...plan.removed].some((key) => key in book.entries) ||
+              [...plan.written].some(
+                ([key, row]) => !isIndex(row) && stable(book.entries[key]) !== stable(JSON.parse(JSON.stringify(row))),
+              ),
+          )
+        )
+          throw new Error("所选条目的当前状态与保存结果未能一致核实，请重新扫描。");
+      } else {
+        for (const [key, row] of plan.written) {
+          if (stable(actual.entries[key]) !== stable(JSON.parse(JSON.stringify(row)))) {
+            throw new Error("新增条目或安装记录保存结果未核实，请重新扫描。");
+          }
         }
       }
       context.reloadWorldInfoEditor(name);

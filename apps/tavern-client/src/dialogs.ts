@@ -587,9 +587,18 @@ export async function confirmSavedFields(
 export async function confirmSavedBookAppend(
   name: string,
   differences: AppendDifference[],
-  operation?: "toggle" | "conflict-disable",
+  operation?: "toggle" | "conflict-disable" | "update" | "uninstall",
 ) {
-  const action = operation === "conflict-disable" ? "关闭已选冲突条目" : operation === "toggle" ? "切换状态" : "安装";
+  const action =
+    operation === "conflict-disable"
+      ? "关闭已选冲突条目"
+      : operation === "toggle"
+        ? "切换状态"
+        : operation === "update"
+          ? "更新"
+          : operation === "uninstall"
+            ? "卸载"
+            : "安装";
   try {
     return await confirmSavedFields(`世界书「${name}」`, differences, action, {
       explanation:

@@ -586,8 +586,8 @@ async function preflightChanges(
       !unchanged &&
       !moving &&
       touched.length === 1 &&
-      result.target.worldbook === name &&
-      (intent.action === "install" || intent.action === "update") &&
+      (result.target.worldbook === name || old?.instance.location.worldbook === name) &&
+      (intent.action === "install" || intent.action === "update" || intent.action === "uninstall") &&
       host.preflightScopedBook &&
       host.applyScopedBook
     ) {

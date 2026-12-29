@@ -522,8 +522,14 @@ test("a newly appearing same-title candidate is not silently replaced using an o
   assert.equal(h.state.writes, 0);
 });
 
-test("ordinary native append preserves a disk-only UID and resolves the installed project without false local changes", async () => {
+test("native project install, update and uninstall preserve unrelated durable rows and opaque host details", async () => {
   let h;
+  let approved = true;
+  let loseSave = false;
+  let stripInsteadOfDelete = false;
+  let residualRow = null;
+  let writes = 0;
+  const conflicts = [];
   let cache = { entries: { 1: { uid: 1, comment: "私人设定", content: "保留", disable: false, constant: true } } };
   let saved = {
     entries: {
@@ -538,14 +544,24 @@ test("ordinary native append preserves a disk-only UID and resolves the installe
     context: () => ({
       loadWorldInfo: async () => clone(cache),
       saveWorldInfo: async (_name, data) => {
+        writes++;
         cache = clone(data);
-        saved = clone(data);
+        if (!loseSave) saved = clone(data);
+        if (stripInsteadOfDelete && residualRow) {
+          // Host misreports deletion by leaving the selected UID in place but stripping Workshop identity.
+          saved.entries[residualRow.uid] = { ...clone(residualRow), content: "仍留在世界书" };
+          cache = clone(saved);
+        }
       },
       getRequestHeaders: () => ({ "content-type": "application/json" }),
       reloadWorldInfoEditor: () => updateHelper(),
     }),
     request: async () => Response.json(saved),
-    confirm: async () => true,
+    read: async () => Object.values(cache.entries).map(projectWorldbook),
+    confirm: async (_name, fields) => {
+      conflicts.push(fields);
+      return approved;
+    },
   });
   h = harness(undefined, undefined, undefined, {
     ...adapter,
@@ -569,6 +585,133 @@ test("ordinary native append preserves a disk-only UID and resolves the installe
   );
   assert.equal(installedRows.length, 1);
   assert.notEqual(installedRows[0].uid, 2);
+
+  const uid = installedRows[0].uid;
+  cache.entries[uid].pluginData = saved.entries[uid].pluginData = { settings: [1, 2] };
+  cache.entries[uid].extra = saved.entries[uid].extra = {
+    plugin: { author: "old", hostOnly: "opaque", array: [1, 2] },
+  };
+  cache.bookPlugin = saved.bookPlugin = { binding: "preserve" };
+  saved.entries[1].content = "新的已保存私人设定";
+  cache.entries[1].content = "未保存私人草稿";
+  updateHelper();
+  const update = {
+    action: "update",
+    instanceId: installed.id ?? installed.instanceId,
+    project: { id: "story", version: "2" },
+    files: {
+      worldbook: JSON.stringify({
+        entries: [
+          {
+            uid: 1,
+            name: "[工坊][DLC][其他][未命名项目]Entry",
+            content: "2",
+            enabled: false,
+            extra: { plugin: { author: "new", array: [3] } },
+          },
+        ],
+      }),
+    },
+  };
+  approved = false;
+  const beforeCancel = clone({ cache, saved });
+  const priorWrites = writes;
+  await assert.rejects(deliver(h.manager, update), { writeOutcome: "content_not_written" });
+  assert.deepEqual({ cache, saved }, beforeCancel);
+  assert.equal(writes, priorWrites);
+  assert.ok(
+    conflicts.at(-1).some((field) => field.current === "未保存私人草稿" && field.saved === "新的已保存私人设定"),
+  );
+  approved = true;
+  const duplicateUid = 902;
+  saved.entries[duplicateUid] = { ...clone(saved.entries[uid]), uid: duplicateUid };
+  await assert.rejects(deliver(h.manager, update), { writeOutcome: "content_not_written" });
+  assert.equal(writes, priorWrites);
+  delete saved.entries[duplicateUid];
+  await deliver(h.manager, update);
+  assert.equal(writes, priorWrites + 1);
+  assert.equal(namespace(saved.entries[uid], "workshop_entry").version_id, "2");
+  assert.equal(saved.entries[uid].disable, true);
+  assert.deepEqual(saved.entries[uid].pluginData, { settings: [1, 2] });
+  assert.deepEqual(saved.entries[uid].extra.plugin, { author: "new", hostOnly: "opaque", array: [3] });
+  assert.equal(saved.entries[1].content, "新的已保存私人设定");
+  assert.equal(saved.entries[2].content, "不可覆盖");
+  assert.deepEqual(saved.bookPlugin, { binding: "preserve" });
+  const newer = (await h.manager.scan()).instances.find((item) => item.projectId === "story");
+  assert.equal(newer.version, "2");
+  // The host may update its cache without actually persisting the deletion.
+  const priorSaved = clone(saved);
+  loseSave = true;
+  await assert.rejects(deliver(h.manager, { action: "uninstall", instanceId: newer.instanceId }), {
+    writeOutcome: "partial_write",
+  });
+  assert.equal(writes, priorWrites + 2);
+  assert.deepEqual(saved, priorSaved);
+  // A fresh scan using the still-persisted book can retry after explicit recovery.
+  cache = clone(saved);
+  updateHelper();
+  loseSave = false;
+  stripInsteadOfDelete = true;
+  residualRow = clone(priorSaved.entries[uid]);
+  const retryTarget = (await h.manager.scan()).instances.find((item) => item.projectId === "story");
+  await assert.rejects(deliver(h.manager, { action: "uninstall", instanceId: retryTarget.instanceId }), {
+    writeOutcome: "partial_write",
+  });
+  assert.equal(writes, priorWrites + 3);
+  assert.equal(saved.entries[uid].content, "仍留在世界书");
+  stripInsteadOfDelete = false;
+  // The synthetic host is restored to its persisted pre-operation book for the final successful case.
+  saved = clone(priorSaved);
+  cache = clone(saved);
+  // This unrelated malformed marker is present before the player's deletion;
+  // it is not one of the known selected UIDs and must not bar their removal.
+  const damaged = { uid: 906, comment: "其他旧条目", content: "<%#\nworkshop_entry:\n", disable: false };
+  cache.entries[906] = saved.entries[906] = damaged;
+  updateHelper();
+  const recovered = (await h.manager.scan()).instances.find((item) => item.projectId === "story");
+  await deliver(h.manager, { action: "uninstall", instanceId: recovered.instanceId });
+  assert.equal(writes, priorWrites + 4);
+  assert.equal(saved.entries[uid], undefined);
+  assert.equal(saved.entries[1].content, "新的已保存私人设定");
+  assert.equal(saved.entries[2].content, "不可覆盖");
+  assert.deepEqual(saved.bookPlugin, { binding: "preserve" });
+  assert.equal(
+    (await h.manager.scan()).instances.some((item) => item.projectId === "story"),
+    false,
+  );
+});
+
+test("already reviewed duplicate project copies still use the existing cleanup path", async () => {
+  const original = harness();
+  await deliver(original.manager, bookInstall());
+  original.state.books.A.push({ ...clone(entries(original.state.books.A)[0]), uid: 701 });
+  const unexpected = () => {
+    throw new Error("duplicate cleanup must not use the unique-project writer");
+  };
+  const reopened = harness(
+    undefined,
+    original.state,
+    undefined,
+    scopedWorldbookWrites({
+      context: () => ({
+        loadWorldInfo: unexpected,
+        saveWorldInfo: unexpected,
+        getRequestHeaders: () => ({}),
+        reloadWorldInfoEditor: unexpected,
+      }),
+      request: unexpected,
+      read: () => Promise.resolve(original.state.books.A),
+      confirm: unexpected,
+    }),
+  );
+  const next = bookInstall();
+  next.project.version = "2";
+  next.files.worldbook = files("2").worldbook;
+  const preview = await reopened.manager.preview(next);
+  assert.ok(preview.anomalies?.some((item) => item.scope === "worldbook"));
+  await reopened.manager.confirm(preview.previewId);
+  assert.equal(entries(original.state.books.A).length, 1);
+  assert.equal(contentBody(entries(original.state.books.A)[0]), "2");
 });
 
 test("a scoped append that cannot continue or whose receipt is uncertain never falls back to a whole-book writer", async () => {

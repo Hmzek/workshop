@@ -1,7 +1,9 @@
+import { hasOwn } from "@workshop/domain";
 import { parseExactUid, readTrimmedWorldbookDisplayName, readWorldbookRowName } from "./host-entry-primitives.js";
 import { projectWorldbook } from "./host-projection.js";
 import { copy, identity, type Row, stable } from "./install-model.js";
-import { classifyWorldbookRow } from "./project-ownership.js";
+import { isPlainRecord } from "./pack-host.js";
+import { classifyWorldbookRow, projectBookEvidence } from "./project-ownership.js";
 import { isIndex, readIndex, updateIndex } from "./workshop-yaml.js";
 
 export type NativeBook = Record<string, unknown> & { entries: Record<string, Row> };
@@ -128,7 +130,7 @@ function differences(
   item: string,
   current: Row,
   saved: Row,
-  result: Row,
+  result: Row | undefined,
   entry = false,
   skipDisable = false,
 ): AppendDifference[] {
@@ -144,7 +146,7 @@ function differences(
         stable(saved[key] === undefined ? implicitDefaults[key] : saved[key])
     )
       return [];
-    return [{ item, field: fieldLabels[key] ?? key, current: current[key], saved: saved[key], result: result[key] }];
+    return [{ item, field: fieldLabels[key] ?? key, current: current[key], saved: saved[key], result: result?.[key] }];
   });
 }
 
@@ -224,7 +226,172 @@ export function nativeBookDifferences(
       result = target.entries[key];
     const item = `世界书「${name}」 / ${readWorldbookRowName(live ?? disk ?? {})}`;
     if (!live || !disk) conflicts.push({ item, field: "条目是否存在", current: live, saved: disk, result });
-    else conflicts.push(...differences(item, live, disk, result!, true, toggledKeys.has(key)));
+    else conflicts.push(...differences(item, live, disk, result, true, toggledKeys.has(key)));
   }
   return conflicts;
+}
+
+function hasLegacyCarrier(row: Row) {
+  return [row.extra, row.extensions].some((field) =>
+    ["cw_project_id", "cw_project_version", "cw_entry_key", "cw_instance_id"].some((key) => field?.[key]),
+  );
+}
+
+// A normal overwrite/removal is eligible only when the reviewed plan changes one
+// already registered, unambiguous project's rows and its index membership.
+export function existingProjectChange(before: Row[], after: Row[]) {
+  try {
+    const prior = readIndex(before);
+    const next = readIndex(after);
+    const group = (rows: Row[]) => {
+      const groups = new Map<string, Row[]>();
+      for (const row of rows) {
+        const owner = classifyWorldbookRow(row);
+        if (owner.kind !== "owned" || owner.trust !== "healthy") continue;
+        const members = groups.get(owner.projectId) ?? [];
+        members.push(row);
+        groups.set(owner.projectId, members);
+      }
+      return groups;
+    };
+    const oldGroups = group(before),
+      newGroups = group(after);
+    const changed = prior.filter(
+      (p) =>
+        stable(p) !== stable(next.find((n) => n.project_id === p.project_id)) ||
+        stable(oldGroups.get(p.project_id)) !== stable(newGroups.get(p.project_id)),
+    );
+    if (changed.length !== 1) return null;
+    const projectId = changed[0]!.project_id;
+    const oldRows = oldGroups.get(projectId) ?? [];
+    const newRows = newGroups.get(projectId) ?? [];
+    const others = (rows: Row[], selected: Row[]) => {
+      const set = new Set(selected);
+      return rows.filter((row) => !isIndex(row) && !set.has(row));
+    };
+    if (stable(others(before, oldRows)) !== stable(others(after, newRows))) return null;
+    const otherIndex = (rows: typeof prior) => rows.filter((p) => p.project_id !== projectId);
+    if (stable(otherIndex(prior)) !== stable(otherIndex(next))) return null;
+    const project = next.find((p) => p.project_id === projectId) ?? null;
+    if (!oldRows.length || Boolean(project) !== Boolean(newRows.length)) return null;
+    if ([...oldRows, ...newRows].some((row) => identity(row)?.format !== "native" || hasLegacyCarrier(row)))
+      return null;
+    // Explicit duplicate cleanup and version reconciliation still use the
+    // existing planner; this small path only replaces unique logical entries.
+    if ([oldRows, newRows].some((rows) => new Set(rows.map((row) => identity(row)!.key)).size !== rows.length))
+      return null;
+    if (oldRows.some((row) => identity(row)!.version !== changed[0]!.version_id)) return null;
+    return { projectId, project, newRows, before };
+  } catch {
+    return null;
+  }
+}
+
+type ExistingProjectChange = NonNullable<ReturnType<typeof existingProjectChange>>;
+
+function selectedNativeRows(book: NativeBook, change: ExistingProjectChange) {
+  const rows = Object.values(book.entries);
+  const selected = Object.entries(book.entries).filter(([, row]) => {
+    const owner = classifyWorldbookRow(row);
+    return owner.kind === "owned" && owner.projectId === change.projectId;
+  });
+  // Require a positive match to reviewed UIDs and identities, not merely a project name.
+  const evidence = (rows: Row[]) =>
+    projectBookEvidence(rows, change.projectId, (row) => ({ uid: row.uid, id: identity(row) }));
+  if (
+    evidence(rows) !== evidence(change.before) ||
+    selected.some(
+      ([key, row]) =>
+        rows.filter((other) => String(other.uid) === String(row.uid)).length !== 1 ||
+        parseExactUid(row.uid) === null ||
+        key !== String(row.uid) ||
+        // Don't preserve stale ownership carriers from legacy mixed-format rows.
+        hasLegacyCarrier(row),
+    )
+  ) {
+    throw new Error("当前或已保存世界书的所选作品归属已变化，请重新预览。");
+  }
+  return selected;
+}
+
+// Retain host/plugin object fields that the new author payload does not address.
+// Arrays, nulls and scalar leaves are explicit replacements, not merge targets.
+function overlayExtra(previous: Row, next: Row): Row {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(previous), ...Object.keys(next)])].map((key) => [
+      key,
+      !hasOwn(next, key)
+        ? previous[key]
+        : isPlainRecord(previous[key]) && isPlainRecord(next[key])
+          ? overlayExtra(previous[key], next[key])
+          : next[key],
+    ]),
+  );
+}
+
+export function planNativeProjectChange(
+  name: string,
+  current: NativeBook,
+  saved: NativeBook,
+  change: ExistingProjectChange,
+) {
+  selectedNativeRows(current, change);
+  const actualContent = (rows: Row[]) =>
+    projectBookEvidence(rows, change.projectId, (row) => ({
+      uid: row.uid,
+      id: identity(row),
+      name: readTrimmedWorldbookDisplayName(row),
+      content: row.content,
+    }));
+  if (actualContent(Object.values(current.entries)) !== actualContent(change.before))
+    throw new Error("当前条目内容与已审阅作品不同，请重新预览。");
+  const prior = new Map(selectedNativeRows(saved, change));
+  const target = copy(saved);
+  const removed = new Set(prior.keys());
+  const written = new Map<string, Row>();
+  for (const key of removed) delete target.entries[key];
+  // Allocate new UIDs without reusing an old row's key before matching logical entries.
+  const nextNative = allocate(saved);
+  const incomingNames = new Set(change.newRows.map(readTrimmedWorldbookDisplayName).filter(Boolean));
+  if (
+    Object.entries(saved.entries).some(
+      ([key, row]) =>
+        !removed.has(key) &&
+        incomingNames.has(readTrimmedWorldbookDisplayName(row)) &&
+        readTrimmedWorldbookDisplayName(current.entries[key] ?? {}) !== readTrimmedWorldbookDisplayName(row),
+    )
+  )
+    throw new Error("已保存世界书出现本次预览中没有的同名条目，请重新加载酒馆并扫描。");
+
+  const byEntry = new Map<string, [string, Row]>();
+  for (const [key, row] of prior) {
+    const logical = identity(row)!.key;
+    if (byEntry.has(logical)) throw new Error("所选作品条目身份重复，请重新扫描。");
+    byEntry.set(logical, [key, row]);
+  }
+  for (const row of change.newRows) {
+    const matched = byEntry.get(identity(row)!.key);
+    const native = matched
+      ? toNewNativeRow(
+          row,
+          parseExactUid(matched[1].uid)!,
+          typeof matched[1].displayIndex === "number" ? matched[1].displayIndex : 0,
+        )
+      : nextNative(row);
+    const key = matched?.[0] ?? String(native.uid);
+    if (written.has(key)) throw new Error("所选作品条目身份重复，请重新扫描。");
+    // A new author revision replaces Workshop's fields for the same logical row;
+    // native fields outside that projection remain intact.
+    if (matched && isPlainRecord(matched[1].extra) && isPlainRecord(native.extra))
+      native.extra = overlayExtra(matched[1].extra, native.extra);
+    written.set(key, matched ? { ...matched[1], ...native } : native);
+    removed.delete(key);
+  }
+  const index = Object.entries(saved.entries).find(([, row]) => isIndex(row));
+  if (!index) throw new Error("无法核实已保存的作品注册表，请重新扫描。");
+  const [indexKey, indexRow] = index;
+  const updated = updateIndex([indexRow], change.projectId, change.project)[0]!;
+  written.set(indexKey, { ...indexRow, content: updated.content });
+  Object.assign(target.entries, Object.fromEntries(written));
+  return { target, conflicts: nativeBookDifferences(name, current, saved, target), written, removed };
 }

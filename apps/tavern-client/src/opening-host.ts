@@ -365,7 +365,7 @@ async function persistSlots(
     const evidence = signature();
     if (evidence && evidence !== options?.reviewed) {
       if (!(await io.confirm?.("角色卡 " + avatar, planned.differences, "更新开局")))
-        throw new CharacterWriteConflict("已取消开局操作，未改动角色卡。");
+        throw new CharacterWriteConflict("已取消，本次未修改本作品的开局。");
     }
     if (dryRun) return evidence;
     saved = await readSaved();
@@ -407,7 +407,7 @@ async function persistSlots(
     if (writing) throw error;
     if (error instanceof CharacterWriteConflict || error instanceof HostFieldReviewUnavailable)
       throw new OpeningWriteCancelled(error.message, { cause: error });
-    throw new OpeningWriteCancelled("无法核实本次开局操作，未写入角色卡。", { cause: error });
+    throw new OpeningWriteCancelled("无法核实本次开局操作，本次未修改本作品的开局。", { cause: error });
   }
 }
 
