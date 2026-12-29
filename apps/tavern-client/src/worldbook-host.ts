@@ -1,9 +1,11 @@
-import { type Row, stable } from "./install-model.js";
+import { copy, type Row, stable } from "./install-model.js";
+import { type AppendDifference, appendOnlyChange, isNativeBook, planNativeAppend } from "./worldbook-append.js";
 
 export interface WorldbookFlushContext {
   getRequestHeaders?: () => HeadersInit;
   loadWorldInfo?: (name: string) => Promise<unknown>;
   saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
+  reloadWorldInfoEditor?: (name: string) => void;
 }
 
 // Even a single toggle replaces the entire book. A cache-only read cannot authorize that write.
@@ -38,18 +40,13 @@ export function createWorldbookUpdater(
   };
 }
 
-// saveWorldInfo updates its cache before posting and need not reject a non-2xx response.
-// A second getWorldbook alone can therefore report a successful move of an unsaved book.
-export async function verifyWorldbookSave(
-  name: string,
-  context: WorldbookFlushContext | null | undefined,
-  request: typeof fetch,
-): Promise<boolean> {
-  if (!context?.loadWorldInfo || !context.saveWorldInfo || !context.getRequestHeaders) return false;
+type NativeContext = Required<WorldbookFlushContext>;
+
+async function readSavedBook(name: string, context: Pick<NativeContext, "getRequestHeaders">, request: typeof fetch) {
   const read = async (path: string): Promise<unknown> => {
     const response = await request(path, {
       method: "POST",
-      headers: context.getRequestHeaders!(),
+      headers: context.getRequestHeaders(),
       body: JSON.stringify({ name }),
       mode: "same-origin",
       redirect: "error",
@@ -58,26 +55,100 @@ export async function verifyWorldbookSave(
     if (!response.ok) throw new Error("无法核实世界书是否已保存，请重新扫描");
     return response.json();
   };
-  const cached = await context.loadWorldInfo(name);
   const saved = await read("/api/worldinfo/get");
-  if (
-    !saved ||
-    typeof saved !== "object" ||
-    !("entries" in saved) ||
-    !saved.entries ||
-    typeof saved.entries !== "object" ||
-    Array.isArray(saved.entries) ||
-    !cached ||
-    stable(saved) !== stable(JSON.parse(JSON.stringify(cached)))
-  ) {
-    throw new Error("世界书保存内容与当前显示不一致，请重新加载后扫描");
-  }
-  // Some versions return { entries: {} } for a missing file as well as a genuinely empty book.
+  if (!isNativeBook(saved)) throw new Error("无法核实世界书的原始条目");
+  // Some hosts return an empty book for a missing file.
   if (!Object.keys(saved.entries).length) {
     const list = await read("/api/worldinfo/list");
     if (!Array.isArray(list) || !list.some((item) => item?.file_id === name)) {
       throw new Error("无法核实空世界书是否存在，请重新扫描");
     }
   }
+  return saved;
+}
+
+// saveWorldInfo updates its cache before posting and need not reject a non-2xx response.
+// A second getWorldbook alone can therefore report a successful move of an unsaved book.
+export async function verifyWorldbookSave(
+  name: string,
+  context: WorldbookFlushContext | null | undefined,
+  request: typeof fetch,
+): Promise<boolean> {
+  if (!context?.loadWorldInfo || !context.saveWorldInfo || !context.getRequestHeaders) return false;
+  const cached = await context.loadWorldInfo(name);
+  const saved = await readSavedBook(name, { getRequestHeaders: context.getRequestHeaders }, request);
+  if (!cached || stable(saved) !== stable(JSON.parse(JSON.stringify(cached)))) {
+    throw new Error("世界书保存内容与当前显示不一致，请重新加载后扫描");
+  }
   return true;
+}
+
+export class HostAppendCancelled extends Error {}
+
+export function scopedWorldbookAppend(options: {
+  context: () => WorldbookFlushContext | null | undefined;
+  request: typeof fetch;
+  confirm: (name: string, differences: AppendDifference[]) => Promise<boolean>;
+}) {
+  const nativeContext = (): NativeContext | null => {
+    const context = options.context();
+    return context?.loadWorldInfo && context.saveWorldInfo && context.getRequestHeaders && context.reloadWorldInfoEditor
+      ? (context as NativeContext)
+      : null;
+  };
+  async function inspect(name: string, before: Row[], after: Row[], context: NativeContext) {
+    const change = appendOnlyChange(before, after);
+    if (!change) return null;
+    const current = copy(await context.loadWorldInfo(name));
+    const saved = await readSavedBook(name, context, options.request);
+    if (!isNativeBook(current)) throw new Error("无法读取世界书原始条目，请重新加载");
+    const planned = planNativeAppend(name, current, saved, change);
+    return { ...planned, current, saved, token: planned.conflicts.length ? stable(planned.conflicts) : "" };
+  }
+  async function approve(name: string, plan: NonNullable<Awaited<ReturnType<typeof inspect>>>, token?: string) {
+    if (plan.conflicts.length && plan.token !== token && !(await options.confirm(name, plan.conflicts))) {
+      throw new HostAppendCancelled("已取消安装，当前编辑和已保存内容均未被更改。");
+    }
+    return plan.token;
+  }
+  return {
+    async preflightScopedBook(name: string, before: Row[], after: Row[]) {
+      const context = nativeContext();
+      if (!context) return null;
+      const plan = await inspect(name, before, after, context);
+      return plan ? approve(name, plan) : null;
+    },
+    async applyScopedBook(name: string, before: Row[], after: Row[], reviewed: string, checkOperation?: () => void) {
+      const checkBeforeWrite = () => {
+        try {
+          checkOperation?.();
+        } catch (error) {
+          throw new HostAppendCancelled("安装已取消或操作位置有变化，作品未写入。", { cause: error });
+        }
+      };
+      checkBeforeWrite();
+      const context = nativeContext();
+      if (!context) return false;
+      const plan = await inspect(name, before, after, context);
+      if (!plan) return false;
+      await approve(name, plan, reviewed);
+      if (
+        stable(plan.saved) !== stable(await readSavedBook(name, context, options.request)) ||
+        stable(plan.current) !== stable(await context.loadWorldInfo(name))
+      ) {
+        throw new HostAppendCancelled("核对期间世界书再次变化，未写入作品，请重新预览。");
+      }
+      // A local field-confirmation can outlive the Workshop session or card.
+      checkBeforeWrite();
+      await context.saveWorldInfo(name, plan.target, true);
+      const actual = await readSavedBook(name, context, options.request);
+      for (const [key, row] of plan.written) {
+        if (stable(actual.entries[key]) !== stable(JSON.parse(JSON.stringify(row)))) {
+          throw new Error("新增条目或安装记录保存结果未核实，请重新扫描。");
+        }
+      }
+      context.reloadWorldInfoEditor(name);
+      return true;
+    },
+  };
 }

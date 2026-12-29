@@ -127,6 +127,11 @@ export function readWorldbookRowName(row: Record<string, unknown>): string {
   return typeof row.name === "string" ? row.name : "";
 }
 
+/** Exact-title comparison uses the same trimmed name in every host representation. */
+export function readTrimmedWorldbookDisplayName(row: Record<string, unknown>): string {
+  return readWorldbookRowName(row).trim() || (typeof row.name === "string" ? row.name.trim() : "");
+}
+
 /** Read whether a worldbook row is enabled across normalized (`enabled`) and native (`disable`) host shapes. */
 export function readWorldbookRowEnabled(row: Record<string, unknown>): boolean {
   if (typeof row.enabled === "boolean") return row.enabled;

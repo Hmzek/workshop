@@ -220,6 +220,14 @@ export interface InstallHost {
   globalRegexIds?(): string[];
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
   packs?(): Partial<Record<PackKind, unknown>>;
+  preflightScopedBook?(name: string, before: Row[], after: Row[]): Promise<string | null>;
+  applyScopedBook?(
+    name: string,
+    before: Row[],
+    after: Row[],
+    reviewed: string,
+    checkContextAndCancelled?: () => void,
+  ): Promise<boolean>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;

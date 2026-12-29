@@ -1,5 +1,7 @@
 import { copyDiagnosticText } from "./diagnostics.js";
 import type { OriginSettings } from "./origin-settings.js";
+import type { AppendDifference } from "./worldbook-append.js";
+import { HostAppendCancelled } from "./worldbook-host.js";
 
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
@@ -510,4 +512,56 @@ export function showHostToast(
   scheduleDismiss();
 
   return dismiss;
+}
+
+/** The player sees the actual conflicting values only in the local host. */
+export async function confirmSavedBookAppend(name: string, differences: AppendDifference[]) {
+  const win = hostWindow();
+  const value = (data: unknown) =>
+    data === undefined ? "（不存在）" : typeof data === "string" ? data || "（空字符串）" : JSON.stringify(data);
+  const text =
+    `世界书「${name}」当前编辑与已保存内容不同。按已保存版安装将舍弃下列当前编辑差异；取消会保留现状，可先在酒馆核对和保存。` +
+    differences
+      .map(
+        (d) => `
+
+${d.item} · ${d.field}
+当前显示：${value(d.current)}
+已经保存：${value(d.saved)}
+安装后：${value(d.result)}`,
+      )
+      .join("");
+  const host = (
+    win as Window & {
+      SillyTavern?: {
+        getContext?: () => {
+          callGenericPopup?: (
+            content: HTMLElement,
+            type: number,
+            value: string,
+            options: Record<string, unknown>,
+          ) => Promise<unknown>;
+          POPUP_TYPE?: { CONFIRM: number };
+          POPUP_RESULT?: { AFFIRMATIVE: number; NEGATIVE: number };
+        };
+      };
+    }
+  ).SillyTavern?.getContext?.();
+  if (!host?.callGenericPopup || !host.POPUP_TYPE || !host.POPUP_RESULT) {
+    throw new HostAppendCancelled(
+      "当前酒馆无法完整显示本次世界书差异，作品未写入。请保留现场，先在酒馆核对并保存，再重试安装。",
+    );
+  }
+  const body = win.document.createElement("pre");
+  body.textContent = text;
+  Object.assign(body.style, { whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" });
+  return (
+    (await host.callGenericPopup(body, host.POPUP_TYPE.CONFIRM, "", {
+      okButton: "按已保存版安装",
+      cancelButton: "取消，保留现状",
+      defaultResult: host.POPUP_RESULT.NEGATIVE,
+      allowVerticalScrolling: true,
+      leftAlign: true,
+    })) === host.POPUP_RESULT.AFFIRMATIVE
+  );
 }

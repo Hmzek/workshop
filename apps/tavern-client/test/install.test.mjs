@@ -4,7 +4,13 @@ import { parse as parseYaml } from "yaml";
 import { worldbook as persistBook, regex as persistRegex, rawRegex } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createInstallManager, characterRegexRewriteWarning } = await loadClient("install", "regex-host");
+const {
+  createInstallManager,
+  characterRegexRewriteWarning,
+  scopedWorldbookAppend,
+  projectWorldbook,
+  HostAppendCancelled,
+} = await loadClient("install", "regex-host", "worldbook-host", "host-projection");
 const clone = (value) => structuredClone(value);
 const registryName = "[工坊]创意工坊项目注册表";
 const entries = (book) => book.filter((row) => row.name !== registryName && row.name !== "[WS]创意工坊项目注册表");
@@ -27,7 +33,7 @@ const yamlBlocks = (row) =>
     })
     .filter((value) => value && typeof value === "object");
 const namespace = (row, key) => yamlBlocks(row).find((value) => Object.hasOwn(value, key))?.[key];
-function harness(options, shared, withInstallLock) {
+function harness(options, shared, withInstallLock, hostOverrides = {}) {
   const state = shared ?? {
     books: { A: [], B: [] },
     regex: [],
@@ -132,6 +138,7 @@ function harness(options, shared, withInstallLock) {
         state.writes++;
         state.records = clone(records);
       },
+      ...hostOverrides,
     },
     options,
   );
@@ -229,7 +236,7 @@ test("a malformed row blocks updates while a single rule takes priority over nes
   );
 });
 
-test("a second tab confirms only after the first finishes and rejects its stale preview", async () => {
+test("independent installs in two tabs serialize without invalidating each other", async () => {
   let tail = Promise.resolve();
   const withInstallLock = (operation) => {
     const turn = tail.then(operation);
@@ -240,8 +247,11 @@ test("a second tab confirms only after the first finishes and rejects its stale 
   const second = harness(undefined, first.state, withInstallLock);
   const intent = (id) => ({
     action: "install",
-    project: { id, version: "1" },
-    files: files(id),
+    project: { id, title: id, version: "1" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "Entry " + id, content: id }] }),
+      regex: JSON.stringify([{ id: "r", scriptName: "Rule " + id, findRegex: "a", replaceString: id }]),
+    },
     targetWorldbook: "A",
   });
   const a = await first.manager.preview(intent("one"));
@@ -258,7 +268,7 @@ test("a second tab confirms only after the first finishes and rejects its stale 
   const firstConfirm = first.manager.confirm(a.previewId);
   await reading.promise;
   const secondConfirm = second.manager.confirm(b.previewId);
-  const stale = assert.rejects(secondConfirm, /预览后内容或角色状态已改变/);
+
   try {
     await Promise.resolve();
     assert.equal(reads, 1, "second tab captured state while first tab held the mutation lock");
@@ -267,14 +277,9 @@ test("a second tab confirms only after the first finishes and rejects its stale 
     finishRead.resolve();
   }
   await firstConfirm;
-  await stale;
-  assert.deepEqual(
-    (await first.manager.scan()).instances.map((i) => i.projectId),
-    ["one"],
-  );
-  const next = await deliver(second.manager, intent("two"));
+  await secondConfirm;
   assert.deepEqual((await second.manager.scan()).instances.map((i) => i.projectId).sort(), ["one", "two"]);
-  assert.ok(next.instanceId);
+  assert.deepEqual(entries(first.state.books.A).map(contentBody).sort(), ["one", "two"]);
 });
 
 test("a journaled install does not touch the host after its pending record fails", async () => {
@@ -474,16 +479,126 @@ test("preview/cancel is zero writes, stale content and switched character are re
   assert.equal(h.state.writes, writes);
   const stale = await h.manager.preview({ action: "uninstall", instanceId: id });
   entries(h.state.books.A)[0].content += "late edit";
-  await assert.rejects(h.manager.confirm(stale.previewId), /重新查看 diff/);
+  await assert.rejects(h.manager.confirm(stale.previewId), { writeOutcome: "content_not_written" });
   assert.equal(h.state.writes, writes);
   const switched = await h.manager.preview({ action: "uninstall", instanceId: id });
   h.state.character = "other.png";
   await assert.rejects(h.manager.confirm(switched.previewId), {
     writeOutcome: "content_not_written",
-    message: /重新查看 diff/,
   });
   assert.equal(h.state.writes, writes);
 });
+test("ordinary worldbook install preserves unrelated book and regex changes made after the preview", async () => {
+  const h = harness();
+  h.state.books.A = [{ uid: 1, name: "旅行日记", content: "旧稿" }];
+  const preview = await h.manager.preview(bookInstall());
+  h.state.books.A[0].content = "新稿";
+  h.state.books.A.push({ uid: 2, name: "后加入的玩家条目", content: "自己的设定" });
+  h.state.books.C = [];
+  h.state.regex.push(persistRegex({ id: "personal", script_name: "私人规则", replace_string: "保留" }));
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(
+    entries(h.state.books.A)
+      .filter((row) => !row.name.startsWith("[工坊]"))
+      .map((row) => [row.name, row.content]),
+    [
+      ["旅行日记", "新稿"],
+      ["后加入的玩家条目", "自己的设定"],
+    ],
+  );
+  assert.equal(entries(h.state.books.A).filter((row) => row.name.startsWith("[工坊]")).length, 1);
+  assert.equal(new Set(h.state.books.A.map((row) => row.uid)).size, h.state.books.A.length);
+  assert.equal(h.state.regex[0].replace_string, "保留");
+});
+
+test("a newly appearing same-title candidate is not silently replaced using an older preview", async () => {
+  const h = harness();
+  const preview = await h.manager.preview(bookInstall());
+  h.state.books.A = [{ uid: 9, name: "[工坊][DLC][其他][未命名项目]Entry", content: "玩家手工导入" }];
+  const before = clone(h.state.books.A);
+  await assert.rejects(h.manager.confirm(preview.previewId), { writeOutcome: "content_not_written" });
+  assert.deepEqual(h.state.books.A, before);
+  assert.equal(h.state.writes, 0);
+});
+
+test("ordinary native append preserves a disk-only UID and resolves the installed project without false local changes", async () => {
+  let h;
+  let cache = { entries: { 1: { uid: 1, comment: "私人设定", content: "保留", disable: false, constant: true } } };
+  let saved = {
+    entries: {
+      ...clone(cache.entries),
+      2: { uid: 2, comment: "仅存在于已保存书", content: "不可覆盖", disable: false, constant: true },
+    },
+  };
+  const updateHelper = () => {
+    h.state.books.A = Object.values(cache.entries).map(projectWorldbook);
+  };
+  const adapter = scopedWorldbookAppend({
+    context: () => ({
+      loadWorldInfo: async () => clone(cache),
+      saveWorldInfo: async (_name, data) => {
+        cache = clone(data);
+        saved = clone(data);
+      },
+      getRequestHeaders: () => ({ "content-type": "application/json" }),
+      reloadWorldInfoEditor: () => updateHelper(),
+    }),
+    request: async () => Response.json(saved),
+    confirm: async () => true,
+  });
+  h = harness(undefined, undefined, undefined, {
+    ...adapter,
+    verifyBookSave: async () => {
+      throw new Error("旧整书比较不得拦截已选原生写入");
+    },
+    updateBook: async () => {
+      throw new Error("不允许退回整书写入");
+    },
+  });
+  updateHelper();
+  await deliver(h.manager, bookInstall());
+  const installed = (await h.manager.scan()).instances.find((item) => item.projectId === "story");
+  assert.equal(installed.version, "1");
+  assert.equal(installed.entryCount, 1);
+  assert.equal(installed.state, "clean");
+  assert.equal(saved.entries[2].content, "不可覆盖");
+  assert.equal(saved.entries[1].content, "保留");
+  const installedRows = Object.values(saved.entries).filter(
+    (row) => namespace(row, "workshop_entry")?.project_id === "story",
+  );
+  assert.equal(installedRows.length, 1);
+  assert.notEqual(installedRows[0].uid, 2);
+});
+
+test("a scoped append that cannot continue or whose receipt is uncertain never falls back to a whole-book writer", async () => {
+  for (const [apply, writeOutcome] of [
+    [async () => false, "content_not_written"],
+    [
+      async () => {
+        throw new HostAppendCancelled("已取消");
+      },
+      "content_not_written",
+    ],
+    [
+      async () => {
+        throw new Error("write result unknown");
+      },
+      "partial_write",
+    ],
+  ]) {
+    const h = harness(undefined, undefined, undefined, {
+      preflightScopedBook: async () => "",
+      applyScopedBook: apply,
+      updateBook: async () => {
+        throw new Error("unexpected fallback write");
+      },
+    });
+    const preview = await h.manager.preview(bookInstall());
+    await assert.rejects(h.manager.confirm(preview.previewId), { writeOutcome });
+    assert.deepEqual(h.state.books.A, []);
+  }
+});
+
 test("updater rechecks latest content, preventing read/write gap overwrite", async () => {
   const h = harness();
   const id = seedRecordedInstall(h, "A");
@@ -721,7 +836,7 @@ test("RegExp source and flags participate in diff and stale confirmation checks"
   assert.ok(p.playerChanges.some((d) => d.after.includes('"$regexp":"foo"')));
   const writes = h.state.writes;
   h.state.books.A[0].strategy.keys = [/bar/g];
-  await assert.rejects(h.manager.confirm(p.previewId), /重新查看 diff/);
+  await assert.rejects(h.manager.confirm(p.previewId), { writeOutcome: "content_not_written" });
   assert.equal(h.state.writes, writes);
 });
 
@@ -1067,15 +1182,16 @@ test("known unrelated historical regex rows do not block worldbook-only installa
   assert.equal(entries(h.state.books.B).length, 1);
 });
 
-test("unrelated regex confirmation still rejects a change to an unversioned row after preview", async () => {
+test("an unrelated regex edit before confirming is preserved when installing another rule", async () => {
   const h = harness();
   h.state.regex = [unversionedRegexRow()];
   h.state.rawRegex = h.state.regex.map(rawRegex);
   const preview = await h.manager.preview(characterRegexIntent());
   h.state.regex[0].replace_string = "concurrent player edit";
-  await assert.rejects(h.manager.confirm(preview.previewId), /预览后内容或角色状态已改变/);
-  assert.equal(h.state.writes, 0);
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  await h.manager.confirm(preview.previewId);
   assert.equal(h.state.regex[0].replace_string, "concurrent player edit");
+  assert.equal(h.state.regex.length, 2);
 });
 
 test("TavernHelper < 4.13.1 or non-default raw regex fields emit a non-blocking preview and repair warning instead of locking out writes", async () => {

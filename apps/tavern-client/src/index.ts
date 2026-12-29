@@ -10,6 +10,7 @@ import { createComparisonCache } from "./comparison-cache.js";
 import { createCompatibilityCache, probeInstallCompatibility } from "./compatibility-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
+  confirmSavedBookAppend,
   hostWindow,
   overlayMountRoot,
   showAgreement,
@@ -31,7 +32,7 @@ import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
 import { monitorStartup, reportStartupBlocked } from "./startup.js";
-import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
+import { createWorldbookUpdater, scopedWorldbookAppend, verifyWorldbookSave } from "./worldbook-host.js";
 import {
   createTavernWorldbookManager,
   disableNativeBookEntries,
@@ -398,6 +399,11 @@ const installationHost: InstallHost = {
   },
   packs: () => readCharacterPacks(getVariables),
   ...opening,
+  ...scopedWorldbookAppend({
+    context: getSillyTavernContext,
+    request: (url, init) => hostWindow().fetch(url, init),
+    confirm: confirmSavedBookAppend,
+  }),
   updateBook: createWorldbookUpdater((name, update) => updateWorldbookWith(name, update), getSillyTavernContext),
   createBook: (name) => createWorldbook(name, []),
   records: () => readInstallRecords() as Record<string, RecordSet>,

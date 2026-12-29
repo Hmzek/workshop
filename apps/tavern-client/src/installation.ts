@@ -6,10 +6,11 @@ import type {
   InstallWriteOutcome,
 } from "@workshop/contracts/install";
 import { isRegExp } from "@workshop/domain";
+import { PACK_SLOTS } from "@workshop/domain/start-pack";
 import { CharacterWriteConflict } from "./character-target.js";
 import { executePostInstallConflictDisables } from "./conflict-disable-exec.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
-import { capture, discover } from "./install-discovery.js";
+import { discover } from "./install-discovery.js";
 import type { DiscoverOptions } from "./install-discovery-helpers.js";
 import {
   createAggregateError,
@@ -26,6 +27,7 @@ import {
   type InstallHost,
   identity,
   isBookHistory,
+  MANIFEST,
   type Plan,
   type RecordSet,
   type Row,
@@ -38,11 +40,12 @@ import {
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { InstallStorageError } from "./install-storage-error.js";
-import { writeExternalPackSlot } from "./pack-host.js";
+import { inspectExternalPackContainer, writeExternalPackSlot } from "./pack-host.js";
 import { mergeRules, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
 import { pruneRemovedCrossProjectIndices, resolveDuplicateOverwriteCleanup } from "./unmanaged-duplicate.js";
 import { writeEntry } from "./workshop-yaml.js";
 import { worldbookFilenameError } from "./worldbook-filename.js";
+import { HostAppendCancelled } from "./worldbook-host.js";
 
 interface RecordChange {
   id: string;
@@ -515,9 +518,38 @@ function changesOpening(plan: Plan, fresh?: Snapshot) {
   return stable(plan.old?.start ?? null) !== stable(plan.start);
 }
 
+function proposedBookRows(
+  plan: Plan,
+  fresh: Snapshot,
+  name: string,
+  cleanup: CleanupTargets,
+  owners: ReadonlySet<string>,
+) {
+  return pruneRemovedCrossProjectIndices(
+    plannedBookRows(
+      fresh,
+      plan.old,
+      plan.intent,
+      plan.result.target.worldbook,
+      plan.book,
+      name,
+      fresh.books.get(name) ?? [],
+      cleanup,
+    ),
+    name === plan.result.target.worldbook,
+    owners,
+  );
+}
+
 // Finish all available read-only checks before creating a book or persisting
 // any intent. The host callbacks still need their own last-moment checks.
-async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot, effectiveCleanup: CleanupTargets) {
+async function preflightChanges(
+  host: InstallHost,
+  plan: Plan,
+  fresh: Snapshot,
+  effectiveCleanup: CleanupTargets,
+  owners: ReadonlySet<string>,
+) {
   const { intent, old, result, book, regex } = plan;
   if (changesOpening(plan, fresh)) {
     requireOpeningWriter(host);
@@ -528,26 +560,123 @@ async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot, 
   }
   const moving = await verifyBookMove(host, plan, fresh);
   const touched = touchedBookNames(fresh, old, result.target.worldbook, book, effectiveCleanup);
+  const scopedReviews = new Map<string, string>();
   for (const name of touched) {
     if (name === moving?.source || name === moving?.target || !fresh.books.has(name)) continue;
+    const before = fresh.books.get(name)!;
+    const after = proposedBookRows(plan, fresh, name, effectiveCleanup, owners);
+    const unchanged = unchangedBookUpdate(plan, name, effectiveCleanup, owners) || stable(before) === stable(after);
+    // Keep proving actual unchanged installation contents for repeat receipts.
+    // A touched name with no selected entries or mutation needs no file-level check.
+    if (
+      unchanged &&
+      !(old?.instance.location.worldbook === name && old.book.length) &&
+      !(result.target.worldbook === name && book.length) &&
+      !effectiveCleanup.bookRowsByBook.get(name)?.length
+    )
+      continue;
+    if (
+      !unchanged &&
+      !moving &&
+      touched.length === 1 &&
+      result.target.worldbook === name &&
+      (intent.action === "install" || intent.action === "update") &&
+      host.preflightScopedBook &&
+      host.applyScopedBook
+    ) {
+      const token = await host.preflightScopedBook(name, before, after);
+      if (token !== null) {
+        scopedReviews.set(name, token);
+        continue;
+      }
+    }
     await host.verifyBookSave?.(name);
   }
   if (!plan.keepRegex && intent.action !== "migrate" && (effectiveCleanup.regexRows.length || regex.length)) {
     const desired = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex);
     await host.preflightRegex?.(fresh.regex, desired);
   }
-  return { touched, moving };
+  return { touched, moving, scopedReviews };
 }
 
-async function confirmSnapshot(host: InstallHost, plan: Plan, effectiveCleanup: CleanupTargets) {
+// Recompute the operation under the mutation lock, checking the reviewed
+// content, selected location and ownership rather than unrelated host state.
+function reviewedOperation(plan: Plan, cleanup: CleanupTargets) {
+  const { old, result, snapshot, intent } = plan;
+  const projectId = intent.project?.id ?? old!.instance.projectId;
+  const affectedRecords = new Set([result.instanceId, ...cleanup.recordIds]);
+  const records = Object.entries(snapshot.records)
+    .filter(([id, record]) => affectedRecords.has(id) || record.instance.projectId === projectId)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, record]) => [id, recordSignature(record)]);
+  const usesStart = !plan.keepStart && intent.action !== "migrate" && Boolean(plan.start || old?.start);
+  const container = usesStart ? inspectExternalPackContainer("start", snapshot.packs?.start) : undefined;
+  if (container && !container.ok) throw new Error(container.reason);
+  return stable({
+    character: snapshot.character,
+    target: result.target,
+    instanceId: result.instanceId,
+    standaloneId: plan.standaloneId,
+    bindingCharacter: result.bindingCharacter,
+    old: old && [
+      old.instance.instanceId,
+      old.instance.location,
+      old.instance.version,
+      old.instance.state,
+      old.book,
+      plan.keepRegex || intent.action === "migrate" ? null : old.regex,
+      plan.keepStart || intent.action === "migrate" ? null : old.start,
+    ],
+    keep: [plan.keepRegex, plan.keepStart],
+    book: plan.book.map(({ uid: _uid, ...row }) => row),
+    regex: plan.regex,
+    regexRuleKeys: plan.regexRuleKeys,
+    start: plan.start,
+    currentSlot: container?.external[PACK_SLOTS.start.idPrefix + projectId],
+    touched: touchedBookNames(snapshot, old, result.target.worldbook, plan.book, cleanup).sort(),
+    cleanup: [
+      [...cleanup.bookRowsByBook].sort(([a], [b]) => a.localeCompare(b)),
+      cleanup.regexRows,
+      cleanup.regexRows.length ? cleanup.manifestProjectId : null,
+    ],
+    records,
+    // Index content includes unrelated projects that will be preserved by the
+    // fresh plan. Legacy manifests are different: they explicitly claim rules.
+    changes: result.changes.filter(
+      (change) =>
+        !(change.kind === "worldbook" && change.key.includes(" / 注册表 / ")) ||
+        [change.before, change.after].some((text) => text?.includes(MANIFEST)),
+    ),
+    playerChanges: result.playerChanges,
+    notices: result.notices,
+    anomalies: result.anomalies,
+    duplicateCollisions: result.duplicateCollisions,
+  });
+}
+
+async function reconfirmPlan(
+  host: InstallHost,
+  reviewed: Plan,
+  refresh: () => Promise<Plan>,
+  options?: InstallConfirmOptions,
+) {
+  const cleanupFor = (plan: Plan) =>
+    resolveDuplicateOverwriteCleanup(plan, options, (reason) => new InstallWriteError("content_not_written", reason));
   try {
-    const fresh = await capture(host, plan.scopeWorldbooks);
-    if (plan.intent.action !== "migrate") verifyRuleScope(host, effectiveCleanup.regexRows, plan.regex, fresh);
-    const signature = (s: Snapshot) => stable({ ...s, globalRegexIds: undefined, books: [...s.books] });
-    if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
-    return fresh;
+    if (host.character() !== reviewed.snapshot.character) throw new Error("当前角色卡已切换，请重新预览");
+    const fresh = await refresh();
+    const previous = cleanupFor(reviewed);
+    if (reviewed.intent.action !== "migrate")
+      verifyRuleScope(host, previous.effectiveCleanup.regexRows, reviewed.regex, fresh.snapshot);
+    const cleanup = cleanupFor(fresh);
+    if (reviewedOperation(reviewed, previous.effectiveCleanup) !== reviewedOperation(fresh, cleanup.effectiveCleanup)) {
+      throw new Error("本次要改动的内容或归属已变化，请重新预览，核对具体条目后决定是否继续");
+    }
+    // Optional conflict closures have their own fingerprints and original
+    // selection. Never replace a player's selected target with a newly found one.
+    return { plan: { ...fresh, conflictPlanState: reviewed.conflictPlanState }, ...cleanup };
   } catch (error) {
-    throw new InstallWriteError("content_not_written", error);
+    throw error instanceof InstallWriteError ? error : new InstallWriteError("content_not_written", error);
   }
 }
 
@@ -555,12 +684,20 @@ const POST_WRITE_SCAN_SLICE_MS = 50;
 
 export async function applyPlan(
   host: InstallHost,
-  plan: Plan,
+  reviewed: Plan,
+  refresh: () => Promise<Plan>,
   checkCancelled: () => void,
   scan: (worldbooks: string[], discoverOptions?: DiscoverOptions) => Promise<InstallScan>,
   comparisons: Map<string, SessionComparison>,
   confirmOptions?: InstallConfirmOptions,
 ): Promise<InstallCompletion> {
+  const { plan, effectiveCleanup, optedInRowCount, optedInWorldbookOwners } = await reconfirmPlan(
+    host,
+    reviewed,
+    refresh,
+    confirmOptions,
+  );
+  const fresh = plan.snapshot;
   const finishWithConflicts = async (baseScan: InstallScan, scopeForRescan: string[]): Promise<InstallCompletion> => {
     const { report, modifiedBooks, modifiedRegex } = await executePostInstallConflictDisables(
       host,
@@ -584,13 +721,7 @@ export async function applyPlan(
       ...(report ? { conflictReport: report } : {}),
     };
   };
-  const { effectiveCleanup, optedInRowCount, optedInWorldbookOwners } = resolveDuplicateOverwriteCleanup(
-    plan,
-    confirmOptions,
-    (message) => new InstallWriteError("content_not_written", message),
-  );
-  const fresh = await confirmSnapshot(host, plan, effectiveCleanup);
-  const { old, intent, result, book, regex } = plan;
+  const { old, intent, result, regex } = plan;
   const target = result.target.worldbook;
 
   const checkContext = (reject?: (message: string) => never) => {
@@ -633,7 +764,13 @@ export async function applyPlan(
     checkContext();
     checkCancelled();
     // An unchanged cache is not proof of a prior successful disk write.
-    const { moving, touched } = await preflightChanges(host, plan, fresh, effectiveCleanup);
+    const { moving, touched, scopedReviews } = await preflightChanges(
+      host,
+      plan,
+      fresh,
+      effectiveCleanup,
+      optedInWorldbookOwners,
+    );
     checkContext();
     checkCancelled();
     if (alreadyApplied(plan, fresh, optedInRowCount)) {
@@ -656,6 +793,31 @@ export async function applyPlan(
       // TH performs GET -> updater -> unconditional replace; external edits after the
       // updater and before persistence cannot be prevented by this API. Re-read detects
       // divergent saved results but cannot recover an already overwritten external edit.
+      const applyReviewedAppend = async (name: string, before: Row[], desired: Row[]) => {
+        const reviewed = scopedReviews.get(name);
+        if (reviewed === undefined) return false;
+        const append = host.applyScopedBook;
+        if (!append) throw new Error("世界书操作方式已变化，请重新预览");
+        const beforeScopedWrite = hostMayHaveWritten;
+        hostMayHaveWritten = true;
+        try {
+          // A true result is a verified native receipt, not an invitation to
+          // retry or re-compare the whole book after the adapter commits it.
+          if (
+            await append(name, before, desired, reviewed, () => {
+              checkContext();
+              checkCancelled();
+            })
+          )
+            return true;
+          hostMayHaveWritten = beforeScopedWrite;
+        } catch (error) {
+          if (error instanceof HostAppendCancelled) hostMayHaveWritten = beforeScopedWrite;
+          throw error;
+        }
+        // Applicability changed without a write; do not switch writers.
+        throw new Error("世界书操作方式已变化，请重新预览");
+      };
       const applyBooks = async () => {
         let savedDestination: string | undefined;
         for (const name of touched) {
@@ -665,16 +827,13 @@ export async function applyPlan(
           checkContext();
           checkCancelled();
           const before = fresh.books.get(name) ?? [];
-          const desired = pruneRemovedCrossProjectIndices(
-            plannedBookRows(fresh, old, intent, target, book, name, before, effectiveCleanup),
-            name === target,
-            optedInWorldbookOwners,
-          );
+          const desired = proposedBookRows(plan, fresh, name, effectiveCleanup, optedInWorldbookOwners);
           if (
             unchangedBookUpdate(plan, name, effectiveCleanup, optedInWorldbookOwners) ||
             stable(before) === stable(desired)
           )
             continue;
+          if (await applyReviewedAppend(name, before, desired)) continue;
           let lostReceipt = false;
           try {
             await writeHost(() =>
