@@ -584,17 +584,24 @@ export async function confirmSavedFields(
   );
 }
 
-export async function confirmSavedBookAppend(name: string, differences: AppendDifference[], operation?: "toggle") {
-  const action = operation === "toggle" ? "切换状态" : "安装";
+export async function confirmSavedBookAppend(
+  name: string,
+  differences: AppendDifference[],
+  operation?: "toggle" | "conflict-disable",
+) {
+  const action = operation === "conflict-disable" ? "关闭已选冲突条目" : operation === "toggle" ? "切换状态" : "安装";
   try {
     return await confirmSavedFields(`世界书「${name}」`, differences, action, {
-      explanation: `按已保存版${action}将舍弃下列当前编辑差异；取消会保留现状，可先在酒馆核对和保存。`,
+      explanation:
+        operation === "conflict-disable"
+          ? "作品已安装。关闭所选条目需要保存这本世界书；按已保存版关闭将舍弃下列当前编辑差异。取消仅跳过冲突关闭，可先在酒馆核对和保存。"
+          : `按已保存版${action}将舍弃下列当前编辑差异；取消会保留现状，可先在酒馆核对和保存。`,
       button: `按已保存版${action}`,
     });
   } catch (error) {
     if (!(error instanceof HostFieldReviewUnavailable)) throw error;
     throw new HostAppendCancelled(
-      `当前酒馆无法完整显示本次世界书差异，${operation === "toggle" ? "未切换状态" : "作品未写入"}。请保留现场，先在酒馆核对并保存，再重试${action}。`,
+      `当前酒馆无法完整显示本次世界书差异，${operation === "conflict-disable" ? "作品已安装，未关闭冲突条目" : operation === "toggle" ? "未切换状态" : "作品未写入"}。请保留现场，先在酒馆核对并保存，再重试${action}。`,
     );
   }
 }

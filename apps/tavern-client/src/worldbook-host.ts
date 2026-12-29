@@ -3,10 +3,21 @@ import type {
   WorldbookToggleSkippedItem,
   WorldbookToggleUpdatedItem,
 } from "@workshop/contracts/worldbook-manager";
-import { copy, identity, type Row, stable } from "./install-model.js";
+import { copy, identity, type Row, type ScopedConflictDisable, stable } from "./install-model.js";
 import { projectBookEvidence } from "./project-ownership.js";
-import { type AppendDifference, appendOnlyChange, isNativeBook, planNativeAppend } from "./worldbook-append.js";
-import { planNativeToggles, verifyNativeToggles } from "./worldbook-toggle.js";
+import {
+  type AppendDifference,
+  appendOnlyChange,
+  isNativeBook,
+  type NativeBook,
+  planNativeAppend,
+} from "./worldbook-append.js";
+import {
+  planNativeToggles,
+  sameSelectedRawRow,
+  selectedRawBodyMatches,
+  verifyNativeToggles,
+} from "./worldbook-toggle.js";
 
 export interface WorldbookFlushContext {
   getRequestHeaders?: () => HeadersInit;
@@ -123,7 +134,11 @@ export type ScopedBookToggle = (
 export function scopedWorldbookWrites(options: {
   context: () => WorldbookFlushContext | null | undefined;
   request: typeof fetch;
-  confirm: (name: string, differences: AppendDifference[], operation?: "toggle") => Promise<boolean>;
+  confirm: (
+    name: string,
+    differences: AppendDifference[],
+    operation?: "toggle" | "conflict-disable",
+  ) => Promise<boolean>;
 }) {
   const nativeContext = (): NativeContext | null => {
     const context = options.context();
@@ -146,6 +161,54 @@ export function scopedWorldbookWrites(options: {
     }
     return plan.token;
   }
+  async function executeToggles(
+    name: string,
+    context: NativeContext,
+    current: NativeBook,
+    saved: NativeBook,
+    plan: ReturnType<typeof planNativeToggles>,
+    checkOperation?: () => void,
+    strictConflict = false,
+  ) {
+    const verifySelected = async (durable: typeof saved) => {
+      if (!plan.updated.length) return;
+      const latest = await context.loadWorldInfo(name);
+      checkOperation?.();
+      if (
+        !isNativeBook(latest) ||
+        !verifyNativeToggles(latest, plan.target, plan.updated, strictConflict) ||
+        !verifyNativeToggles(durable, plan.target, plan.updated, strictConflict)
+      ) {
+        throw new Error("所选条目的当前与已保存开关未能一致核实，请重新扫描核对。");
+      }
+    };
+    if (!plan.needsSave) {
+      await verifySelected(saved);
+      return { updated: plan.updated, skipped: plan.skipped, saved: false, changedUids: plan.changedUids };
+    }
+    const action = strictConflict ? "关闭冲突条目" : "切换状态";
+    if (
+      plan.conflicts.length &&
+      !(await options.confirm(name, plan.conflicts, strictConflict ? "conflict-disable" : "toggle"))
+    ) {
+      throw new HostAppendCancelled(
+        strictConflict
+          ? "作品已安装；已取消关闭冲突条目，该世界书当前编辑和已保存内容均未被更改。"
+          : "已取消切换状态，当前编辑和已保存内容均未被更改。",
+      );
+    }
+    if (
+      stable(saved) !== stable(await readSavedBook(name, context, options.request)) ||
+      stable(current) !== stable(await context.loadWorldInfo(name))
+    ) {
+      throw new HostAppendCancelled(`核对期间世界书再次变化，未${action}，请刷新后重试。`);
+    }
+    checkOperation?.();
+    await context.saveWorldInfo(name, plan.target, true);
+    await verifySelected(await readSavedBook(name, context, options.request));
+    context.reloadWorldInfoEditor(name);
+    return { updated: plan.updated, skipped: plan.skipped, saved: true, changedUids: plan.changedUids };
+  }
   const toggleScopedBook: ScopedBookToggle = async (name, changes, checkOperation) => {
     const context = nativeContext();
     if (!context) return null;
@@ -153,40 +216,44 @@ export function scopedWorldbookWrites(options: {
     const current = copy(await context.loadWorldInfo(name));
     const saved = await readSavedBook(name, context, options.request);
     if (!isNativeBook(current)) throw new Error("无法读取世界书原始条目，请重新加载");
-    const plan = planNativeToggles(name, changes, current, saved);
-    const verifySelected = async (durable: typeof saved) => {
-      if (!plan.updated.length) return;
-      const latest = await context.loadWorldInfo(name);
-      checkOperation?.();
-      if (
-        !isNativeBook(latest) ||
-        !verifyNativeToggles(latest, plan.target, plan.updated) ||
-        !verifyNativeToggles(durable, plan.target, plan.updated)
-      ) {
-        throw new Error("所选条目的当前与已保存开关未能一致核实，请重新扫描核对。");
-      }
-    };
-    if (!plan.needsSave) {
-      await verifySelected(saved);
-      return { updated: plan.updated, skipped: plan.skipped, saved: false };
-    }
-    if (plan.conflicts.length && !(await options.confirm(name, plan.conflicts, "toggle"))) {
-      throw new HostAppendCancelled("已取消切换状态，当前编辑和已保存内容均未被更改。");
-    }
-    if (
-      stable(saved) !== stable(await readSavedBook(name, context, options.request)) ||
-      stable(current) !== stable(await context.loadWorldInfo(name))
-    ) {
-      throw new HostAppendCancelled("核对期间世界书再次变化，未切换状态，请刷新后重试。");
-    }
+    return executeToggles(
+      name,
+      context,
+      current,
+      saved,
+      planNativeToggles(name, changes, current, saved),
+      checkOperation,
+    );
+  };
+  const disableScopedBookConflicts: ScopedConflictDisable = async (name, readRows, select, checkOperation) => {
+    const context = nativeContext();
+    if (!context) return null;
     checkOperation?.();
-    await context.saveWorldInfo(name, plan.target, true);
-    await verifySelected(await readSavedBook(name, context, options.request));
-    context.reloadWorldInfoEditor(name);
-    return { updated: plan.updated, skipped: plan.skipped, saved: true };
+    const before = copy(await context.loadWorldInfo(name));
+    const rows = await readRows();
+    const changes = select(rows).map((change) => ({ ...change, enabled: false }));
+    const current = copy(await context.loadWorldInfo(name));
+    if (!isNativeBook(before) || !isNativeBook(current)) throw new Error("无法读取世界书原始条目，请重新加载");
+    const stableChanges = changes.filter(
+      (change) => sameSelectedRawRow(before, current, change.uid) && selectedRawBodyMatches(current, rows, change.uid),
+    );
+    const skipped = changes
+      .filter((change) => !stableChanges.includes(change))
+      .map((change) => ({
+        bookName: name,
+        uid: change.uid,
+        expectedName: change.expectedName,
+        reason: "选中条目在核对原卡内容期间已变化，未自动关闭。",
+      }));
+    if (!stableChanges.length) return { updated: [], skipped, saved: false, changedUids: new Set<number>() };
+    const saved = await readSavedBook(name, context, options.request);
+    const plan = planNativeToggles(name, stableChanges, current, saved, true);
+    plan.skipped.unshift(...skipped);
+    return executeToggles(name, context, current, saved, plan, checkOperation, true);
   };
   return {
     toggleScopedBook,
+    disableScopedBookConflicts,
     async preflightScopedBook(name: string, before: Row[], after: Row[]) {
       const context = nativeContext();
       if (!context) return null;

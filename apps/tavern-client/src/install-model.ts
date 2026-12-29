@@ -5,6 +5,11 @@ import type {
   InstallPreview,
   InstallScan,
 } from "@workshop/contracts/install";
+import type {
+  WorldbookToggleChange,
+  WorldbookToggleSkippedItem,
+  WorldbookToggleUpdatedItem,
+} from "@workshop/contracts/worldbook-manager";
 import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import type { ConflictPlanState } from "./conflict-disable.js";
@@ -211,6 +216,18 @@ export function isRow(value: unknown): value is Row {
 // including when the reviewed visible value already looks correct.
 export type ScopedRegexOptions = { enabledIds?: readonly string[]; substituteIds?: readonly string[] };
 
+export type ScopedConflictDisable = (
+  name: string,
+  readRows: () => Promise<Row[]>,
+  select: (rows: Row[]) => WorldbookToggleChange[],
+  checkOperation?: () => void,
+) => Promise<{
+  updated: WorldbookToggleUpdatedItem[];
+  skipped: WorldbookToggleSkippedItem[];
+  saved: boolean;
+  changedUids: ReadonlySet<number>;
+} | null>;
+
 export interface InstallHost {
   character(): string | null;
   names(): string[];
@@ -243,6 +260,7 @@ export interface InstallHost {
   ): Promise<boolean>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
+  disableScopedBookConflicts?: ScopedConflictDisable;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
   preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<string | undefined>;
   verifyStoredOpening?(projectId: string, expected: unknown): Promise<void>;
