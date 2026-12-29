@@ -19,7 +19,6 @@ function makeHarness(options = {}) {
     packs: { start: { user: { custom: true }, external: {} } },
     records: {},
     bindings: { primary: "A", additional: [] },
-    editorField: null,
   };
   const nextUuid = () => {
     const n = (++seq).toString(16).padStart(12, "0");
@@ -72,7 +71,6 @@ function makeHarness(options = {}) {
             avatar: state.character,
             data: { extensions: { regex_scripts: state.rawRegex ?? state.regex.map(rawRegex) } },
           }),
-        editor: () => state.editorField,
       }
     : undefined;
 
