@@ -207,6 +207,10 @@ export function isRow(value: unknown): value is Row {
   }
   return true;
 }
+// A manager toggle and an author-specified macro mode are explicit requirements,
+// including when the reviewed visible value already looks correct.
+export type ScopedRegexOptions = { enabledIds?: readonly string[]; substituteIds?: readonly string[] };
+
 export interface InstallHost {
   character(): string | null;
   names(): string[];
@@ -218,6 +222,14 @@ export interface InstallHost {
   regex(): Row[];
   regexSubstitutions?(character: string): Record<string, number> | undefined;
   preflightRegex?(before: Row[], after: Row[]): Promise<void>;
+  preflightScopedRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<string | null>;
+  applyScopedRegex?(
+    before: Row[],
+    after: Row[],
+    reviewed: string,
+    checkContext?: () => void,
+    options?: ScopedRegexOptions,
+  ): Promise<boolean>;
   globalRegexIds?(): string[];
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
   packs?(): Partial<Record<PackKind, unknown>>;

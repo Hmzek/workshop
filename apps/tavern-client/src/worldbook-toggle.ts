@@ -33,50 +33,65 @@ export function planNativeToggles(
   name: string,
   changes: readonly WorldbookToggleChange[],
   current: NativeBook,
-  saved: NativeBook,
+  saved?: NativeBook,
 ) {
-  const target = copy(saved);
+  // Without an independently read saved book, the legacy manager must verify
+  // the entire cache against disk before and after writing this plan.
+  const singleSnapshot = saved === undefined;
+  const target = copy(saved ?? current);
   const updated: WorldbookToggleUpdatedItem[] = [],
     skipped: WorldbookToggleSkippedItem[] = [];
   const keys = new Set<string>();
   let needsSave = false;
+  // Old native hosts historically use truthiness for disable; preserve
+  // this behavior rather than imposing the newer two-sided bool proof.
+  const readDisabled = singleSnapshot ? (row: Row) => Boolean(row.disable) : disabled;
   for (const change of changes) {
     const live = findNativeEntry(current.entries, change.uid),
-      disk = findNativeEntry(saved.entries, change.uid);
+      disk = saved ? findNativeEntry(saved.entries, change.uid) : live;
     const skip = (reason: string) =>
       skipped.push({ bookName: name, uid: change.uid, expectedName: change.expectedName, reason });
     if (live.status !== "found" || disk.status !== "found") {
       skip(
         live.status === "ambiguous" || disk.status === "ambiguous"
           ? "存在重复 UID，无法安全切换"
-          : "当前或已保存世界书中缺少该条目",
+          : singleSnapshot
+            ? "条目不存在"
+            : "当前或已保存世界书中缺少该条目",
       );
       continue;
     }
-    if (!sameTarget(live.entry, disk.entry, change.expectedName)) {
-      skip("当前或已保存条目的名称或归属已变化，请重新核对");
+    const actualName = readWorldbookRowName(live.entry);
+    if (
+      singleSnapshot ? actualName !== change.expectedName : !sameTarget(live.entry, disk.entry, change.expectedName)
+    ) {
+      skip(
+        singleSnapshot ? `条目名称已变化（当前为「${actualName}」）` : "当前或已保存条目的名称或归属已变化，请重新核对",
+      );
       continue;
     }
-    if (isInternalWorkshopSystemRow(live.entry) || isInternalWorkshopSystemRow(disk.entry)) {
+    if (isInternalWorkshopSystemRow(live.entry) || (saved && isInternalWorkshopSystemRow(disk.entry))) {
       skip("工坊内部系统条目不允许切换");
       continue;
     }
-    if (disabled(live.entry) === null || disabled(disk.entry) === null) {
+    const liveDisabled = readDisabled(live.entry),
+      diskDisabled = saved ? readDisabled(disk.entry) : liveDisabled;
+    if (liveDisabled === null || diskDisabled === null) {
       skip("该条目的启用状态无法核实");
       continue;
     }
     const desired = !change.enabled;
-    needsSave ||= disabled(live.entry) !== desired || disabled(disk.entry) !== desired;
-    if (disabled(disk.entry) !== desired) target.entries[disk.key]!.disable = desired;
-    keys.add(disk.key);
-    updated.push({ bookName: name, uid: change.uid, name: change.expectedName, enabled: change.enabled });
+    needsSave ||= liveDisabled !== desired || diskDisabled !== desired;
+    if (diskDisabled !== desired) target.entries[disk.key]!.disable = desired;
+    if (saved) keys.add(disk.key);
+    updated.push({ bookName: name, uid: change.uid, name: actualName, enabled: change.enabled });
   }
   return {
     target,
     updated,
     skipped,
     needsSave,
-    conflicts: needsSave ? nativeBookDifferences(name, current, saved, target, keys) : [],
+    conflicts: needsSave && saved ? nativeBookDifferences(name, current, saved, target, keys) : [],
   };
 }
 

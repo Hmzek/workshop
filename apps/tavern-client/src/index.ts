@@ -401,6 +401,7 @@ const installationHost: InstallHost = {
     (updater, options) => updateTavernRegexesWith(updater, options),
     {
       context: getSillyTavernContext,
+      confirm: (subject, differences) => confirmSavedFields(subject, differences, "保存正则"),
       request: (url, init) => hostWindow().fetch(url, init),
     },
   ),

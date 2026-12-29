@@ -111,6 +111,7 @@ function nativeHost() {
     disk: structuredClone(data),
     writes: [],
     fallback: 0,
+    reviews: [],
   };
   const context = () => ({
     characterId: 0,
@@ -141,7 +142,14 @@ function nativeHost() {
       state.fallback++;
       throw Error("unexpected whole card save");
     },
-    { context, request },
+    {
+      context,
+      request,
+      confirm: async (_subject, diffs) => {
+        state.reviews.push(structuredClone(diffs));
+        return state.approve ?? true;
+      },
+    },
   );
   return { host, state, special };
 }
@@ -284,11 +292,11 @@ test("native host owns card and editor mirrors; installation preserves raw field
   );
 
   // Partial removal of duplicate ID is still rejected as ambiguous.
-  await assert.rejects(host.preflightRegex(state.visible, [dupRow, keepRow, missingIdRow]), /正则编号缺失或重复/);
+  await assert.rejects(host.preflightRegex(state.visible, [dupRow, keepRow, missingIdRow]), /正则编号缺失[、或]重复/);
   // Removing a missing-ID row is still rejected as ambiguous.
   await assert.rejects(
     host.preflightRegex(state.visible, [dupRow, structuredClone(dupRow), keepRow]),
-    /正则编号缺失或重复/,
+    /正则编号缺失[、或]重复/,
   );
 
   // Removing ALL copies of a duplicated target ID and adding a new rule with substituteRegex=1 succeeds and syncs mirrors.
@@ -312,4 +320,136 @@ test("native host owns card and editor mirrors; installation preserves raw field
   // The host-maintained mirrors reflect persistence without Workshop reloading the card.
   assert.deepEqual(JSON.parse(editorField.value).data.extensions.regex_scripts, state.disk.extensions.regex_scripts);
   assert.deepEqual(JSON.parse(state.cardJsonData).data.extensions.regex_scripts, state.disk.extensions.regex_scripts);
+});
+
+test("scoped native write preserves current non-selected enabled bit only after explicit final-value review", async () => {
+  const { host, state } = nativeHost();
+  const before = structuredClone(state.visible),
+    after = [{ ...before[0], replace_string: "new" }];
+  const token = await host.preflightScopedRegex(before, after);
+  state.raw.extensions.regex_scripts[0].disabled = true;
+  state.visible[0].enabled = false;
+  await host.applyScopedRegex(before, after, token);
+  assert.equal(state.reviews.length, 1);
+  assert.ok(
+    state.reviews[0].some(
+      (d) =>
+        d.field === "规则状态" &&
+        d.display?.current === "已停用" &&
+        d.display?.saved === "已启用" &&
+        d.display?.result === "已停用" &&
+        d.current === true &&
+        d.saved === false &&
+        d.result === true,
+    ),
+  );
+  assert.equal(state.disk.extensions.regex_scripts[0].disabled, true);
+  assert.equal(state.disk.extensions.regex_scripts[0].replaceString, "new");
+  assert.equal(state.writes.length, 1);
+});
+
+test("scope writer cannot reuse older consent after actual review evidence changes, or retry lost acknowledgements", async () => {
+  const { host, state } = nativeHost();
+  const b = structuredClone(state.visible),
+    a = [{ ...b[0], replace_string: "new" }];
+  state.raw.extensions.regex_scripts[0].replaceString = "first unsaved edit";
+  const token = await host.preflightScopedRegex(b, a);
+  state.raw.extensions.regex_scripts[0].replaceString = "second unsaved edit";
+  state.approve = false;
+  await assert.rejects(host.applyScopedRegex(b, a, token), /取消正则/);
+  assert.equal(state.writes.length, 0);
+  assert.equal(state.reviews.length, 2);
+  state.approve = true;
+  state.lost = true;
+  await host.applyScopedRegex(b, a, token);
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.disk.extensions.regex_scripts[0].replaceString, "new");
+});
+
+test("scoped native dropped write never returns a successful receipt or replays the array replacement", async () => {
+  const { host, state } = nativeHost();
+  const b = structuredClone(state.visible),
+    a = [{ ...b[0], replace_string: "new" }];
+  const token = await host.preflightScopedRegex(b, a);
+  state.drop = true;
+  await assert.rejects(host.applyScopedRegex(b, a, token), /保存结果/);
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.fallback, 0);
+  assert.equal(state.disk.extensions.regex_scripts[0].replaceString, "b");
+});
+
+test("new duplicate selected rule or a disk-only colliding new ID blocks before native array write", async () => {
+  for (const duplicate of [true, false]) {
+    const { host, state, special } = nativeHost();
+    const b = structuredClone(state.visible);
+    const a = duplicate ? [{ ...b[0], replace_string: "new" }] : [...b, { ...b[0], id: "new" }];
+    const token = await host.preflightScopedRegex(b, a);
+    state.disk.extensions.regex_scripts.push({ ...special, id: duplicate ? "player" : "new" });
+    await assert.rejects(host.applyScopedRegex(b, a, token), /编号缺失、重复或所选规则归属/);
+    assert.equal(state.writes.length, 0);
+  }
+});
+
+test("a selected id reassigned to a differently named rule after review is not silently modified", async () => {
+  const { host, state } = nativeHost();
+  const before = structuredClone(state.visible),
+    after = [{ ...before[0], enabled: false }];
+  const token = await host.preflightScopedRegex(before, after);
+  state.raw.extensions.regex_scripts[0].scriptName = "foreign rule";
+  state.disk.extensions.regex_scripts[0].scriptName = "foreign rule";
+  await assert.rejects(host.applyScopedRegex(before, after, token), /所选规则归属已改变/);
+  assert.equal(state.writes.length, 0);
+});
+
+test("strict existing native caller retains exact list ordering and complete preflight disk proof after sharing row planner", async () => {
+  const { host, state, special } = nativeHost();
+  const second = regex({ id: "other", script_name: "其他", enabled: true, find_regex: "q", replace_string: "old" });
+  state.visible.push(second);
+  state.raw.extensions.regex_scripts.push(rawRegex(second));
+  state.disk.extensions.regex_scripts.push(rawRegex(second));
+  const before = structuredClone(state.visible);
+  const after = [{ ...second, replace_string: "new" }, before[0]];
+  await host.preflightRegex(before, after);
+  assert.equal(state.writes.length, 0);
+  state.disk.extensions.regex_scripts[0].external.custom = 99;
+  await assert.rejects(host.preflightRegex(before, after), /已保存的正则已改变/);
+  state.disk.extensions.regex_scripts[0].external.custom = 42;
+  await host.updateRegex(() => after);
+  assert.deepEqual(
+    state.disk.extensions.regex_scripts.map((r) => r.id),
+    ["other", "player"],
+  );
+  assert.equal(state.disk.extensions.regex_scripts[0].replaceString, "new");
+  assert.deepEqual(state.disk.extensions.regex_scripts[1], special);
+});
+
+test("legacy absent disabled means enabled and absent raw macro means default; verified no-op does not touch unrelated dirty rules", async () => {
+  const { host, state } = nativeHost();
+  delete state.raw.extensions.regex_scripts[0].disabled;
+  delete state.disk.extensions.regex_scripts[0].disabled;
+  delete state.raw.extensions.regex_scripts[0].substituteRegex;
+  delete state.disk.extensions.regex_scripts[0].substituteRegex;
+  const other = regex({ id: "other", script_name: "无关", enabled: true, find_regex: "q", replace_string: "saved" });
+  state.visible.push(other);
+  state.raw.extensions.regex_scripts.push({ ...rawRegex(other), replaceString: "dirty" });
+  state.disk.extensions.regex_scripts.push(rawRegex(other));
+  state.visible[1].replace_string = "dirty";
+  const before = structuredClone(state.visible),
+    after = [{ ...before[0], substitute_regex: 0 }, before[1]];
+  const force = { enabledIds: ["player"], substituteIds: ["player"] };
+  const nativeHasOwn = Object.hasOwn;
+  try {
+    // Simulate the actual missing built-in in pre-Chrome93 WebViews.
+    Object.hasOwn = undefined;
+    const token = await host.preflightScopedRegex(before, after, force);
+    assert.equal(token, "");
+    await host.applyScopedRegex(before, after, token, undefined, force);
+  } finally {
+    Object.hasOwn = nativeHasOwn;
+  }
+  assert.equal(state.writes.length, 0);
+  assert.equal(state.reviews.length, 0);
+  assert.equal(Object.hasOwn(state.disk.extensions.regex_scripts[0], "disabled"), false);
+  assert.equal(Object.hasOwn(state.disk.extensions.regex_scripts[0], "substituteRegex"), false);
+  assert.equal(state.raw.extensions.regex_scripts[1].replaceString, "dirty");
 });

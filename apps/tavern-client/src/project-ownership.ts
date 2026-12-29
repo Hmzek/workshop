@@ -313,6 +313,7 @@ export function cleanLegacyRegexManifestRows(
   character: string | null,
   old: Group | null | undefined,
   cleanup?: CleanupTargets,
+  reviewedClaim?: (uid: unknown, claim: unknown) => void,
 ): { rows: Row[]; changed: boolean } {
   if (!character || !cleanup?.manifestProjectId || !cleanup.regexRows.length) return { rows, changed: false };
   const selectedIds = new Set(cleanup.regexRows.map((rule) => rule.id));
@@ -360,6 +361,10 @@ export function cleanLegacyRegexManifestRows(
     if (remaining.length === manifest.projects.length) {
       next.push(row);
       continue;
+    }
+    if (reviewedClaim) {
+      const kept = new Set(remaining);
+      for (const claim of manifest.projects) if (!kept.has(claim)) reviewedClaim(row.uid, claim);
     }
     changed = true;
     if (remaining.length > 0) {

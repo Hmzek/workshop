@@ -522,6 +522,8 @@ export type HostFieldDifference = {
   result: unknown;
   currentLabel?: string;
   savedLabel?: string;
+  // Keep the raw evidence for the consent token; render a separate user-readable value when available.
+  display?: { current?: string; saved?: string; result?: string };
 };
 export class HostFieldReviewUnavailable extends Error {}
 
@@ -544,7 +546,7 @@ export async function confirmSavedFields(
     differences
       .map(
         (d) =>
-          `\n\n${d.item} · ${d.field}\n${d.currentLabel ?? "当前显示"}：${value(d.current)}\n${d.savedLabel ?? "已经保存"}：${value(d.saved)}\n${action}后：${value(d.result)}`,
+          `\n\n${d.item} · ${d.field}\n${d.currentLabel ?? "当前显示"}：${d.display?.current ?? value(d.current)}\n${d.savedLabel ?? "已经保存"}：${d.display?.saved ?? value(d.saved)}\n${action}后：${d.display?.result ?? value(d.result)}`,
       )
       .join("");
   const host = (
