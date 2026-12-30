@@ -108,6 +108,11 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false, c
           source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result: ${JSON.stringify(preview)} }, origin);
         } else if (data.type === "cw:cancel-install") {
           source.postMessage({ type: "cw:cancel-install-result", requestId: data.requestId, ok: true, result: { cancelled: true } }, origin);
+        } else if (data.type === "cw:confirm-install") {
+          window.rejectInstall = () => source.postMessage({
+            type: "cw:confirm-install-result", requestId: data.requestId, ok: false,
+            writeOutcome: "content_not_written", message: "测试世界书已变化"
+          }, origin);
         }
       });
     </script>
@@ -394,6 +399,19 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
           const messages = await page.evaluate(() => window.installRequests);
           assert(messages.filter((message) => message === "cw:cancel-install").length === 1, "cancel releases preview");
           assert(!messages.includes("cw:confirm-install"), "no uninstall write occurs during preview or cancel");
+
+          await openPreview.click();
+          await confirm.click();
+          await page.waitForFunction(() => typeof window.rejectInstall === "function");
+          const progress = dialog.getByRole("status", { name: "操作进度" });
+          assert(await canPointAt(progress), "pending feedback stays visible with a long preview");
+          assert(await body.evaluate((node) => node.scrollTop === 0), "confirmation preserves the reading position");
+          await page.evaluate(() => window.rejectInstall());
+          assert(await canPointAt(dialog.getByRole("alert")), "failure is visible without scrolling");
+          const details = dialog.getByRole("button", { name: "查看详情" });
+          assert(await canPointAt(details), "the failure offers a reachable link to its cause");
+          await details.click();
+          await waitUntilShown(dialog.getByText(/测试世界书已变化/));
         } finally {
           await closePage(page);
         }
@@ -443,7 +461,24 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
         assert(!(await copy.innerText()).includes("旅人"), "a pure book does not offer a card destination");
       }
       await screenshot(page, "installed-copies-touch");
+      const firstDownload = Promise.withResolvers();
+      await page.route(
+        (url) => url.pathname.endsWith(`/projects/${project.id}/acquisitions`),
+        async (route) => {
+          await firstDownload.promise;
+          await route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "下载暂不可用" } } });
+        },
+        { times: 1 },
+      );
       await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
+      try {
+        assert(await canPointAt(dialog.getByRole("status")), "the download is visible before the manifest arrives");
+      } finally {
+        firstDownload.resolve();
+      }
+      assert(await canPointAt(dialog.getByRole("alert")), "download failure is visible without scrolling");
+      assert(!(await page.evaluate(() => window.installRequests.includes("cw:preview-install"))), "no partial preview");
+      await dialog.getByRole("button", { name: "重新下载" }).click();
       const book = dialog.getByRole("combobox", { name: "目标世界书" });
       assert((await book.inputValue()) === "", "no book chosen on behalf of the player");
       assert(

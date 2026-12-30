@@ -1,5 +1,6 @@
 import type { InstallConflictSelection, InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain/conflict-detection";
+import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -302,8 +303,10 @@ function InstallSession({
     tokens: Set<string>;
   } | null>(null);
   const [completed, setCompleted] = useState<InstallCompletion | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<UserFacingError | null>(null);
+  const [pending, setPending] = useState<"preview" | "confirm" | "cancel" | null>(null);
+  const busy = pending !== null;
+  const [error, setError] = useState<(UserFacingError & { summary: string }) | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState<UncertainInstallError | null>(null);
   const showUninstallOverrideHint = useUninstallOverrideHint({ preview, intent, projectRequirements });
@@ -381,7 +384,7 @@ function InstallSession({
   async function prepare() {
     if (lock.current || installBlock) return;
     lock.current = true;
-    setBusy(true);
+    setPending("preview");
     setError(null);
     try {
       if (previewId.current) {
@@ -403,7 +406,8 @@ function InstallSession({
       );
       if (!active.current || !matchesInstallIntent(intent, next)) {
         await bridge.cancel(next.previewId);
-        if (active.current) setError({ message: "预览与所选操作不符，请重新扫描。", detail: null });
+        if (active.current)
+          setError({ summary: "预览不符，请重新扫描", message: "预览与所选操作不符，请重新扫描。", detail: null });
         return;
       }
       previewId.current = next.previewId;
@@ -412,10 +416,10 @@ function InstallSession({
       setDuplicateSelectionState({ previewId: next.previewId, tokens: new Set<string>() });
       setStale(false);
     } catch (reason) {
-      if (active.current) setError(formatUserErrorDetail(reason));
+      if (active.current) setError({ ...formatUserErrorDetail(reason), summary: "生成预览失败" });
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setPending(null);
     }
   }
   async function close() {
@@ -425,7 +429,7 @@ function InstallSession({
     }
     if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setPending("cancel");
     setError(null);
     try {
       if (previewId.current) await bridge.cancel(previewId.current);
@@ -434,17 +438,21 @@ function InstallSession({
     } catch (reason) {
       if (active.current) {
         const formatted = formatUserErrorDetail(reason);
-        setError({ message: `取消失败，本地内容尚未改动：${formatted.message}`, detail: formatted.detail });
+        setError({
+          summary: "取消失败，本地内容未改动",
+          message: `取消失败，本地内容尚未改动：${formatted.message}`,
+          detail: formatted.detail,
+        });
       }
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setPending(null);
     }
   }
   async function confirm() {
     if (!preview || stale || lock.current || installBlock) return;
     lock.current = true;
-    setBusy(true);
+    setPending("confirm");
     setError(null);
     const id = preview.previewId;
     const confirmOptions = toConfirmConflictOptions(preview, activeConflictSelection, activeDuplicateTokens);
@@ -466,13 +474,14 @@ function InstallSession({
         const formatted = formatUserErrorDetail(reason);
         const sep = /[。！？]$/.test(formatted.message) ? "" : "。";
         setError({
+          summary: `${label}失败，请重新预览`,
           message: `${formatted.message}${sep}此预览不可再次确认；请重新预览并核对当前状态。`,
           detail: formatted.detail,
         });
       }
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setPending(null);
     }
   }
   async function revise() {
@@ -482,19 +491,19 @@ function InstallSession({
     }
     if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setPending("cancel");
+    setError(null);
     try {
       if (previewId.current) await bridge.cancel(previewId.current);
       previewId.current = null;
       setPreview(null);
       setConflictSelectionState(null);
       setDuplicateSelectionState(null);
-      setError(null);
     } catch (reason) {
-      if (active.current) setError(formatUserErrorDetail(reason));
+      if (active.current) setError({ ...formatUserErrorDetail(reason), summary: "取消预览失败" });
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setPending(null);
     }
   }
 
@@ -652,12 +661,11 @@ function InstallSession({
               </p>
             ) : null}
             {error ? (
-              <div className={INSTALL_WARNING_CLASS} role="alert">
+              <div ref={errorRef} tabIndex={-1} className={INSTALL_WARNING_CLASS}>
                 <p className="m-0">{error.message}</p>
                 <DiagnosticDetails detail={error.detail} tone="warning" />
               </div>
             ) : null}
-            {busy ? <p role="status">正在处理中，请勿关闭酒馆或切换角色卡…</p> : null}
           </>
         )}
       </DialogBody>
@@ -682,6 +690,39 @@ function InstallSession({
           </>
         ) : (
           <>
+            {pending ? (
+              <div
+                role="status"
+                aria-label="操作进度"
+                className="mr-auto flex items-center gap-2 text-sm font-medium text-warning max-sm:order-last"
+              >
+                <LoaderCircle aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />
+                {pending === "confirm"
+                  ? `正在${label}，请勿关闭酒馆或切换角色卡…`
+                  : pending === "preview"
+                    ? "正在检查本地内容…"
+                    : "正在取消操作…"}
+              </div>
+            ) : error ? (
+              <div className="mr-auto flex flex-wrap items-center gap-2 text-sm text-danger max-sm:order-last">
+                <span role="alert" className="flex items-center gap-2 font-medium">
+                  <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+                  {error.summary}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-ink underline underline-offset-4"
+                  onClick={() => {
+                    errorRef.current?.focus({ preventScroll: true });
+                    errorRef.current?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  查看详情
+                </Button>
+              </div>
+            ) : null}
             <Button type="button" variant={decision.keepStyle} disabled={busy} onClick={() => void close()}>
               {decision.keep}
             </Button>
@@ -693,7 +734,7 @@ function InstallSession({
                 disabled={busy || stale || Boolean(installBlock)}
                 onClick={() => void confirm()}
               >
-                {decision.confirm}
+                {pending === "confirm" ? `${label}中…` : decision.confirm}
               </Button>
             ) : null}
           </>

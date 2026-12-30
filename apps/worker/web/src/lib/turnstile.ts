@@ -188,8 +188,10 @@ export async function prefetchTurnstileToken(): Promise<void> {
   }
 }
 
-export async function acquireTurnstileToken(forceInteractive = false): Promise<string | null> {
+export async function acquireTurnstileToken(forceInteractive = false, signal?: AbortSignal): Promise<string | null> {
+  signal?.throwIfAborted();
   const config = await loadTurnstileConfig();
+  signal?.throwIfAborted();
   if (!config.enabled || !config.siteKey) return null;
 
   if (!forceInteractive) {

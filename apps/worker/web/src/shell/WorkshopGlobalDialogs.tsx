@@ -43,6 +43,9 @@ const WorkshopMigrationGuideDialogContent = lazy(() =>
 const InstallDialogContent = lazy(() =>
   import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InstallDialogContent })),
 );
+const InstallDownloadContent = lazy(() =>
+  import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InstallDownloadContent })),
+);
 const InboxDialogContent = lazy(() =>
   import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InboxDialogContent })),
 );
@@ -330,6 +333,7 @@ export function WorkshopGlobalDialogs({
   installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
 }) {
   const faqOpen = helpDialog === "faq";
+  const downloading = installTarget && "progress" in installTarget;
   const migrationGuideOpen = helpDialog === "migration";
   const setFaqOpen = (open: boolean) => setHelpDialog(open ? "faq" : null);
   const setMigrationGuideOpen = (open: boolean) => setHelpDialog(open ? "migration" : null);
@@ -565,11 +569,11 @@ export function WorkshopGlobalDialogs({
         >
           <DialogContent
             ref={installContentRef}
-            mobileSheet
+            mobileSheet={!downloading}
             layout="stack"
             heightLimit="workflow"
             compactGutter
-            maxWidth="max-w-[960px]"
+            maxWidth={downloading ? "max-w-[480px]" : "max-w-[960px]"}
             onEscapeKeyDown={(event) => {
               if (installDialogControlRef.current.busy) event.preventDefault();
             }}
@@ -578,23 +582,34 @@ export function WorkshopGlobalDialogs({
             }}
           >
             <DeferredDialogBody title="安装向导" contentRef={installContentRef} onClose={() => setInstallTarget(null)}>
-              <InstallDialogContent
-                projectTitle={installTarget.title}
-                intent={installTarget.intent}
-                scan={context?.installationScan ?? null}
-                bridge={bridge}
-                projectRequirements={installTarget.requirements}
-                projectTitleMap={projectTitleMap}
-                installBlock={installBlock}
-                worldbooks={context?.worldbooks ?? null}
-                characterName={context?.characterName ?? null}
-                onCompleted={completeInstall}
-                onHostMutated={onHostMutated}
-                onOpenWorldbookManager={onOpenWorldbookManager}
-                onInspect={inspectInstall}
-                onClose={() => setInstallTarget(null)}
-                dialogControlRef={installDialogControlRef}
-              />
+              {downloading ? (
+                <InstallDownloadContent
+                  download={installTarget}
+                  installBlock={installBlock}
+                  onClose={() => setInstallTarget(null)}
+                  onRetry={() =>
+                    void prepareInstall(installTarget.project, installTarget.action, installTarget.instanceId)
+                  }
+                />
+              ) : (
+                <InstallDialogContent
+                  projectTitle={installTarget.title}
+                  intent={installTarget.intent}
+                  scan={context?.installationScan ?? null}
+                  bridge={bridge}
+                  projectRequirements={installTarget.requirements}
+                  projectTitleMap={projectTitleMap}
+                  installBlock={installBlock}
+                  worldbooks={context?.worldbooks ?? null}
+                  characterName={context?.characterName ?? null}
+                  onCompleted={completeInstall}
+                  onHostMutated={onHostMutated}
+                  onOpenWorldbookManager={onOpenWorldbookManager}
+                  onInspect={inspectInstall}
+                  onClose={() => setInstallTarget(null)}
+                  dialogControlRef={installDialogControlRef}
+                />
+              )}
             </DeferredDialogBody>
           </DialogContent>
         </Dialog>
