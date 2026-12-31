@@ -171,6 +171,22 @@ describe("installed token stats helpers", () => {
     expect(isInstanceAllDisabled(noEstimate.instance)).toBe(false);
   });
 
+  it("counts regex-only copies as disabled only when all their switches are known to be off", () => {
+    const regex = { entryCount: 0, regexCount: 2 };
+    const off = makeItem("off", { instance: { ...regex, enabledRegexCount: 0 } });
+    const items = [
+      off,
+      makeItem("active", { instance: { ...regex, enabledRegexCount: 1 } }),
+      makeItem("unknown", { instance: regex }),
+      makeItem("with-start", { instance: { ...regex, enabledRegexCount: 0, startCount: 1 } }),
+      makeItem("unmeasured-book", { instance: { regexCount: 2, enabledRegexCount: 0 } }),
+      makeItem("empty", { instance: { entryCount: 0, enabledRegexCount: 0 } }),
+    ];
+    expect(isInstanceAllDisabled(off.instance)).toBe(true);
+    expect(items.filter((item) => matchesInstalledFilter(item, "disabled"))).toEqual([off]);
+    expect(countInstalledFilters(items).disabled).toBe(1);
+  });
+
   it("preserves scope base/other token totals when mergeInstallationScan applies a partial update", () => {
     const baseEstimate = makeEstimate({ constantTokens: 900, constantCount: 5 });
     const instA = makeItem("a", {

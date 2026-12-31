@@ -84,10 +84,10 @@ export function estimateTotalCount(estimate: WorldbookTokenEstimateContract | nu
 }
 
 export function isInstanceAllDisabled(instance: InstallInstance): boolean {
-  const estimate = instance.tokenEstimate;
-  if (!estimate) return false;
   const activeRegexCount = instance.enabledRegexCount ?? instance.regexCount;
   if (activeRegexCount > 0 || (instance.startCount ?? 0) > 0) return false;
+  const estimate = instance.tokenEstimate;
+  if (!estimate) return instance.entryCount === 0 && instance.regexCount > 0;
   return estimate.disabledCount > 0 && estimate.constantCount === 0 && estimate.conditionalCount === 0;
 }
 
