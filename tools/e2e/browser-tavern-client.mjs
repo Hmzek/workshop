@@ -290,6 +290,9 @@ async function checkConflictRefresh({ page, site, api, mixedProject, note, detai
   const versions = [];
   await page.route(`https://site.test/api/v1/projects/${mixedProject.id}/acquisitions**`, (route) => {
     versions.push(new URL(route.request().url()).searchParams.get("versionId"));
+    if (versions.at(-1) === v3.publishedVersionId) {
+      return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "已下架" } } });
+    }
     const currentProject = versions.length <= 2 ? v2 : v3;
     return route.fulfill({
       status: 409,
@@ -311,7 +314,9 @@ async function checkConflictRefresh({ page, site, api, mixedProject, note, detai
   await refresh.click();
   await detail.getByText("v3", { exact: true }).first().waitFor();
   await install.click();
-  await refresh.waitFor();
+  await refresh.click();
+  await site.getByText("作品信息尚未更新，请稍后重试。", { exact: true }).waitFor();
+  assert.equal(await install.count(), 0, "a hidden successor cannot restore installation of a stale predecessor");
   assert.deepEqual(versions.slice(2), [v2.publishedVersionId, v3.publishedVersionId]);
 }
 

@@ -6,6 +6,7 @@ type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; erro
 
 export type ReleaseRefresh = {
   rejectedVersion: string;
+  rejectedUpdatedAt: string;
   currentProject?: ProjectDetail;
   retryAt: number;
 };
@@ -14,7 +15,7 @@ export function useReleaseRefresh() {
   const [releaseRefresh, setRefresh] = useState<{ session: number; byId: ReadonlyMap<string, ReleaseRefresh> }>();
   const recovery = releaseRefresh?.session === getSessionGeneration() ? releaseRefresh.byId : undefined;
   function rememberRelease(
-    project: Pick<ProjectDetail, "id" | "publishedVersionId">,
+    project: Pick<ProjectDetail, "id" | "publishedVersionId" | "updatedAt">,
     currentProject?: ProjectDetail,
     publicCacheSeconds = 180,
   ) {
@@ -30,7 +31,7 @@ export function useReleaseRefresh() {
     const retryAt = Date.now() + publicCacheSeconds * 1000;
     setRefresh((previous) => {
       const byId = new Map(previous?.session === session ? previous.byId : undefined);
-      byId.set(project.id, { rejectedVersion, retryAt, currentProject: live });
+      byId.set(project.id, { rejectedVersion, rejectedUpdatedAt: project.updatedAt, retryAt, currentProject: live });
       return { session, byId };
     });
     return live;
@@ -46,10 +47,15 @@ export function recoveredRelease<T extends Pick<ProjectDetail, "publishedVersion
   if (!refresh) return snapshot;
   const live = refresh.currentProject;
   // Only a new read after cache expiry can confirm that a hidden release is public again.
-  if (!live && readAt >= refresh.retryAt) return snapshot;
+  if (!live) {
+    if (readAt >= refresh.retryAt) return snapshot;
+    return snapshot.publishedVersionId !== refresh.rejectedVersion && snapshot.updatedAt > refresh.rejectedUpdatedAt
+      ? snapshot
+      : undefined;
+  }
   if (snapshot.publishedVersionId === refresh.rejectedVersion) return live;
   // Several publications can overtake a single shared cache entry.
-  return live && live.publishedVersionId !== snapshot.publishedVersionId && live.updatedAt >= snapshot.updatedAt
+  return live.publishedVersionId !== snapshot.publishedVersionId && live.updatedAt >= snapshot.updatedAt
     ? live
     : snapshot;
 }
