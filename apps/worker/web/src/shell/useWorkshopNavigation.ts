@@ -102,15 +102,23 @@ export function useWorkshopNavigation() {
     const header = headerRef.current;
     if (!header) return;
     let lastHeight = -1;
+    let frame = 0;
     const observer = new ResizeObserver((entries) => {
       const entryHeight = entries[0]?.borderBoxSize?.[0]?.blockSize;
       const nextHeight = Math.round(entryHeight ?? header.getBoundingClientRect().height);
       if (nextHeight === lastHeight) return;
       lastHeight = nextHeight;
-      header.parentElement?.style.setProperty("--header-height", `${nextHeight}px`);
+      // Resizing the sidebar can change the document height during observer delivery.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        header.parentElement?.style.setProperty("--header-height", `${nextHeight}px`);
+      });
     });
     observer.observe(header);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {

@@ -1,10 +1,51 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { closePage } from "./harness.mjs";
+import { closePage, tokens } from "./harness.mjs";
 
 const INTERVAL = 30 * 60_000;
 const projectsRoute = /\/api\/v1\/projects(?:\?.*)?$/;
 
-export async function checkCatalogueRefresh({ api, base, browser, check, observePage, screenshot }) {
+async function alignedHeaderHeight(page) {
+  await page.waitForFunction(() => {
+    const header = document.querySelector(".site-header").getBoundingClientRect();
+    const sidebar = document.querySelector("#workshop-sidebar").getBoundingClientRect();
+    return Math.abs(sidebar.top - header.bottom) < 1 && Math.abs(sidebar.bottom - innerHeight) < 1;
+  });
+  return page.getByRole("banner").evaluate((header) => header.offsetHeight);
+}
+
+async function checkHeaderResize({ browser, check, observePage, base }, routeHome, project) {
+  await check("signed-in desktop header unwraps and the sidebar follows without resize loops", async () => {
+    const wide = { width: 1800, height: 900 };
+    const page = await browser.newPage({ viewport: wide, reducedMotion: "reduce" });
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => {
+        localStorage.setItem("cw_session_token", token);
+        window.resizeErrors = [];
+        window.addEventListener("error", (event) => {
+          if (event.message?.includes("ResizeObserver loop")) window.resizeErrors.push(event.message);
+        });
+      }, tokens.member);
+      // A short catalogue makes the sidebar determine the page height.
+      await routeHome(page, [project]);
+      await page.goto(base);
+      await page.getByRole("button", { name: /^账号菜单/ }).waitFor();
+      await page.getByRole("heading", { name: project.title, exact: true }).waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const initial = await alignedHeaderHeight(page);
+      await page.setViewportSize({ width: 1200, height: wide.height });
+      ok((await alignedHeaderHeight(page)) > initial, "navigation wraps at the narrower desktop width");
+      await page.setViewportSize(wide);
+      equal(await alignedHeaderHeight(page), initial, "widening restores the original header height");
+      deepStrictEqual(await page.evaluate(() => window.resizeErrors), []);
+    } finally {
+      await closePage(page);
+    }
+  });
+}
+
+export async function checkCatalogueRefresh(ctx) {
+  const { api, base, browser, check, observePage, screenshot } = ctx;
   const response = await api("/api/v1/projects");
   const source = JSON.parse(response.body).items[0];
   ok(source, "public project fixture is available");
@@ -28,6 +69,8 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       home.projects = { ok: true, data: { items, total: Math.max(24, items.length), nextCursor: "initial-cursor" } };
       await route.fulfill({ response: reply, json: home });
     });
+
+  await checkHeaderResize(ctx, routeHome, work(0));
 
   await check("catalogue refresh respects the reading position and switches pagination only on request", async () => {
     const deferred = [work(19), ...automatic.slice(0, -1)];
