@@ -78,10 +78,14 @@ export type InstallDownload = {
   currentProject?: ProjectDetail;
 };
 
-function downloadFailure(reason: unknown): Pick<InstallDownload, "recovery" | "currentProject" | "error"> {
+function downloadFailure(
+  reason: unknown,
+  downloadingFiles: boolean,
+): Pick<InstallDownload, "recovery" | "currentProject" | "error"> {
   const failure = reason instanceof ApiError ? reason : null;
   const status = failure?.status;
-  const recovery = status === 409 || status === 404 ? "refresh" : status === 429 ? "close" : undefined;
+  const recovery =
+    !downloadingFiles && (status === 409 || status === 404) ? "refresh" : status === 429 ? "close" : undefined;
   const details = failure?.details as { currentProject?: ProjectDetail } | undefined;
   const currentProject = status === 409 ? details?.currentProject : undefined;
   const error =
@@ -369,6 +373,7 @@ export function useHostMutations({
     const { signal } = controller;
     const target = { project, action, instanceId, progress: "正在获取作品文件清单…" };
     let acquisitionId = retry?.acquisitionId;
+    let downloadingFiles = false;
     setInstanceChoice(null);
     setInstallTarget(target);
     setError(null);
@@ -385,6 +390,7 @@ export function useHostMutations({
         invalidateCompatibility,
         signal,
         (label, index, total) => {
+          downloadingFiles = true;
           signal.throwIfAborted();
           setInstallTarget({ ...target, progress: `正在下载${label}文件…（${index}/${total}）` });
         },
@@ -410,7 +416,7 @@ export function useHostMutations({
       });
     } catch (reason) {
       if (!signal.aborted && currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
-        setInstallTarget({ ...target, acquisitionId, ...downloadFailure(reason) });
+        setInstallTarget({ ...target, acquisitionId, ...downloadFailure(reason, downloadingFiles) });
       }
     } finally {
       if (download.current === controller) download.current = null;

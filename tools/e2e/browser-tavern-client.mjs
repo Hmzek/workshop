@@ -285,10 +285,12 @@ async function checkConflictRefresh({ page, site, api, mixedProject, note, detai
   await note.fill("刷新前的笔记");
   const fixture = await api(`/api/v1/projects/${mixedProject.id}`);
   const v1 = JSON.parse(fixture.body);
-  const currentProject = { ...v1, versionLabel: "2", publishedVersionId: "replacement-id" };
+  const v2 = { ...v1, versionLabel: "2", publishedVersionId: "replacement-id" };
+  const v3 = { ...v1, versionLabel: "3", publishedVersionId: "successor-id" };
   const versions = [];
   await page.route(`https://site.test/api/v1/projects/${mixedProject.id}/acquisitions**`, (route) => {
     versions.push(new URL(route.request().url()).searchParams.get("versionId"));
+    const currentProject = versions.length <= 2 ? v2 : v3;
     return route.fulfill({
       status: 409,
       json: { error: { code: "conflict", message: "版本已变更", details: { currentProject } } },
@@ -306,8 +308,11 @@ async function checkConflictRefresh({ page, site, api, mixedProject, note, detai
   await detail.getByText("v2", { exact: true }).first().waitFor();
   assert.deepEqual(versions, [v1.publishedVersionId, v1.publishedVersionId]);
   await install.click();
+  await refresh.click();
+  await detail.getByText("v3", { exact: true }).first().waitFor();
+  await install.click();
   await refresh.waitFor();
-  assert.equal(versions[2], currentProject.publishedVersionId);
+  assert.deepEqual(versions.slice(2), [v2.publishedVersionId, v3.publishedVersionId]);
 }
 
 async function checkMenuRecovery({ browser, check, observePage }, bundle) {

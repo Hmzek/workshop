@@ -590,11 +590,15 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
         isAcquisition,
         async (route) => {
           acquisitionKeys.push(route.request().headers()["idempotency-key"]);
-          if (acquisitionKeys.length === 2) return route.continue();
           await firstDownload.promise;
-          await route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "下载暂不可用" } } });
+          await route.continue();
         },
         { times: 2 },
+      );
+      await page.route(
+        "**/api/v1/downloads/**",
+        (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "文件暂不可用" } } }),
+        { times: 1 },
       );
       await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
       try {
@@ -640,7 +644,7 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       assert(!(await dialog.getByRole("button", { name: "重新下载" }).count()), "stale versions cannot be retried");
       await dialog.getByRole("button", { name: "刷新作品信息" }).click();
       await site.getByText("作品信息尚未更新，请稍后重试。", { exact: true }).waitFor();
-      assert.equal(await dialog.getByRole("button", { name: "更新", exact: true }).count(), 0);
+      assert(!(await dialog.getByRole("button", { name: "更新", exact: true }).count()), "no stale update");
       assert(acquisitionKeys.length === 3, "refresh does not automatically download a different version");
     } finally {
       await closePage(page);

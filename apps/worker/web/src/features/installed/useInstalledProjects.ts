@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import type { ReleaseRefresh } from "../projects/usePublishedDetail";
+import { type ReleaseRefresh, recoveredRelease } from "../projects/usePublishedDetail";
 import {
   readAuthorTokenEstimateCache,
   resolveInstanceAuthorTokenEstimate,
@@ -82,13 +82,11 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {
       const snapshot = installedProjects[instance.projectId];
-      const stale =
-        refresh && instance.projectId === refresh.projectId && snapshot?.publishedVersionId === refresh.rejectedVersion;
-      const project = stale ? refresh.currentProject : snapshot;
+      const project = snapshot && recoveredRelease(snapshot, refresh);
       return {
         instance,
         project,
-        failed: Boolean(installedFailed[instance.projectId] || (stale && !project)),
+        failed: Boolean(installedFailed[instance.projectId] || (snapshot && !project)),
         authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
       };
     });

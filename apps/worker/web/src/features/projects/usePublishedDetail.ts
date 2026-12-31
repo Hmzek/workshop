@@ -6,6 +6,19 @@ type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; erro
 
 export type ReleaseRefresh = { projectId: string; rejectedVersion: string; currentProject?: ProjectDetail };
 
+export function recoveredRelease<T extends Pick<ProjectDetail, "id" | "publishedVersionId" | "updatedAt">>(
+  snapshot: T,
+  refresh?: ReleaseRefresh,
+) {
+  if (snapshot.id !== refresh?.projectId) return snapshot;
+  const live = refresh.currentProject;
+  if (snapshot.publishedVersionId === refresh.rejectedVersion) return live;
+  // Several publications can overtake a single shared cache entry.
+  return live && live.publishedVersionId !== snapshot.publishedVersionId && live.updatedAt >= snapshot.updatedAt
+    ? live
+    : snapshot;
+}
+
 export function usePublishedDetail(projectId: string | undefined, refresh?: ReleaseRefresh) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<DetailResult | null>(null);
@@ -27,14 +40,11 @@ export function usePublishedDetail(projectId: string | undefined, refresh?: Rele
       .project(request.projectId, Boolean(request.recovery))
       .then((snapshot) => {
         if (!active) return;
-        const live = request.recovery?.currentProject;
-        const detail = live && snapshot.publishedVersionId === request.recovery?.rejectedVersion ? live : snapshot;
-        if (detail.id !== request.projectId || detail.visibility !== "public" || !detail.publishedVersionId) {
+        if (snapshot.id !== request.projectId || snapshot.visibility !== "public" || !snapshot.publishedVersionId) {
           throw new Error("暂时无法确认作品的公开版本，请重试。");
         }
-        if (detail.publishedVersionId === request.recovery?.rejectedVersion) {
-          throw new Error("作品信息尚未更新，请稍后重试。");
-        }
+        const detail = recoveredRelease(snapshot, request.recovery);
+        if (!detail) throw new Error("作品信息尚未更新，请稍后重试。");
         setResult({ request, detail, error: null });
       })
       .catch((reason) => {
