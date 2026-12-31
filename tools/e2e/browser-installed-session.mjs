@@ -584,13 +584,17 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       }
       await screenshot(page, "installed-copies-touch");
       const firstDownload = Promise.withResolvers();
+      const acquisitionKeys = [];
+      const isAcquisition = (url) => url.pathname.endsWith(`/projects/${project.id}/acquisitions`);
       await page.route(
-        (url) => url.pathname.endsWith(`/projects/${project.id}/acquisitions`),
+        isAcquisition,
         async (route) => {
+          acquisitionKeys.push(route.request().headers()["idempotency-key"]);
+          if (acquisitionKeys.length === 2) return route.continue();
           await firstDownload.promise;
           await route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "下载暂不可用" } } });
         },
-        { times: 1 },
+        { times: 2 },
       );
       await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
       try {
@@ -603,6 +607,7 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       await dialog.getByRole("button", { name: "重新下载" }).click();
       const book = dialog.getByRole("combobox", { name: "目标世界书" });
       assert((await book.inputValue()) === "", "no book chosen on behalf of the player");
+      assert(acquisitionKeys[0] && acquisitionKeys[0] === acquisitionKeys[1], "retry reuses the acquisition key");
       assert(
         await dialog.getByRole("button", { name: "更新", exact: true }).isDisabled(),
         "explicit destination required",
@@ -621,6 +626,23 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
         !(await page.evaluate(() => window.installRequests.includes("cw:confirm-install"))),
         "cancel performs no writes",
       );
+      await detail.getByRole("button", { name: "下滑退出", exact: true }).click();
+      await detail.waitFor({ state: "hidden" });
+      await page.route(isAcquisition, async (route) => {
+        acquisitionKeys.push(route.request().headers()["idempotency-key"]);
+        await route.fulfill({ status: 409, json: { error: { code: "conflict", message: "版本已变更" } } });
+      });
+      await site.getByLabel(`${project.title}：更多`, { exact: true }).click();
+      await site.getByRole("button", { name: "更新", exact: true }).click();
+      await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
+      await dialog.getByRole("alert").waitFor();
+      assert(acquisitionKeys[2] && acquisitionKeys[2] !== acquisitionKeys[0], "a new action gets a fresh key");
+      assert(!(await dialog.getByRole("button", { name: "重新下载" }).count()), "stale versions cannot be retried");
+      const refreshed = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith(`/projects/${project.id}`));
+      await dialog.getByRole("button", { name: "刷新作品信息" }).click();
+      await refreshed;
+      await detail.getByRole("button", { name: "更新", exact: true }).waitFor();
+      assert(acquisitionKeys.length === 3, "refresh does not automatically download a different version");
     } finally {
       await closePage(page);
     }

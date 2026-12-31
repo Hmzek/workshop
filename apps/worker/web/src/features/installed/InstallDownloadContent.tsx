@@ -5,15 +5,17 @@ import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle 
 import type { InstallDownload } from "./useHostMutations";
 
 export function InstallDownloadContent({
-  download: { project, action, progress, error },
+  download: { project, action, progress, error, recovery },
   installBlock,
   onClose,
   onRetry,
+  onRefresh,
 }: {
   download: InstallDownload;
   installBlock: string | null;
   onClose: () => void;
   onRetry: () => void;
+  onRefresh: () => void;
 }) {
   const label = action === "update" ? "更新" : "安装";
   return (
@@ -45,9 +47,9 @@ export function InstallDownloadContent({
         <Button type="button" variant="ghost" onClick={onClose}>
           {error ? "关闭" : "取消下载"}
         </Button>
-        {error && !installBlock ? (
-          <Button type="button" variant="default" onClick={onRetry}>
-            重新下载
+        {error && !installBlock && recovery !== "close" ? (
+          <Button type="button" variant="default" onClick={recovery === "refresh" ? onRefresh : onRetry}>
+            {recovery === "refresh" ? "刷新作品信息" : "重新下载"}
           </Button>
         ) : null}
       </DialogFooter>

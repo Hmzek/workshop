@@ -12,6 +12,7 @@ import {
 } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { newId } from "../../lib/newId";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
   type BatchInstallTarget,
@@ -72,6 +73,8 @@ export type InstallDownload = {
   instanceId?: string;
   progress: string;
   error?: UserFacingError;
+  acquisitionId?: string;
+  recovery?: "refresh" | "close";
 };
 
 async function fetchProjectFiles(
@@ -80,12 +83,13 @@ async function fetchProjectFiles(
   invalidateCompatibility: () => void,
   signal?: AbortSignal,
   onFile?: Parameters<typeof downloadRelease>[3],
+  acquisitionId?: string,
 ) {
   if (!project.publishedVersionId) throw new Error("未找到所选版本，请刷新后重试。");
   let payload: Awaited<ReturnType<typeof api.acquisitions>>;
   let files: Awaited<ReturnType<typeof downloadRelease>>;
   try {
-    payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth, signal);
+    payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth, signal, acquisitionId);
     signal?.throwIfAborted();
     files = await downloadRelease(project, payload, (url) => api.downloadFile(url, signal), onFile);
     signal?.throwIfAborted();
@@ -333,13 +337,24 @@ export function useHostMutations({
     action: "install" | "update" = "install",
     instanceId?: string,
   ): Promise<void> {
-    const user = operationUser(Boolean(installTarget && "error" in installTarget && installTarget.error));
+    const retry =
+      installTarget &&
+      "progress" in installTarget &&
+      installTarget.error &&
+      !installTarget.recovery &&
+      installTarget.project === project &&
+      installTarget.action === action &&
+      installTarget.instanceId === instanceId
+        ? installTarget
+        : null;
+    const user = operationUser(Boolean(retry));
     if (!user) return;
     const activeBridge = bridge;
     const controller = new AbortController();
     download.current = controller;
     const { signal } = controller;
     const target = { project, action, instanceId, progress: "正在获取作品文件清单…" };
+    let acquisitionId = retry?.acquisitionId;
     setInstanceChoice(null);
     setInstallTarget(target);
     setError(null);
@@ -348,6 +363,8 @@ export function useHostMutations({
       if (!clientAuth) {
         throw new Error(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
       }
+      // A failed file GET may follow an already counted acquisition. Keep its key until the dialog closes.
+      acquisitionId ??= newId();
       const { project: projectMeta, files } = await fetchProjectFiles(
         project,
         clientAuth,
@@ -357,6 +374,7 @@ export function useHostMutations({
           signal.throwIfAborted();
           setInstallTarget({ ...target, progress: `正在下载${label}文件…（${index}/${total}）` });
         },
+        acquisitionId,
       );
       if (signal.aborted || currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
       const blocked = getInstallBlock();
@@ -378,7 +396,9 @@ export function useHostMutations({
       });
     } catch (reason) {
       if (!signal.aborted && currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
-        setInstallTarget({ ...target, error: formatUserErrorDetail(reason) });
+        const status = reason instanceof ApiError ? reason.status : null;
+        const recovery = status === 409 || status === 404 ? "refresh" : status === 429 ? "close" : undefined;
+        setInstallTarget({ ...target, acquisitionId, recovery, error: formatUserErrorDetail(reason) });
       }
     } finally {
       if (download.current === controller) download.current = null;

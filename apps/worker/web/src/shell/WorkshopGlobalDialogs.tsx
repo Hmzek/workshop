@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -281,6 +282,7 @@ export function WorkshopGlobalDialogs({
   me,
   installTarget,
   setInstallTarget,
+  onRefreshRelease,
   bridge,
   context,
   installBlock,
@@ -317,6 +319,7 @@ export function WorkshopGlobalDialogs({
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
   installTarget: ReturnType<typeof useHostConnection>["installTarget"];
+  onRefreshRelease: (project: ProjectSummary) => void;
   setInstallTarget: ReturnType<typeof useHostConnection>["setInstallTarget"];
   bridge: ReturnType<typeof useHostConnection>["bridge"];
   context: ReturnType<typeof useHostConnection>["context"];
@@ -585,6 +588,10 @@ export function WorkshopGlobalDialogs({
               {downloading ? (
                 <InstallDownloadContent
                   download={installTarget}
+                  onRefresh={() => {
+                    setInstallTarget(null);
+                    onRefreshRelease(installTarget.project);
+                  }}
                   installBlock={installBlock}
                   onClose={() => setInstallTarget(null)}
                   onRetry={() =>

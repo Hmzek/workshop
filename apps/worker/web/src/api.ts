@@ -499,11 +499,12 @@ export const api = {
     versionId: string,
     client?: { version?: string; channel?: "stable" | "staging" | "compatibility"; buildToken?: string },
     signal?: AbortSignal,
+    acquisitionId = newId(),
   ) => {
     const params = new URLSearchParams(location.search);
     const version = client?.version ?? params.get("clientVersion");
     const channel = client?.channel ?? params.get("clientChannel");
-    const headers: Record<string, string> = { "Idempotency-Key": newId() };
+    const headers: Record<string, string> = { "Idempotency-Key": acquisitionId };
     if (version) headers["x-client-version"] = version;
     if (channel === "stable" || channel === "staging" || channel === "compatibility")
       headers["x-client-channel"] = channel;

@@ -989,6 +989,9 @@ function WorkshopApp() {
         communityInviteUrl={communityInviteUrl}
         me={me}
         installTarget={host.installTarget}
+        onRefreshRelease={
+          selected ? published.retry : view === "installed" ? reloadInstalledProjects : openCatalogueDetail
+        }
         setInstallTarget={host.setInstallTarget}
         bridge={host.bridge}
         context={host.context}
