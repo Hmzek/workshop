@@ -1,6 +1,7 @@
 import type { ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
+import { interruptedTurnstile } from "../../lib/turnstile";
 import {
   type BuildExternalLinksAsyncOptions,
   buildProjectExternalLinksSummaryAsync,
@@ -17,6 +18,7 @@ type Result = {
   data?: PreviewData;
   summary?: ProjectExternalLinksSummary;
   error?: string;
+  verificationInterrupted?: boolean;
 };
 
 type LinksSnapshot = {
@@ -25,8 +27,8 @@ type LinksSnapshot = {
 };
 
 export interface PreviewLoaderDeps {
-  projectPreview: (projectId: string, kind: PreviewKind) => Promise<PreviewData>;
-  projectVariablePreview: (projectId: string) => Promise<ProjectVariablePreview>;
+  projectPreview: (projectId: string, kind: PreviewKind, signal?: AbortSignal) => Promise<PreviewData>;
+  projectVariablePreview: (projectId: string, signal?: AbortSignal) => Promise<ProjectVariablePreview>;
   getSessionGeneration: () => number;
   formatUserError: (reason: unknown) => string;
   scanExternalLinks?: (
@@ -36,8 +38,8 @@ export interface PreviewLoaderDeps {
 }
 
 const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
-  projectPreview: (projectId, kind) => api.projectPreview(projectId, kind),
-  projectVariablePreview: (projectId) => api.projectVariablePreview(projectId),
+  projectPreview: (projectId, kind, signal) => api.projectPreview(projectId, kind, signal),
+  projectVariablePreview: (projectId, signal) => api.projectVariablePreview(projectId, signal),
   getSessionGeneration,
   formatUserError,
   scanExternalLinks: buildProjectExternalLinksSummaryAsync,
@@ -68,7 +70,7 @@ export function createPreviewReader(
   generation: number,
   deps: PreviewLoaderDeps = DEFAULT_PREVIEW_DEPS,
 ) {
-  const cache = new Map<PreloadablePreviewTab, Promise<Result>>();
+  const cache = new Map<PreloadablePreviewTab, { pending: Promise<Result>; signal?: AbortSignal }>();
   const completedContent = new Map<PreviewKind, PreviewData>();
   const preloadFailed = new Set<PreloadablePreviewTab>();
   const { id, publishedVersionId, entries, description, requirements, discordThreadUrl, variableSummary } = project;
@@ -168,10 +170,11 @@ export function createPreviewReader(
     return linksSummary;
   }
 
-  async function loadPreloadable(tab: PreloadablePreviewTab): Promise<Result> {
+  async function loadPreloadable(tab: PreloadablePreviewTab, signal?: AbortSignal): Promise<Result> {
     if (generation !== deps.getSessionGeneration()) return {};
     if (tab === "variables") {
-      const variables = await deps.projectVariablePreview(id);
+      const variables = await deps.projectVariablePreview(id, signal);
+      signal?.throwIfAborted();
       if (!publishedVersionId || variables.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
       return { variables };
     }
@@ -180,26 +183,34 @@ export function createPreviewReader(
       completedContent.set(tab, data);
       return { data };
     }
-    const data = await deps.projectPreview(id, tab);
+    const data = await deps.projectPreview(id, tab, signal);
+    signal?.throwIfAborted();
     if (!publishedVersionId || data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
     completedContent.set(tab, data);
     return { data };
   }
 
-  function readPreloadable(tab: PreloadablePreviewTab): Promise<Result> {
+  function readPreloadable(tab: PreloadablePreviewTab, signal?: AbortSignal): Promise<Result> {
     const cached = cache.get(tab);
-    if (cached) return cached;
-    const pending = loadPreloadable(tab)
-      .catch((reason): Result => ({ error: deps.formatUserError(reason) }))
+    if (cached && !cached.signal?.aborted) return cached.pending;
+    const pending = loadPreloadable(tab, signal)
+      .catch(
+        (reason): Result => ({
+          error: deps.formatUserError(reason),
+          verificationInterrupted: interruptedTurnstile(reason),
+        }),
+      )
       .then((result) => {
+        if (cache.get(tab)?.pending !== pending) return result;
         if (result.error) {
           cache.delete(tab);
         } else {
+          cache.set(tab, { pending });
           preloadFailed.delete(tab);
         }
         return result;
       });
-    cache.set(tab, pending);
+    cache.set(tab, { pending, signal });
     return pending;
   }
 
@@ -210,7 +221,7 @@ export function createPreviewReader(
     const contentErrors: string[] = [];
     await Promise.all(
       CONTENT_KINDS.map(async (kind) => {
-        const res = await readPreloadable(kind);
+        const res = await readPreloadable(kind, signal);
         if (res.error) contentErrors.push(res.error);
       }),
     );
@@ -246,7 +257,7 @@ export function createPreviewReader(
 
   function read(tab: PreviewTab, signal?: AbortSignal): Promise<Result> {
     if (tab === "links") return readLinks(signal);
-    return readPreloadable(tab);
+    return readPreloadable(tab, signal);
   }
 
   async function preloadRemaining(
@@ -266,11 +277,13 @@ export function createPreviewReader(
 
     for (const nextTab of previewPreloadOrder(entries, activeTab, variableSummary)) {
       if (!shouldContinue() || signal?.aborted || generation !== deps.getSessionGeneration()) return;
-      if (cache.has(nextTab) || preloadFailed.has(nextTab)) continue;
-      const result = await readPreloadable(nextTab);
+      const cached = cache.get(nextTab);
+      if ((cached && !cached.signal?.aborted) || preloadFailed.has(nextTab)) continue;
+      const result = await readPreloadable(nextTab, signal);
+      if (!shouldContinue() || signal?.aborted) return;
       if (result.error) {
         preloadFailed.add(nextTab);
-        if (result.error === VERSION_DRIFT_ERROR) return;
+        if (result.verificationInterrupted || result.error === VERSION_DRIFT_ERROR) return;
       } else if (nextTab !== "variables") {
         maybeStartLinksScan();
       }
