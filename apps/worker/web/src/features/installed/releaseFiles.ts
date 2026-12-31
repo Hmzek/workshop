@@ -51,6 +51,7 @@ export async function downloadRelease(
     project: Pick<AcquisitionPayload["project"], "id" | "version" | "manifestHash">;
   },
   read: (url: string) => Promise<ArrayBuffer>,
+  onFile?: (label: string, index: number, total: number) => void,
 ): Promise<InstallFileSet> {
   if (
     !selected.publishedVersionId ||
@@ -101,9 +102,10 @@ export async function downloadRelease(
 
   const files: InstallFileSet = {};
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  for (const { file, url } of targets) {
-    const bytes = await read(url);
+  for (const [index, { file, url }] of targets.entries()) {
     const label = plainKindLabels[file.kind];
+    onFile?.(label, index + 1, targets.length);
+    const bytes = await read(url);
     // An HTTPS workshop can be embedded in an HTTP tavern without Web Crypto.
     if (bytes.byteLength !== file.bytes)
       throw new DiagnosticError(

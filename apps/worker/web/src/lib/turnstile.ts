@@ -34,7 +34,7 @@ let scriptPromise: Promise<TurnstileApi> | null = null;
 let cachedToken: { value: string; expiresAt: number } | null = null;
 let prefetchActive = false;
 
-type InteractiveRequester = (siteKey: string) => Promise<string>;
+type InteractiveRequester = (siteKey: string, signal?: AbortSignal) => Promise<string>;
 let interactiveRequester: InteractiveRequester | null = null;
 
 export function registerTurnstileInteractiveRequester(requester: InteractiveRequester | null): void {
@@ -188,8 +188,10 @@ export async function prefetchTurnstileToken(): Promise<void> {
   }
 }
 
-export async function acquireTurnstileToken(forceInteractive = false): Promise<string | null> {
+export async function acquireTurnstileToken(forceInteractive = false, signal?: AbortSignal): Promise<string | null> {
+  signal?.throwIfAborted();
   const config = await loadTurnstileConfig();
+  signal?.throwIfAborted();
   if (!config.enabled || !config.siteKey) return null;
 
   if (!forceInteractive) {
@@ -205,7 +207,7 @@ export async function acquireTurnstileToken(forceInteractive = false): Promise<s
   if (!interactiveRequester) {
     throw new Error("人机验证组件尚未就绪，请刷新页面后重试。");
   }
-  const token = await interactiveRequester(config.siteKey);
+  const token = await interactiveRequester(config.siteKey, signal);
   void prefetchTurnstileToken();
   return token;
 }

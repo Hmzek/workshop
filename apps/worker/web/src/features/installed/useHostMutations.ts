@@ -1,6 +1,6 @@
 import type { InstallInstance, InstallIntent } from "@workshop/contracts";
 import { type ConflictProjectRequirements, projectAuthorTokenEstimateSummary } from "@workshop/domain";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -8,6 +8,7 @@ import {
   type MeResponse,
   type ProjectDetail,
   type ProjectSummary,
+  type UserFacingError,
 } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
@@ -65,18 +66,31 @@ const completionNotices: Record<InstallIntent["action"], string> = {
 
 let activeHostRunner: ActiveHostRunner | null = null;
 
+export type InstallDownload = {
+  project: ProjectSummary;
+  action: "install" | "update";
+  instanceId?: string;
+  progress: string;
+  error?: UserFacingError;
+};
+
 async function fetchProjectFiles(
   project: ProjectSummary,
   clientAuth: { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string },
   invalidateCompatibility: () => void,
+  signal?: AbortSignal,
+  onFile?: Parameters<typeof downloadRelease>[3],
 ) {
   if (!project.publishedVersionId) throw new Error("未找到所选版本，请刷新后重试。");
   let payload: Awaited<ReturnType<typeof api.acquisitions>>;
   let files: Awaited<ReturnType<typeof downloadRelease>>;
   try {
-    payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
-    files = await downloadRelease(project, payload, api.downloadFile);
+    payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth, signal);
+    signal?.throwIfAborted();
+    files = await downloadRelease(project, payload, (url) => api.downloadFile(url, signal), onFile);
+    signal?.throwIfAborted();
   } catch (reason) {
+    signal?.throwIfAborted();
     if (reason instanceof ApiError && (reason.status === 426 || reason.code === "upgrade_required")) {
       invalidateCompatibility();
     }
@@ -233,13 +247,23 @@ export function useHostMutations({
   currentUser.current = me;
   const currentBridge = useRef(bridge);
   currentBridge.current = bridge;
-  const [installTarget, setInstallTarget] = useState<{
-    title: string;
-    intent: InstallIntent;
-    requirements?: ConflictProjectRequirements | null;
-  } | null>(null);
+  const download = useRef<AbortController | null>(null);
+  const [installTarget, setInstallTarget] = useState<
+    | InstallDownload
+    | {
+        title: string;
+        intent: InstallIntent;
+        requirements?: ConflictProjectRequirements | null;
+      }
+    | null
+  >(null);
   const currentInstallTarget = useRef(installTarget);
   currentInstallTarget.current = installTarget;
+  const closeInstall = useCallback((_target?: null) => {
+    download.current?.abort();
+    download.current = null;
+    setInstallTarget(null);
+  }, []);
   const [instanceChoice, setInstanceChoice] = useState<{
     project: ProjectSummary;
     action: "update" | "uninstall";
@@ -257,7 +281,7 @@ export function useHostMutations({
     requestHostContext,
     invalidateCompatibility,
     onCompleted,
-    isBusy: () => hostMutationPending.current || currentInstallTarget.current !== null,
+    isBusy: () => hostMutationPending.current || Boolean(download.current) || currentInstallTarget.current !== null,
     setBusy: (busy: boolean) => {
       hostMutationPending.current = busy;
       setInstalling(busy);
@@ -285,13 +309,11 @@ export function useHostMutations({
   }, []);
 
   useEffect(() => {
-    if (!me) {
-      setInstallTarget(null);
-      setInstanceChoice(null);
-    }
-  }, [me]);
-  function operationUser(): MeResponse["user"] | null {
-    if (hostMutationPending.current || installTarget) return null;
+    if (!me?.id || !bridge) setInstanceChoice(null);
+    return closeInstall;
+  }, [me?.id, bridge, closeInstall]);
+  function operationUser(retry = false): MeResponse["user"] | null {
+    if (hostMutationPending.current || download.current || (installTarget && !retry)) return null;
     const blocked = getInstallBlock();
     if (blocked || !bridge) {
       setError(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
@@ -311,27 +333,39 @@ export function useHostMutations({
     action: "install" | "update" = "install",
     instanceId?: string,
   ): Promise<void> {
-    const user = operationUser();
+    const user = operationUser(Boolean(installTarget && "error" in installTarget && installTarget.error));
     if (!user) return;
     const activeBridge = bridge;
-    hostMutationPending.current = true;
-    setInstalling(true);
+    const controller = new AbortController();
+    download.current = controller;
+    const { signal } = controller;
+    const target = { project, action, instanceId, progress: "正在获取作品文件清单…" };
+    setInstanceChoice(null);
+    setInstallTarget(target);
     setError(null);
     try {
       const clientAuth = getClientAuth();
       if (!clientAuth) {
-        setError(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-        return;
+        throw new Error(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
       }
-      const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth, invalidateCompatibility);
-      if (currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
+      const { project: projectMeta, files } = await fetchProjectFiles(
+        project,
+        clientAuth,
+        invalidateCompatibility,
+        signal,
+        (label, index, total) => {
+          signal.throwIfAborted();
+          setInstallTarget({ ...target, progress: `正在下载${label}文件…（${index}/${total}）` });
+        },
+      );
+      if (signal.aborted || currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
       const blocked = getInstallBlock();
       if (blocked) {
+        setInstallTarget(null);
         setError(blocked);
         return;
       }
       const maybeDetail = project as ProjectSummary & Partial<Pick<ProjectDetail, "requirements">>;
-      setInstanceChoice(null);
       setInstallTarget({
         title: project.title,
         intent: {
@@ -343,13 +377,11 @@ export function useHostMutations({
         ...(maybeDetail.requirements !== undefined ? { requirements: maybeDetail.requirements } : {}),
       });
     } catch (reason) {
-      if (currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
-        const formatted = formatUserErrorDetail(reason);
-        setError(formatted.message, formatted.detail);
+      if (!signal.aborted && currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
+        setInstallTarget({ ...target, error: formatUserErrorDetail(reason) });
       }
     } finally {
-      hostMutationPending.current = false;
-      setInstalling(false);
+      if (download.current === controller) download.current = null;
     }
   }
   function install(project: ProjectSummary): void {
@@ -386,9 +418,9 @@ export function useHostMutations({
     requestHostContext("cw:request-context");
   }
   return {
-    installing,
+    installing: installing || Boolean(installTarget && "progress" in installTarget && !installTarget.error),
     installTarget,
-    setInstallTarget,
+    setInstallTarget: closeInstall,
     instanceChoice,
     setInstanceChoice,
     prepareInstall,

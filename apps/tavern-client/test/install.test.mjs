@@ -438,6 +438,31 @@ test("install and update keep author-disabled character regexes inactive", async
   assert.equal(result.scan.instances[0].state, "clean");
 });
 
+test("an empty migrated character filter is clean, but filter and content edits remain visible", async () => {
+  const h = harness();
+  const { instanceId } = await deliver(h.manager, bookInstall());
+  const row = entries(h.state.books.A)[0];
+  const update = { ...bookInstall(), action: "update", instanceId, project: { id: "story", version: "2" } };
+  row.characterFilter = [];
+  assert.equal((await h.manager.scan()).instances[0].state, "clean");
+  const preview = await h.manager.preview(update);
+  assert.deepEqual(preview.playerChanges, []);
+  assert.ok(!preview.changes.some((change) => change.key === "uid:1"));
+  await h.manager.cancel(preview.previewId);
+
+  row.characterFilter = [{ type: "character", name: "Alice", state: "required" }];
+  assert.equal((await h.manager.scan()).instances[0].state, "localChanged");
+  const filtered = await h.manager.preview(update);
+  assert.deepEqual(JSON.parse(filtered.playerChanges[0].after).characterFilter, row.characterFilter);
+  await h.manager.cancel(filtered.previewId);
+
+  row.characterFilter = [];
+  row.content = `player edit\n${row.content}`;
+  const edited = await h.manager.preview(update);
+  assert.match(edited.playerChanges[0].after, /player edit/);
+  assert.deepEqual(row.characterFilter, []);
+});
+
 test("same project in two books has independent versions and character regex ownership", async () => {
   const h = harness();
   const a = seedRecordedInstall(h, "A", "1");

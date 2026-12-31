@@ -151,12 +151,16 @@ export type AdminSubmissionListItem = AdminSubmissionListResponse["items"][numbe
 
 const encode = encodeURIComponent;
 
-async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, string>) => Promise<T>): Promise<T> {
+async function withTurnstileHeader<T>(
+  run: (turnstileHeaders: Record<string, string>) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   try {
     return await run({});
   } catch (error) {
     if (!(error instanceof ApiError && error.code === "turnstile_required")) throw error;
-    const silentToken = await acquireTurnstileToken(false);
+    const silentToken = await acquireTurnstileToken(false, signal);
+    signal?.throwIfAborted();
     if (silentToken) {
       try {
         return await run({ "x-turnstile-token": silentToken });
@@ -164,7 +168,8 @@ async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, str
         if (!(retryError instanceof ApiError && retryError.code === "turnstile_required")) throw retryError;
       }
     }
-    const interactiveToken = await acquireTurnstileToken(true);
+    const interactiveToken = await acquireTurnstileToken(true, signal);
+    signal?.throwIfAborted();
     if (interactiveToken) {
       return await run({ "x-turnstile-token": interactiveToken });
     }
@@ -507,6 +512,7 @@ export const api = {
     projectId: string,
     versionId: string,
     client?: { version?: string; channel?: "stable" | "staging" | "compatibility"; buildToken?: string },
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams(location.search);
     const version = client?.version ?? params.get("clientVersion");
@@ -523,6 +529,7 @@ export const api = {
         `/api/v1/projects/${encode(projectId)}/acquisitions?versionId=${encode(versionId)}`,
         {
           method: "POST",
+          signal,
           headers: { ...headers, ...turnstileHeaders },
         },
       );
@@ -541,9 +548,10 @@ export const api = {
         retried = true;
         return send({});
       }
-    });
+    }, signal);
   },
-  downloadFile: (url: string) => withTurnstileHeader((headers) => requestReleaseFile(url, headers)),
+  downloadFile: (url: string, signal?: AbortSignal) =>
+    withTurnstileHeader((headers) => requestReleaseFile(url, headers, signal), signal),
   adminProjects: (search?: string, cursor?: string, includeDeleted?: boolean) =>
     requestJson<AdminProjectList>(
       `/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}${cursor ? `&cursor=${encode(cursor)}` : ""}${includeDeleted ? "&includeDeleted=true" : ""}`,

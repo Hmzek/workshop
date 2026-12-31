@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 interface PendingChallenge {
   siteKey: string;
+  signal?: AbortSignal;
   attempt: number;
   resolve: (token: string) => void;
   reject: (reason: Error) => void;
@@ -19,13 +20,13 @@ export function TurnstileDialog() {
 
   useEffect(() => {
     registerTurnstileInteractiveRequester(
-      (siteKey) =>
+      (siteKey, signal) =>
         new Promise<string>((resolve, reject) => {
           if (pendingRef.current) {
             pendingRef.current.reject(new Error("人机验证已取消，请重试。"));
           }
           setError(null);
-          setPending({ siteKey, attempt: 1, resolve, reject });
+          setPending({ siteKey, signal, attempt: 1, resolve, reject });
         }),
     );
     return () => {
@@ -46,6 +47,16 @@ export function TurnstileDialog() {
 
   useEffect(() => {
     if (!pending) return;
+    const { signal } = pending;
+    const onAbort = () => {
+      pending.reject(new Error("已取消人机验证。"));
+      setPending((current) => (current === pending ? null : current));
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
     let cancelled = false;
     let apiRef: TurnstileApi | null = null;
     let widgetId: string | null = null;
@@ -62,11 +73,10 @@ export function TurnstileDialog() {
           theme: "dark",
           language: "zh-CN",
           callback: (token) => {
-            if (cancelled) return;
-            const current = pendingRef.current;
+            if (cancelled || signal?.aborted || pendingRef.current !== pending) return;
             setPending(null);
             setError(null);
-            current?.resolve(token);
+            pending.resolve(token);
           },
           "error-callback": () => {
             if (cancelled) return;
@@ -86,6 +96,7 @@ export function TurnstileDialog() {
     void mount();
     return () => {
       cancelled = true;
+      signal?.removeEventListener("abort", onAbort);
       if (apiRef && widgetId) {
         try {
           apiRef.remove(widgetId);
