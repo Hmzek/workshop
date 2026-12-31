@@ -47,7 +47,7 @@ export async function loadTavernScript(page, bundle) {
   await page.route("https://host.site.test/", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: '<meta name="viewport" content="width=device-width, initial-scale=1"><body><iframe name="helper" hidden></iframe>',
+      body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body><iframe name="helper" hidden></iframe>',
     }),
   );
   await page.goto("https://host.site.test/");

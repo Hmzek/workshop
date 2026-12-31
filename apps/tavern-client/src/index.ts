@@ -744,7 +744,6 @@ async function showOverlay(): Promise<boolean> {
   mountRoot.append(overlay);
   closeButton.focus();
 
-  let removeViewportFallback: (() => void) | null = null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (!overlay.isConnected) {
       cleanupOverlayListeners?.();
@@ -762,8 +761,7 @@ async function showOverlay(): Promise<boolean> {
   cleanupOverlayListeners = () => {
     frame.removeEventListener("load", requestWebBuild);
     closeGuard?.dispose();
-    removeViewportFallback?.();
-    removeViewportFallback = null;
+    host.removeEventListener("resize", onHostResize);
     host.removeEventListener("keydown", onKeyDown, true);
     if (previousFocus?.isConnected && "focus" in previousFocus) (previousFocus as HTMLElement).focus();
   };
@@ -779,8 +777,7 @@ async function showOverlay(): Promise<boolean> {
   let fallbackApplied = false;
   const syncViewportFallback = () => {
     if (!overlay.isConnected) {
-      removeViewportFallback?.();
-      removeViewportFallback = null;
+      host.removeEventListener("resize", onHostResize);
       return false;
     }
     if (typeof overlay.style?.setProperty !== "function") return false;
@@ -789,8 +786,14 @@ async function showOverlay(): Promise<boolean> {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return false;
     overlay.style.setProperty("--cw-host-width", `${width}px`);
     overlay.style.setProperty("--cw-host-height", `${height}px`);
+    fallbackApplied = true;
     return true;
   };
+  function onHostResize() {
+    // Tavern's transformed root can collapse after the open window crosses its mobile breakpoint.
+    if (fallbackApplied || !hasFrameSize()) syncViewportFallback();
+  }
+  host.addEventListener("resize", onHostResize);
   if (!hasFrameSize()) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await new Promise<void>((resolve) => {
@@ -802,12 +805,7 @@ async function showOverlay(): Promise<boolean> {
       });
       if (activeFrame !== frame) return false;
       if (hasFrameSize()) break;
-      if (attempt === 0 && syncViewportFallback()) {
-        fallbackApplied = true;
-        host.addEventListener("resize", syncViewportFallback);
-        removeViewportFallback = () => host.removeEventListener("resize", syncViewportFallback);
-        if (hasFrameSize()) break;
-      }
+      if (attempt === 0 && syncViewportFallback() && hasFrameSize()) break;
     }
     if (!hasFrameSize()) {
       throw new WindowSizeError(
