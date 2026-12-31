@@ -70,7 +70,8 @@
   --kind-start: #efb664;
   --kind-start-bg: rgba(239, 182, 100, 0.14);
   --kind-start-border: rgba(239, 182, 100, 0.34);
-  --header-height: 72px;
+  --header-min-height: 72px;
+  --header-height: var(--header-min-height);
   --header-control-height: 2.5rem;
   --toolbar-control-height: 2.25rem;
   --sidebar-width: 272px;
