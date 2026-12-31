@@ -920,6 +920,11 @@ describe("public read path", () => {
       headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
     });
     expect(staleSelection.status).toBe(409);
+    await expect(staleSelection.json()).resolves.toMatchObject({
+      error: {
+        details: { currentProject: { id: "p1", publishedVersionId: "r3", visibility: "public", collections: [] } },
+      },
+    });
     const replaced = await SELF.fetch(url, { method: "POST", headers });
     expect(replaced.status).toBe(409);
     await expect(replaced.json()).resolves.toMatchObject({ error: { code: "conflict" } });

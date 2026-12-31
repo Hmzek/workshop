@@ -87,7 +87,12 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
     if (result.error === "bad_request") return jsonError(c, "bad_request", "Idempotency-Key must be a UUID v4");
     if (result.error === "rate_limited") return jsonError(c, "rate_limited", "Daily acquisition limit reached");
     if (result.error === "conflict")
-      return jsonError(c, "conflict", "Original release unavailable; refresh and start a new acquisition");
+      return jsonError(
+        c,
+        "conflict",
+        "Original release unavailable; refresh and start a new acquisition",
+        result.details,
+      );
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
