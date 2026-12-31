@@ -134,7 +134,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   {
     name: "势力",
     projectTypes: [],
-    tags: ["帝国", "兽盟", "翼民圣国", "精灵王庭", "王国", "诺斯加德", "法环", "萨赫拉", "瓦伦蒂亚"],
+    tags: ["帝国", "兽盟", "翼民圣国", "精灵王庭", "索伦蒂斯", "诺斯加德", "法环", "萨赫拉", "瓦伦蒂亚"],
   },
 ];
 
