@@ -29,6 +29,9 @@ export async function runScheduled(env: Env, exports: Cloudflare.Exports, schedu
     }
     await runJob("recommendation batch", () => data.buildScheduledRecommendationBatch(timestamp));
   }
+  if (scheduled.getUTCMinutes() === 5 || scheduled.getUTCMinutes() === 35) {
+    await runJob("catalog ranking", () => data.refreshCatalogRanking(timestamp));
+  }
   if (scheduled.getUTCHours() === 0 && scheduled.getUTCMinutes() === 5) {
     await runJob("cleanup observation", async () => {
       const result = await data.cleanupScheduledData(timestamp);

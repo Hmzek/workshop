@@ -1,9 +1,15 @@
 import { env, SELF } from "cloudflare:test";
-import { type ProjectType, projectListQuerySchema, projectListResponseSchema } from "@workshop/contracts";
+import {
+  homeResponseSchema,
+  type ProjectType,
+  projectListQuerySchema,
+  projectListResponseSchema,
+} from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DataEnv } from "../src/data/storage-guard";
+import { refreshCatalogRanking } from "../src/storage/catalog-recommendation";
 import { setLike, unsetLike } from "../src/storage/interactions";
 import { refreshProjectPeriodMetrics } from "../src/storage/project-metrics";
 import { isValidProjectListCursor, listPublishedProjects } from "../src/storage/projects";
@@ -15,8 +21,9 @@ const asOf = "2026-10-26T12:00:00.000Z";
 
 beforeAll(async () => applySchema(bindings.DB));
 beforeEach(async () => {
+  await bindings.DB.exec("DELETE FROM catalog_rank_snapshots;");
   await bindings.DB.exec(
-    "DELETE FROM download_daily_stats; UPDATE projects SET working_version_id=NULL, published_version_id=NULL, published_cover_asset_id=NULL; DELETE FROM assets; DELETE FROM project_versions; DELETE FROM projects; DELETE FROM users;",
+    "DELETE FROM recommendation_batch_eligibility; DELETE FROM recommendation_batch_activations; DELETE FROM recommendation_batches; DELETE FROM download_daily_stats; UPDATE projects SET working_version_id=NULL, published_version_id=NULL, published_cover_asset_id=NULL; DELETE FROM assets; DELETE FROM project_versions; DELETE FROM projects; DELETE FROM users;",
   );
   await bindings.DB.prepare(
     "INSERT INTO users (id, username, policy_accepted_version, policy_accepted_at) VALUES ('u', 'author', ?, '2026-10-26T00:00:00.000Z')",
@@ -320,6 +327,135 @@ describe("catalog net windows on real D1", () => {
       {},
     );
     expect(invalid.status).toBe(400);
+  });
+
+  it("uses the same non-personalized order on home and the filtered catalogue, distinct from publication", async () => {
+    const now = Date.now();
+    await project("new");
+    await project("active");
+    await project("classic");
+    await bindings.DB.prepare("UPDATE projects SET published_at = ?, published_updated_at = ?")
+      .bind("2020-01-01T00:00:00.000Z", "2020-01-01T00:00:00.000Z")
+      .run();
+    await bindings.DB.prepare("UPDATE projects SET published_at = ? WHERE id = 'new'")
+      .bind(new Date(now - 3600000).toISOString())
+      .run();
+    await bindings.DB.prepare(
+      "UPDATE projects SET downloads_count=10000, likes_count=1000, likes_7d=-10 WHERE id='classic'",
+    ).run();
+    await bindings.DB.prepare(
+      "UPDATE projects SET downloads_count=120, likes_count=15, downloads_7d=100, downloads_30d=120, likes_7d=10, likes_30d=15 WHERE id='active'",
+    ).run();
+    const read = async (path: string) => {
+      const response = await SELF.fetch(`https://workshop.test/api/v1/${path}`);
+      expect(response.status).toBe(200);
+      const json = await response.json();
+      if (path !== "home") return projectListResponseSchema.parse(json);
+      const { projects } = homeResponseSchema.parse(json);
+      if (!projects.ok) throw new Error("Home catalogue unavailable");
+      return projects.data;
+    };
+    const expected = ["active", "classic", "new"];
+    expect((await read("home")).items.map((item) => item.id)).toEqual(expected);
+    expect((await read("projects")).items.map((item) => item.id)).toEqual(expected);
+    expect((await read("projects?sort=recommended&tag=奇幻")).items.map((item) => item.id)).toEqual(expected);
+    expect((await read("projects?sort=published")).items[0]?.id).toBe("new");
+  });
+
+  it("reserves new-work opportunities after filtering and carries both positions across uneven pages", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(asOf));
+    for (const id of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]) await project(id);
+    await bindings.DB.prepare(
+      "UPDATE projects SET published_at='2020-01-01', published_updated_at='2020-01-01', downloads_count=10000, likes_count=1000",
+    ).run();
+    await project("new-1");
+    await project("new-2");
+    await project("seen");
+    // Even with a higher tie-breaking ID, a previously featured work gets no reserved slot.
+    await bindings.DB.batch([
+      bindings.DB.prepare(`INSERT INTO recommendation_batches
+        (id,kind,status,scheduled_at,display_start_at,display_end_at,source_start_at,source_end_at,result)
+        VALUES ('batch','discovery','complete',?,?,'2026-10-27T00:00:00.000Z','2026-10-25T00:00:00.000Z',?,
+          '{"schemaVersion":1,"scoringVersion":"five-pool-v2","items":[]}')`).bind(asOf, asOf, asOf),
+      bindings.DB.prepare(
+        "INSERT INTO recommendation_batch_activations(batch_id,hourly_mean,activated_at) VALUES('batch',?,?)",
+      ).bind(JSON.stringify(Array(24).fill(1)), asOf),
+      bindings.DB.prepare(
+        "INSERT INTO recommendation_batch_eligibility(batch_id,project_id,project_version_id) VALUES('batch','seen','r-seen')",
+      ),
+    ]);
+    await project("outside", "美化与优化");
+    const query = projectListQuerySchema.parse({ projectType: "角色", sort: "recommended" });
+    const full = await listPublishedProjects(bindings.DB, query);
+    expect(full.items.map((item) => item.id)).toEqual([
+      "j",
+      "i",
+      "h",
+      "g",
+      "new-2",
+      "f",
+      "e",
+      "d",
+      "c",
+      "new-1",
+      "b",
+      "a",
+      "seen",
+    ]);
+    await refreshCatalogRanking(bindings.DB, Date.parse(asOf));
+    const first = await listPublishedProjects(bindings.DB, { ...query, limit: 3 });
+    expect(first.total).toBe(13);
+    expect(await isValidProjectListCursor({ ...query, sort: "published", cursor: first.nextCursor! })).toBe(false);
+    vi.setSystemTime(Date.parse(asOf) + 8 * 86400000);
+    const second = await listPublishedProjects(bindings.DB, { ...query, limit: 4, cursor: first.nextCursor! });
+    const last = await listPublishedProjects(bindings.DB, { ...query, cursor: second.nextCursor! });
+    expect([...first.items, ...second.items, ...last.items].map((item) => item.id)).toEqual(
+      full.items.map((item) => item.id),
+    );
+    expect(last.nextCursor).toBeNull();
+  });
+
+  it("rejects an incompatible cold-start cursor and a retired ranking instead of skipping works", async () => {
+    const db = bindings.DB;
+    const instant = Date.parse(asOf);
+    const query = projectListQuerySchema.parse({ limit: 1 });
+    const next = (cursor: string) =>
+      SELF.fetch("https://workshop.test/api/v1/projects?limit=1&cursor=" + encodeURIComponent(cursor));
+    await project("a");
+    await project("b");
+    const cold = await listPublishedProjects(db, query);
+    await db.prepare("UPDATE projects SET likes_count=1000 WHERE id='a'").run();
+    await refreshCatalogRanking(db, instant);
+    expect((await next(cold.nextCursor!)).status).toBe(400);
+    const active = await listPublishedProjects(db, query);
+    await db.prepare("DELETE FROM catalog_rank_snapshots").run();
+    expect((await next(active.nextCursor!)).status).toBe(400);
+  });
+
+  it("pins the order across refreshes while enforcing live visibility and including newly published matches", async () => {
+    const db = bindings.DB;
+    const time = Date.parse(asOf);
+    const query = projectListQuerySchema.parse({ limit: 2 });
+    for (const id of ["a", "b", "c", "d", "e"]) await project(id);
+    await refreshCatalogRanking(db, time);
+    const first = await listPublishedProjects(db, query);
+    expect(first.items.map((item) => item.id)).toEqual(["e", "d"]);
+    await db.prepare("UPDATE projects SET downloads_count=10000 WHERE id='a'").run();
+    await refreshCatalogRanking(db, time);
+    expect((await listPublishedProjects(db, query)).items.map((item) => item.id)).toEqual(["e", "d"]);
+    await refreshCatalogRanking(db, time + 1800000);
+    expect((await listPublishedProjects(db, query)).items[0]?.id).toBe("a");
+    await db.prepare("UPDATE projects SET visibility='private' WHERE id IN ('e','b')").run();
+    await project("just-released");
+    const second = await listPublishedProjects(db, { ...query, cursor: first.nextCursor! });
+    expect(second.items.map((item) => item.id)).toEqual(["c", "a"]);
+    expect(second.items[1]?.counts.downloads).toBe(10000);
+    const last = await listPublishedProjects(db, { ...query, cursor: second.nextCursor! });
+    expect(last.items.map((item) => item.id)).toEqual(["just-released"]);
+    expect(last.nextCursor).toBeNull();
+    const filtered = await listPublishedProjects(db, { ...query, search: "just-released" });
+    expect(filtered.items.map((item) => item.id)).toEqual(["just-released"]);
   });
 
   it("keeps all-time counts and publication/update ordering distinct", async () => {

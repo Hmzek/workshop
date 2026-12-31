@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { REVIEW_CHECKER_VERSION } from "../content-checker";
+import { refreshCatalogRanking } from "../storage/catalog-recommendation";
 import {
   autoPublishContentReview,
   claimContentReview,
@@ -384,6 +385,10 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   contentLoadVersion(versionId: string, projectId: string) {
     const env = this.guardedEnv;
     return loadVersionContent(env.DB, env.R2, versionId, projectId);
+  }
+
+  async refreshCatalogRanking(scheduledTime: number) {
+    await refreshCatalogRanking(this.guardedEnv.DB, scheduledTime);
   }
 
   async refreshProjectPeriodMetrics(scheduledTime: number) {

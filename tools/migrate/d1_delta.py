@@ -469,6 +469,9 @@ def build_delta(from_path: Path, to_path: Path, out_dir: Path):
             # 1. Suspend triggers during deterministic state transition
             for name, _ in triggers:
                 groups.append([f"DROP TRIGGER IF EXISTS {quote(name)};"])
+            # Bulk writes bypass the membership triggers. Drop derived rankings
+            # before replay so public reads will rebuild from the imported data.
+            groups.append(["DELETE FROM catalog_rank_snapshots;"])
             groups.extend(mutation_groups)
             # 8. Restore canonical triggers
             for _, trig_sql in triggers:

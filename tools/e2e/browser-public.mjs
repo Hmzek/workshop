@@ -617,29 +617,31 @@ async function checkSortTabs(ctx, state) {
     const sortRequest = (value) =>
       page.waitForResponse((response) => {
         const url = new URL(response.url());
-        return url.pathname === "/api/v1/projects" && (url.searchParams.get("sort") ?? "published") === value;
+        return (
+          url.pathname === "/api/v1/projects" &&
+          url.searchParams.get("search") === "E2E" &&
+          url.searchParams.get("sort") === value
+        );
       });
-    const sortButton = (label) => page.locator(".sorts").getByRole("button", { name: label, exact: true });
+    const sorts = page.getByRole("navigation", { name: "排序" });
+    const sortButton = (label) => sorts.getByRole("button", { name: label, exact: true });
+    assert((await sortButton("推荐").getAttribute("aria-pressed")) === "true", "recommended is selected on entry");
+    const box = page.getByRole("searchbox", { name: "搜索" });
+    await box.fill("E2E");
+    const [filtered] = await Promise.all([sortRequest("recommended"), box.press("Enter")]);
+    assert(filtered.ok(), `recommended search ${filtered.status()}`);
     for (const [sort, label, metric] of [
       ["published", "发布时间", (item) => Date.parse(item.publishedAt)],
       ["updated", "最近更新", (item) => Date.parse(item.updatedAt)],
       ["downloads", "下载", (item) => item.counts.downloads],
       ["likes", "点赞", (item) => item.counts.likes],
+      ["recommended", "推荐", null],
     ]) {
-      const apply = async () => {
-        if (sort === "published") {
-          const box = page.getByRole("searchbox", { name: "搜索" });
-          await box.fill("E2E");
-          await box.press("Enter");
-          return;
-        }
-        await sortButton(label).click();
-      };
-      const [response] = await Promise.all([sortRequest(sort), apply()]);
+      const [response] = await Promise.all([sortRequest(sort), sortButton(label).click()]);
       assert(response.ok(), `${sort} sort ${response.status()}`);
       const result = await response.json();
       assert(result.items.length === 2, `${sort} keeps both matching public projects`);
-      for (let index = 1; index < result.items.length; index += 1) {
+      for (let index = 1; metric && index < result.items.length; index += 1) {
         assert(
           metric(result.items[index - 1]) >= metric(result.items[index]),
           `${sort} API is ordered by actual release metric`,

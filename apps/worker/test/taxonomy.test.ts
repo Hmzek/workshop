@@ -88,7 +88,7 @@ describe("catalogue cache identity", () => {
     const equivalent = canonicalPublicRequest(
       "GET",
       new URL(
-        "https://two.test/api/v1/projects?tag=自定义&tag=人类&projectType=角色&projectType=世界与事件&projectType=角色",
+        "https://two.test/api/v1/projects?sort=recommended&tag=自定义&tag=人类&projectType=角色&projectType=世界与事件&projectType=角色",
       ),
     );
     const contained = canonicalPublicRequest(

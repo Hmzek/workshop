@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PROJECT_SORT,
   type HomeResponse,
   type JsonValue,
   jsonValueSchema,
@@ -123,7 +124,7 @@ export async function getHome(
       db,
       {
         limit: 25,
-        sort: "published",
+        sort: DEFAULT_PROJECT_SORT,
         period: "all",
         projectType: [],
         tag: [],

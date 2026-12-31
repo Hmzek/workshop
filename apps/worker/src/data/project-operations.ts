@@ -7,6 +7,7 @@ import {
   parseTags,
   summarizeAuthorTokenEstimate,
 } from "../storage/authoring-model.js";
+import { ExpiredRanking } from "../storage/catalog-recommendation.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
   getClientChannel,
@@ -27,7 +28,12 @@ import type { DataEnv } from "./storage-guard";
 
 export async function projectList(env: DataEnv, query: Parameters<typeof listPublishedProjects>[1]) {
   if (!(await isValidProjectListCursor(query))) return { ok: false as const, error: "invalid_cursor" as const };
-  return { ok: true as const, data: await listPublishedProjects(env.DB, query, env.PUBLIC_ASSETS_BASE_URL) };
+  try {
+    return { ok: true as const, data: await listPublishedProjects(env.DB, query, env.PUBLIC_ASSETS_BASE_URL) };
+  } catch (error) {
+    if (error instanceof ExpiredRanking) return { ok: false as const, error: "invalid_cursor" as const };
+    throw error;
+  }
 }
 export function projectDetail(env: DataEnv, projectId: string) {
   return getPublishedProject(env.DB, projectId, env.PUBLIC_ASSETS_BASE_URL);

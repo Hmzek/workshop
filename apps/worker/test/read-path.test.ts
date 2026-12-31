@@ -724,7 +724,7 @@ describe("public read path", () => {
       bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-other' WHERE id = 'p-other'"),
     ]);
 
-    const params = `projectType=${encodeURIComponent("角色")}&projectType=${encodeURIComponent("玩法机制")}&limit=2`;
+    const params = `sort=published&projectType=${encodeURIComponent("角色")}&projectType=${encodeURIComponent("玩法机制")}&limit=2`;
     const first = await SELF.fetch(`https://workshop.test/api/v1/projects?${params}`);
     expect(first.status).toBe(200);
     const page1 = (await first.json()) as { total: number; items: Array<{ id: string }>; nextCursor: string | null };

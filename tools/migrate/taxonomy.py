@@ -30,7 +30,7 @@ LEGACY_PROJECT_TYPE_ALIASES = {
 }
 REVIEW_FORMAT = "workshop-taxonomy-review-v1"
 CANDIDATE_FORMAT = "workshop-taxonomy-candidate-v2"
-DERIVED = {"project_search", "project_search_short", "project_search_tags", "catalog_counters"}
+DERIVED = {"project_search", "project_search_short", "project_search_tags", "catalog_counters", "catalog_rank_snapshots"}
 PUBLIC_REPLICAS = {"public_cover_replicas", "public_gallery_replicas"}
 INTERNAL = {"d1_migrations", "sqlite_sequence", "_cf_KV"}
 OBSOLETE = {"extension_type", "project_types", "author_note"}

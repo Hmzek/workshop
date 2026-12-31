@@ -167,7 +167,7 @@ def rows_digest(db):
     tables = {}
     for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table' "
                             "AND name NOT LIKE 'sqlite_%' ORDER BY name"):
-        if name in stage.FTS_SHADOWS:
+        if name in stage.FTS_SHADOWS or name == "catalog_rank_snapshots":
             continue
         rows = [list(row) for row in db.execute("SELECT * FROM " + quote(name))]
         tables[name] = sorted(rows, key=stable)

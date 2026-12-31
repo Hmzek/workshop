@@ -127,6 +127,29 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       await closePage(page);
     }
   });
+  await check("expired recommended pagination reloads the first page on request", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await observePage(page);
+      await routeHome(page);
+      const cursors = [];
+      await page.route(projectsRoute, (route) => {
+        const cursor = new URL(route.request().url()).searchParams.get("cursor");
+        cursors.push(cursor);
+        return cursor
+          ? route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Invalid cursor" } } })
+          : route.fulfill({ json: { items: [work(23)], total: 1, nextCursor: null } });
+      });
+      await page.goto(base);
+      await page.getByRole("button", { name: /^加载更多作品/ }).click();
+      await page.getByRole("button", { name: "重新加载目录", exact: true }).click();
+      await page.getByRole("heading", { name: "目录测试作品 23", exact: true }).waitFor();
+      deepStrictEqual(cursors, ["initial-cursor", null]);
+    } finally {
+      await closePage(page);
+    }
+  });
+
   await check("keyboard refresh keeps a surviving compact result and the next Tab in the catalogue", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     try {

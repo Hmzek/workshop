@@ -310,7 +310,7 @@ export const api = {
     const query = new URLSearchParams();
     if (params.limit !== undefined && params.limit !== 25) query.set("limit", String(params.limit));
     if (params.search?.trim()) query.set("search", params.search.trim());
-    if (params.sort && params.sort !== "published") query.set("sort", params.sort);
+    if (params.sort) query.set("sort", params.sort);
     if (params.period && params.period !== "7d" && (params.sort === "likes" || params.sort === "downloads")) {
       query.set("period", params.period);
     }

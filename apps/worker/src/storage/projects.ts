@@ -18,6 +18,13 @@ import {
   summarizeAuthorTokenEstimate,
 } from "./authoring-model.js";
 import {
+  PUBLIC_PROJECT,
+  type RecommendationProgress,
+  readCatalogRanking,
+  recommendationProgress,
+  recommendPage,
+} from "./catalog-recommendation.js";
+import {
   mapPublicCollectionBadges,
   type PublicCollectionBadgeRow,
   preparePublicCollectionsForProject,
@@ -141,12 +148,6 @@ const PROJECT_SOURCE = "projects p";
 const PROJECT_JOINS = `
   JOIN users u ON u.id = p.author_id
   JOIN project_versions r ON r.id = p.published_version_id
-`;
-
-const PUBLIC_PROJECT = `
-  p.visibility = 'public'
-  AND p.published_version_id IS NOT NULL
-  AND p.deleted_at IS NULL
 `;
 
 function publicImageUrl(key: string, publicKey: string | null, baseUrl?: string): string {
@@ -274,7 +275,7 @@ function toDetail(
 interface CatalogCursor {
   scope: string;
   asOf: string;
-  value: string | number;
+  value: string | number | RecommendationProgress;
   id: string;
   total: number;
 }
@@ -305,7 +306,12 @@ function decodeCursor(cursor: string | undefined, query: ProjectListQuery, scope
     const parsed = JSON.parse(
       new TextDecoder().decode(Uint8Array.from(atob(cursor), (char) => char.charCodeAt(0))),
     ) as Partial<CatalogCursor>;
-    const numeric = query.sort === "likes" || query.sort === "downloads";
+    const validValue =
+      query.sort === "recommended"
+        ? recommendationProgress.safeParse(parsed.value).success
+        : query.sort === "likes" || query.sort === "downloads"
+          ? typeof parsed.value === "number" && Number.isFinite(parsed.value)
+          : typeof parsed.value === "string";
     if (
       parsed.scope === scope &&
       typeof parsed.id === "string" &&
@@ -315,7 +321,7 @@ function decodeCursor(cursor: string | undefined, query: ProjectListQuery, scope
       typeof parsed.total === "number" &&
       Number.isSafeInteger(parsed.total) &&
       parsed.total >= 0 &&
-      (numeric ? typeof parsed.value === "number" && Number.isFinite(parsed.value) : typeof parsed.value === "string")
+      validValue
     ) {
       return parsed as CatalogCursor;
     }
@@ -329,7 +335,7 @@ export async function isValidProjectListCursor(query: ProjectListQuery): Promise
   return !query.cursor || decodeCursor(query.cursor, query, await cursorScope(query)) !== null;
 }
 
-const SORT_COLUMN: Record<ProjectListQuery["sort"], string> = {
+const SORT_COLUMN: Record<Exclude<ProjectListQuery["sort"], "recommended">, string> = {
   updated: PUBLIC_UPDATED_AT,
   published: "COALESCE(p.published_at, '')",
   downloads: "p.downloads_count",
@@ -631,6 +637,18 @@ function buildCatalogCountStatement(db: D1Database, counterKeys: string[] | null
     .bind(...counterKeys);
 }
 
+function catalogSource(query: ProjectListQuery, asOf: string) {
+  const search = query.search ? searchSource(query.search) : null;
+  const tagGroupList = groupTags(query.tag);
+  const source = buildCatalogSource(query, search, tagGroupList);
+  const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
+  const needsVersionInPage = needsVersionInFilter || query.sort === "updated";
+  const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
+  const pageFrom = `FROM ${source.from}${needsVersionInPage ? versionJoin : ""}`;
+  const { where, bindings } = buildCatalogWhere(query, asOf, search, tagGroupList, source);
+  return { pageFrom, where, bindings };
+}
+
 export async function listPublishedProjects(
   db: D1Database,
   query: ProjectListQuery,
@@ -643,15 +661,23 @@ export async function listPublishedProjects(
   const asOf = cursor?.asOf ?? new Date().toISOString();
   const period = query.period ?? DEFAULT_PROJECT_PERIOD;
   const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
-  const search = query.search ? searchSource(query.search) : null;
-  const tagGroupList = groupTags(query.tag);
-  const source = buildCatalogSource(query, search, tagGroupList);
-  const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
-  const needsVersionInPage = needsVersionInFilter || (!periodic && query.sort === "updated");
-  const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
-  const pageFrom = `FROM ${source.from}${needsVersionInPage ? versionJoin : ""}`;
-  const { where, bindings } = buildCatalogWhere(query, asOf, search, tagGroupList, source);
+  const { pageFrom, where, bindings } = catalogSource(query, asOf);
   const counterKeys = catalogCounterKeys(query);
+  if (query.sort === "recommended") {
+    const progress = cursor && typeof cursor.value === "object" ? cursor.value : null;
+    const matches = db.prepare(`SELECT p.id ${pageFrom} WHERE ${where.join(" AND ")}`).bind(...bindings);
+    const meta = { rows_read: 0, rows_written: 0 };
+    const ranking = await readCatalogRanking(db, asOf, progress, matches, counterKeys?.[0] !== "public_total", meta);
+    const { ids, next, total: matched } = recommendPage(ranking, progress, query.limit);
+    const projects = await getPublishedProjectsByIds(db, ids, publicAssetsBaseUrl, meta);
+    onMeta?.(meta);
+    const total = cursor?.total ?? matched;
+    return projectListResponseSchema.parse({
+      items: ids.flatMap((id) => projects.get(id) ?? []),
+      total,
+      nextCursor: next ? encodeCursor({ scope, asOf, value: next, id: ids.at(-1)!, total }) : null,
+    });
+  }
   const useWindowCount = !cursor && counterKeys === null;
   const count = buildCatalogCountStatement(db, counterKeys, cursor);
   const column =
@@ -753,7 +779,12 @@ export async function getPublishedProject(db: D1Database, id: string, publicAsse
   return projectDetailSchema.parse(toDetail(row, collections, publicAssetsBaseUrl));
 }
 
-export async function getPublishedProjectsByIds(db: D1Database, ids: string[], publicAssetsBaseUrl?: string) {
+export async function getPublishedProjectsByIds(
+  db: D1Database,
+  ids: string[],
+  publicAssetsBaseUrl?: string,
+  meta?: { rows_read: number; rows_written: number },
+) {
   if (ids.length === 0) return new Map<string, ProjectSummary>();
   // A member's subscription list can exceed D1's 100 bound parameters per query.
   const result = await db
@@ -763,5 +794,6 @@ export async function getPublishedProjectsByIds(db: D1Database, ids: string[], p
     )
     .bind(JSON.stringify(ids))
     .all<ProjectRow>();
+  if (meta) meta.rows_read += result.meta.rows_read;
   return new Map(result.results.map((row) => [row.id, toSummary(row, publicAssetsBaseUrl)]));
 }

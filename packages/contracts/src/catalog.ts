@@ -395,7 +395,8 @@ export const projectTagsSchema = z
   .max(MAX_CUSTOM_TAGS)
   .refine((values) => new Set(values).size === values.length, "标签不能重复");
 
-export const projectSortSchema = z.enum(["updated", "published", "downloads", "likes"]);
+export const projectSortSchema = z.enum(["recommended", "updated", "published", "downloads", "likes"]);
+export const DEFAULT_PROJECT_SORT = "recommended";
 
 export const projectPeriodSchema = z.enum(["all", "7d", "15d", "30d", "90d"]);
 export type ProjectPeriod = z.infer<typeof projectPeriodSchema>;
@@ -527,7 +528,7 @@ export type ProjectGalleryResponse = z.infer<typeof projectGalleryResponseSchema
 export const projectListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(25),
   cursor: z.string().max(2048).optional(),
-  sort: projectSortSchema.default("published"),
+  sort: projectSortSchema.default(DEFAULT_PROJECT_SORT),
   // UTC rolling window for likes/downloads; omitted means 7 days.
   // Like windows sum transitions (including unlikes of older likes), not active likes.
   period: projectPeriodSchema.optional(),

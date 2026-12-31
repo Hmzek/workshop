@@ -40,6 +40,7 @@ const expectedTables = [
   "user_notifications",
   "author_submission_tokens",
   "startup_block_daily",
+  "catalog_rank_snapshots",
 ];
 
 const tables = new Set(

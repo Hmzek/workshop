@@ -580,6 +580,7 @@ describe("unified frozen submissions", () => {
     const failure = new Error("Recommendation batch failed");
     const mixedExports = {
       DataService: {
+        refreshCatalogRanking: (timestamp: number) => workerExports.DataService.refreshCatalogRanking(timestamp),
         async buildScheduledRecommendationBatch() {
           throw failure;
         },

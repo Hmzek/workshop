@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  ApiError,
   api,
   formatEmbeddedApiError,
   formatUserErrorDetail,
@@ -22,7 +23,7 @@ import {
 import type { HomeLoadState, PublicRefresh } from "../../shell/useWorkshopHome";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
 import { catalogueHeaderBottom } from "./catalogueViewport";
-import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
+import { type CatalogueFilters, DEFAULT_CATALOGUE_SORT, useCatalogueFilters } from "./useCatalogueFilters";
 import { type CatalogueFirstPage, cataloguePublicationKey, useCatalogueUpdates } from "./useCatalogueUpdates";
 
 type CatalogueRequest = { queryKey: string; retry: number; refresh: PublicRefresh };
@@ -112,7 +113,7 @@ export function useCatalogue({
   ]);
   const initialHome =
     !search.trim() &&
-    sort === "published" &&
+    sort === DEFAULT_CATALOGUE_SORT &&
     projectTypes.length === 0 &&
     !includeContained &&
     !author &&
@@ -308,7 +309,7 @@ function useCatalogueProjects({
             freshUntil = deadline;
             reportFreshUntil?.(deadline);
           },
-          { revalidate: Boolean(reportFreshUntil) },
+          { revalidate: Boolean(reportFreshUntil) || listRetry > 0 },
         )
         .then((result) => {
           if (generation === generationRef.current) accept(request, result, Date.now(), freshUntil);
@@ -350,7 +351,16 @@ function useCatalogueProjects({
       })
       .catch((err: unknown) => {
         if (generation !== generationRef.current) return;
-        setLoadMoreError(withErrorPrefix("加载更多失败：", err));
+        if (err instanceof ApiError && err.status === 400 && filtersRef.current.sort === DEFAULT_CATALOGUE_SORT) {
+          setNextCursor(null);
+          setLoadMoreError({
+            message: "这份推荐排名已过期。重新加载后会保留筛选条件，从第一页开始。",
+            detail: null,
+            requestId: err.requestId,
+          });
+        } else {
+          setLoadMoreError(withErrorPrefix("加载更多失败：", err));
+        }
         loadingMoreRef.current = false;
         setLoadingMore(false);
       });

@@ -540,7 +540,7 @@ export function WorkshopCatalogue({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2 max-sm:order-3 max-sm:w-full max-sm:justify-between max-sm:gap-1.5">
+        <div className="flex items-center gap-2 max-sm:order-3 max-sm:w-full max-sm:flex-wrap max-sm:justify-between max-sm:gap-1.5">
           <nav
             className="sorts m-0 flex flex-wrap items-center gap-1 border-0 bg-transparent p-0 max-sm:gap-0.5 max-sm:py-0.5"
             aria-label="排序"
@@ -549,8 +549,14 @@ export function WorkshopCatalogue({
               <button
                 key={value}
                 type="button"
+                aria-pressed={sort === value}
+                title={
+                  value === "recommended"
+                    ? "综合近期热度、累计下载和点赞，兼顾新作与最近更新。所有玩家使用相同的排序规则。"
+                    : undefined
+                }
                 className={clsx(
-                  "inline-flex min-h-[var(--toolbar-control-height)] items-center rounded border px-2.5 py-1 text-sm transition-colors max-sm:px-2 max-sm:py-0 max-sm:text-compact",
+                  "inline-flex min-h-[var(--toolbar-control-height)] items-center rounded border px-2.5 py-1 text-sm transition-colors max-sm:px-1 max-sm:py-0 max-sm:text-compact",
                   sort === value
                     ? "border-accent/42 bg-accent/14 text-[#e8d5b5]"
                     : "border-border bg-transparent text-muted hover:border-border-strong hover:bg-white/[0.045] hover:text-ink",
@@ -679,7 +685,7 @@ export function WorkshopCatalogue({
         nextCursor={nextCursor}
         loadingMore={loadingMore || refreshingPublications}
         loadMoreError={loadMoreError}
-        onLoadMore={loadMore}
+        onLoadMore={nextCursor ? loadMore : () => setListRetry((value) => value + 1)}
       />
 
       <CatalogueUpdateNotice

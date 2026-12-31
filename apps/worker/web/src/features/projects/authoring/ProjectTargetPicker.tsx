@@ -87,7 +87,7 @@ export function ProjectTargetPicker({
     let active = true;
     const timer = window.setTimeout(() => {
       void api
-        .projects({ search: trimmed, limit: 8 })
+        .projects({ search: trimmed, limit: 8, sort: "published" })
         .then((res) => {
           if (active) {
             setResults(res.items);

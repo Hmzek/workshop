@@ -2,6 +2,7 @@ import {
   type CollectionListQuery,
   collectionListQuerySchema,
   DEFAULT_PROJECT_PERIOD,
+  DEFAULT_PROJECT_SORT,
   type ProjectListQuery,
   projectBatchQuerySchema,
   projectListQuerySchema,
@@ -126,7 +127,7 @@ function canonicalProjectList(source: URLSearchParams): { search: URLSearchParam
 
   const query = new URLSearchParams();
   if (parsed.data.limit !== 25) query.set("limit", String(parsed.data.limit));
-  if (parsed.data.sort !== "published") query.set("sort", parsed.data.sort);
+  if (parsed.data.sort !== DEFAULT_PROJECT_SORT) query.set("sort", parsed.data.sort);
 
   // Omitted defaults must have the same meaning in the cache key and the source query.
   const cursor = parsed.data.cursor || undefined;

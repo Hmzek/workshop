@@ -51,6 +51,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(now));
   await bindings.DB.exec(`
+    DELETE FROM catalog_rank_snapshots;
     DELETE FROM recommendation_batch_eligibility;
     DELETE FROM recommendation_batch_activations;
     DELETE FROM recommendation_batches;
@@ -229,6 +230,20 @@ describe("scheduled jobs", () => {
     const flow = await bindings.DB.prepare("SELECT id FROM oauth_flows").all();
     expect(session.results).toEqual([{ token_hash: "expired" }]);
     expect(flow.results).toEqual([{ id: "expired" }]);
+  });
+
+  it("refreshes the shared catalogue twice an hour, independently of the discovery batch", async () => {
+    await seedProject("p1", 7);
+    for (const minute of ["05", "20", "35", "50"]) {
+      await runScheduled(bindings, workerExports, Date.parse(`2026-10-21T01:${minute}:00.000Z`));
+    }
+    const rows = await bindings.DB.prepare(
+      "SELECT DISTINCT generation FROM catalog_rank_snapshots ORDER BY generation",
+    ).all<{ generation: number }>();
+    expect(rows.results.map((row) => row.generation)).toEqual([
+      Date.parse("2026-10-21T01:05:00.000Z"),
+      Date.parse("2026-10-21T01:35:00.000Z"),
+    ]);
   });
 
   it("refreshes materialized period metrics only on even-hour :05 scheduled ticks", async () => {
