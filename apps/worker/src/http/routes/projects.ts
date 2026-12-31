@@ -1,6 +1,7 @@
 import { projectPreviewKindSchema, projectPreviewSchema, projectVariablePreviewSchema } from "@workshop/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { cacheTtl } from "../../cache/cache-policy";
 import { dataClient, fetchProjectPreview, forwardDataRequest } from "../../data-client.js";
 import type { Env } from "../../env";
 import { logEvent } from "../../observability.js";
@@ -87,17 +88,15 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
     if (result.error === "bad_request") return jsonError(c, "bad_request", "Idempotency-Key must be a UUID v4");
     if (result.error === "rate_limited") return jsonError(c, "rate_limited", "Daily acquisition limit reached");
     if (result.error === "conflict")
-      return jsonError(
-        c,
-        "conflict",
-        "Original release unavailable; refresh and start a new acquisition",
-        result.details,
-      );
+      return jsonError(c, "conflict", "Original release unavailable; refresh and start a new acquisition", {
+        ...result.details,
+        publicCacheSeconds: cacheTtl(c.env, "public"),
+      });
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (result.error === "upgrade_required") return jsonError(c, "upgrade_required", result.message, result.details);
-    return jsonError(c, "not_found", "Release not found");
+    return jsonError(c, "not_found", "Release not found", { publicCacheSeconds: cacheTtl(c.env, "public") });
   }
   return c.json(result.data, 201);
 });
