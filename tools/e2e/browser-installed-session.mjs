@@ -90,6 +90,9 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false, c
         }
         if (["cw:ready", "cw:request-context"].includes(data?.type)) {
           source.postMessage({ type: "cw:context", requestId: data.requestId, ...${JSON.stringify(context)} }, origin);
+          window.disconnectHost = () => source.postMessage({
+            type: "cw:context", requestId: data.requestId, connected: false, duplicateHost: true, error: "测试酒馆断连"
+          }, origin);
           return;
         }
         if (!${JSON.stringify(longPreview || Boolean(copies))} || typeof data?.requestId !== "string") return;
@@ -401,13 +404,21 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
           assert(!messages.includes("cw:confirm-install"), "no uninstall write occurs during preview or cancel");
 
           await openPreview.click();
+          await first.waitFor();
+          const readingPosition = await body.evaluate((node) => {
+            node.scrollTop = (node.scrollHeight - node.clientHeight) / 2;
+            return node.scrollTop;
+          });
+          assert(readingPosition > 0, "the reader has scrolled into the preview");
+          const currentPosition = () => body.evaluate((node) => node.scrollTop);
           await confirm.click();
           await page.waitForFunction(() => typeof window.rejectInstall === "function");
           const progress = dialog.getByRole("status", { name: "操作进度" });
           assert(await canPointAt(progress), "pending feedback stays visible with a long preview");
-          assert(await body.evaluate((node) => node.scrollTop === 0), "confirmation preserves the reading position");
+          assert((await currentPosition()) === readingPosition, "confirmation keeps the reader in place");
           await page.evaluate(() => window.rejectInstall());
           assert(await canPointAt(dialog.getByRole("alert")), "failure is visible without scrolling");
+          assert((await currentPosition()) === readingPosition, "failure keeps the reader in place");
           const details = dialog.getByRole("button", { name: "查看详情" });
           assert(await canPointAt(details), "the failure offers a reachable link to its cause");
           await details.click();
@@ -421,6 +432,54 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
 }
 
 export async function runInstalledCopyCheck({ base, browser, observePage, check, screenshot }, project) {
+  await check("disconnecting the host dismisses the active installation challenge", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => {
+        localStorage.setItem("cw_session_token", token);
+        window.turnstile = { render: () => "pending", remove() {} };
+      }, tokens.member);
+      await page.route(`${base}/disconnect-check`, (route) =>
+        route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: embeddedHost(base, "other", { longPreview: true }),
+        }),
+      );
+      await page.route("**/api/v1/turnstile/config", (route) =>
+        route.fulfill({ json: { enabled: true, siteKey: "test" } }),
+      );
+      let requests = 0;
+      await page.route(
+        (url) => url.pathname.endsWith(`/projects/${project.id}/acquisitions`),
+        (route) => {
+          requests++;
+          return route.fulfill({ status: 403, json: { error: { code: "turnstile_required", message: "验证" } } });
+        },
+      );
+      await page.goto(`${base}/disconnect-check`);
+      const site = page.frameLocator("iframe");
+      await site.getByRole("button", { name: /账号菜单/ }).waitFor();
+      await site
+        .getByRole("region", { name: "作品目录" })
+        .getByRole("button", { name: project.title, exact: true })
+        .click();
+      await site.getByRole("button", { name: /安装到角色卡/ }).click();
+      const challenge = site.getByRole("dialog", { name: "安全验证" });
+      await challenge.waitFor();
+      const download = site.getByText("准备安装", { exact: true });
+      await download.waitFor({ state: "attached" });
+      await page.evaluate(() => window.disconnectHost());
+      await download.waitFor({ state: "detached" });
+      await challenge.waitFor({ state: "detached" });
+      await screenshot(page, "install-disconnected");
+      assert(requests === 1, "no new acquisition after disconnect");
+      assert(!(await page.evaluate(() => window.installRequests.includes("cw:confirm-install"))), "no install write");
+    } finally {
+      await closePage(page);
+    }
+  });
+
   await check("updating a card-only copy requires an explicit book before previewing the whole release", async () => {
     const bookCopy = (book) => ({
       instanceId: book,
