@@ -174,7 +174,10 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
           "existing frame receives focus",
         );
         await page.clock.fastForward(16_000);
-        if (!mobile) await checkWebErrors(page, script, site, logs);
+        if (!mobile) {
+          await checkWebErrors(page, script, site, logs);
+          await checkHostResize(page, frame);
+        }
         await close.click();
         await frame.waitFor({ state: "detached" });
         fault = "boot";
@@ -265,6 +268,28 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
       }
     });
   }
+}
+
+async function checkHostResize(page, frame) {
+  // SillyTavern's transformed root loses its in-flow height when the body becomes fixed.
+  const style = await page.addStyleTag({
+    content: `html { transform: translateZ(0) }
+      body { margin: 0; height: 100dvh }
+      @media (max-width: 1000px) { body { position: fixed } }`,
+  });
+  const wide = page.viewportSize();
+  for (const viewport of [{ width: 390, height: 740 }, wide]) {
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(
+      (element) => {
+        const box = element.getBoundingClientRect();
+        return box.height >= innerHeight - 84 && box.bottom <= innerHeight;
+      },
+      await frame.elementHandle(),
+      { timeout: 3000 },
+    );
+  }
+  await style.evaluate((node) => node.remove());
 }
 
 async function checkWebErrors(page, script, site, logs) {
