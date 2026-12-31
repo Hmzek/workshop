@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROJECT_PERIOD,
+  type ProjectBatchResponse,
   type ProjectDetail,
   type ProjectListQuery,
   type ProjectSummary,
@@ -175,8 +176,24 @@ function parseGallery(value: string, baseUrl?: string): ProjectSummary["gallery"
 
 const avatarUrl = discordAvatarUrl;
 
-function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummary {
+function toSummary(
+  row: ProjectRow,
+  publicAssetsBaseUrl?: string,
+  budget?: { remainingBytes: number },
+): ProjectBatchResponse["items"][number] {
   const versionRowId = row.published_version_id ?? row.id;
+  const estimate = parseAuthorTokenEstimateForSummary(row.author_token_estimate, {
+    table: "project_versions",
+    column: "author_token_estimate",
+    rowId: versionRowId,
+    versionId: row.published_version_id,
+  });
+  let omitted = false;
+  if (budget && estimate?.entries) {
+    const size = new TextEncoder().encode(JSON.stringify(estimate.entries)).byteLength;
+    omitted = size > budget.remainingBytes;
+    if (!omitted) budget.remainingBytes -= size;
+  }
   return {
     id: row.id,
     title: row.title,
@@ -221,14 +238,8 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,
-    authorTokenEstimate: summarizeAuthorTokenEstimate(
-      parseAuthorTokenEstimateForSummary(row.author_token_estimate, {
-        table: "project_versions",
-        column: "author_token_estimate",
-        rowId: versionRowId,
-        versionId: row.published_version_id,
-      }),
-    ),
+    authorTokenEstimate: budget && !omitted ? estimate : summarizeAuthorTokenEstimate(estimate),
+    ...(omitted ? { tokenEntriesOmitted: true } : {}),
   };
 }
 
@@ -669,7 +680,7 @@ export async function listPublishedProjects(
     const meta = { rows_read: 0, rows_written: 0 };
     const ranking = await readCatalogRanking(db, asOf, progress, matches, counterKeys?.[0] !== "public_total", meta);
     const { ids, next, total: matched } = recommendPage(ranking, progress, query.limit);
-    const projects = await getPublishedProjectsByIds(db, ids, publicAssetsBaseUrl, meta);
+    const projects = await getPublishedProjectsByIds(db, ids, publicAssetsBaseUrl, { meta });
     onMeta?.(meta);
     const total = cursor?.total ?? matched;
     return projectListResponseSchema.parse({
@@ -783,7 +794,7 @@ export async function getPublishedProjectsByIds(
   db: D1Database,
   ids: string[],
   publicAssetsBaseUrl?: string,
-  meta?: { rows_read: number; rows_written: number },
+  { entryEstimateBytes, meta }: { entryEstimateBytes?: number; meta?: { rows_read: number } } = {},
 ) {
   if (ids.length === 0) return new Map<string, ProjectSummary>();
   // A member's subscription list can exceed D1's 100 bound parameters per query.
@@ -795,5 +806,6 @@ export async function getPublishedProjectsByIds(
     .bind(JSON.stringify(ids))
     .all<ProjectRow>();
   if (meta) meta.rows_read += result.meta.rows_read;
-  return new Map(result.results.map((row) => [row.id, toSummary(row, publicAssetsBaseUrl)]));
+  const budget = entryEstimateBytes === undefined ? undefined : { remainingBytes: entryEstimateBytes };
+  return new Map(result.results.map((row) => [row.id, toSummary(row, publicAssetsBaseUrl, budget)]));
 }

@@ -438,6 +438,31 @@ test("install and update keep author-disabled character regexes inactive", async
   assert.equal(result.scan.instances[0].state, "clean");
 });
 
+test("an empty migrated character filter is clean, but filter and content edits remain visible", async () => {
+  const h = harness();
+  const { instanceId } = await deliver(h.manager, bookInstall());
+  const row = entries(h.state.books.A)[0];
+  const update = { ...bookInstall(), action: "update", instanceId, project: { id: "story", version: "2" } };
+  row.characterFilter = [];
+  assert.equal((await h.manager.scan()).instances[0].state, "clean");
+  const preview = await h.manager.preview(update);
+  assert.deepEqual(preview.playerChanges, []);
+  assert.ok(!preview.changes.some((change) => change.key === "uid:1"));
+  await h.manager.cancel(preview.previewId);
+
+  row.characterFilter = [{ type: "character", name: "Alice", state: "required" }];
+  assert.equal((await h.manager.scan()).instances[0].state, "localChanged");
+  const filtered = await h.manager.preview(update);
+  assert.deepEqual(JSON.parse(filtered.playerChanges[0].after).characterFilter, row.characterFilter);
+  await h.manager.cancel(filtered.previewId);
+
+  row.characterFilter = [];
+  row.content = `player edit\n${row.content}`;
+  const edited = await h.manager.preview(update);
+  assert.match(edited.playerChanges[0].after, /player edit/);
+  assert.deepEqual(row.characterFilter, []);
+});
+
 test("same project in two books has independent versions and character regex ownership", async () => {
   const h = harness();
   const a = seedRecordedInstall(h, "A", "1");
@@ -879,6 +904,7 @@ test("legacy EJS migration to a new book preserves unrelated rows", async () => 
   assert.equal(scan.instances[0].location.worldbook, "New");
   assert.equal(scan.instances[0].instanceId, initial.instances[0].instanceId);
   assert.equal(scan.instances[0].state, "baselineUnknown");
+  assert.equal(scan.instances[0].tokenEntries[0].contentMatches, false);
 });
 test("cross-project conflicting legacy identity is left untouched, cannot be migrated, and does not block installs", async () => {
   const h = harness();
@@ -2678,6 +2704,7 @@ test("compatibility mode formats worldbook entries for v4.3 cards and blocks sta
 
 test("scan computes per-instance and scope token estimates reusing domain rules", async () => {
   const h = harness();
+  const disabledContent = "备用设定";
   h.state.books.A.push(
     {
       uid: 100,
@@ -2691,7 +2718,7 @@ test("scan computes per-instance and scope token estimates reusing domain rules"
       name: "基础已关闭条目",
       enabled: false,
       strategy: { type: "selective", keys: ["秘境"] },
-      content: "关闭的基础条目内容。",
+      content: disabledContent,
     },
   );
   const worldbook = JSON.stringify({
@@ -2716,7 +2743,7 @@ test("scan computes per-instance and scope token estimates reusing domain rules"
         comment: "默认关闭设定",
         enabled: false,
         constant: true,
-        content: "未开启的备用设定。",
+        content: disabledContent,
       },
     ],
   });
@@ -2752,9 +2779,30 @@ test("scan computes per-instance and scope token estimates reusing domain rules"
   assert.equal(summary.installed.constantCount, 1);
   assert.equal(summary.installed.conditionalCount, 1);
   assert.equal(summary.installed.disabledCount, 1);
+  // The same text costs the same with and without the appended identity and separator.
+  assert.equal(summary.installed.disabledTokens, summary.other.disabledTokens);
   assert.equal(summary.total.constantTokens, summary.installed.constantTokens + summary.other.constantTokens);
   assert.equal(summary.total.conditionalTokens, summary.installed.conditionalTokens + summary.other.conditionalTokens);
   assert.equal(summary.total.disabledTokens, summary.installed.disabledTokens + summary.other.disabledTokens);
+
+  h.state.regex[0].replace_string = "玩家只改了正则";
+  const [regexEdited] = (await h.manager.scan()).instances;
+  assert.equal(regexEdited.state, "localChanged");
+  assert.equal(regexEdited.worldbookUnchanged, true);
+  const [first, second] = h.state.books.A.filter((row) => namespace(row, "workshop_entry"));
+  first.enabled = false;
+  second.content = second.content.replace("按需触发的事件剧情描述。", "<%= event %>");
+  const [edited] = (await h.manager.scan()).instances;
+  assert.equal(edited.worldbookUnchanged, false);
+  assert.deepEqual(
+    edited.tokenEntries.map((e) => [e.entryKey, e.enabled, e.contentMatches, e.isPureDynamic]),
+    [
+      ["uid:1", false, true, false],
+      ["uid:2", true, false, true],
+      ["uid:3", false, true, false],
+    ],
+  );
+  assert.notEqual(edited.tokenEntries[1].contentHash, inst.tokenEntries[1].contentHash);
 });
 
 test("persists version-scoped authorTokenEstimate across scan, migrate, and update", async () => {

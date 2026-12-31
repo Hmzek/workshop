@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { formatTokenCount } from "../../lib/token-format";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
@@ -21,7 +22,6 @@ import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
 import {
   countInstalledFilters,
-  formatTokenCount,
   type InstalledFilterKey,
   type InstalledItem,
   type InstalledSortKey,
@@ -121,8 +121,8 @@ function ScanScopePicker({
         </summary>
         <div className="mt-3 grid gap-2.5">
           <p className="m-0 text-sm leading-[1.55] text-muted">
-            扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}
-            」时执行，默认勾选当前角色卡主世界书、附加世界书、聊天世界书与已启用的全局世界书。
+            打开工坊时自动核对当前生效的世界书。可调整扫描范围并点击「{hasScan ? "重新扫描" : "开始扫描"}
+            」，默认勾选主世界书、附加世界书、聊天世界书与已启用的全局世界书。
           </p>
           <div className="flex flex-wrap gap-2">
             <Button

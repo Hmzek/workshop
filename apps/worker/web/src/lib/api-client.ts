@@ -205,9 +205,13 @@ export async function requestBlob(url: string): Promise<Blob> {
   return response.blob();
 }
 
-export async function requestReleaseFile(url: string, extraHeaders: Record<string, string>): Promise<ArrayBuffer> {
+export async function requestReleaseFile(
+  url: string,
+  extraHeaders: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
   const headers = isSameOriginUrl(url) ? { ...authHeaders(), ...(extraHeaders ?? {}) } : {};
-  const response = await fetch(url, { headers, redirect: "error" });
+  const response = await fetch(url, { headers, redirect: "error", signal });
   if (!response.ok) await throwApiError(response);
   return response.arrayBuffer();
 }

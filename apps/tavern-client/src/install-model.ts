@@ -310,6 +310,9 @@ function canonicalWorldbookPayload(row: Row): Row {
   }
   if (cleaned.extra && Object.keys(cleaned.extra).length === 0) delete cleaned.extra;
   if (cleaned.extensions && Object.keys(cleaned.extensions).length === 0) delete cleaned.extensions;
+  // SillyTavern migrates TavernHelper's default empty character filter to [] on load.
+  // Reuse the helper default only for comparison, keeping actual filter rules intact.
+  if (Array.isArray(cleaned.characterFilter) && cleaned.characterFilter.length === 0) delete cleaned.characterFilter;
   const projected = projectWorldbook(cleaned);
   delete projected.uid;
   if (typeof projected.content === "string") {
