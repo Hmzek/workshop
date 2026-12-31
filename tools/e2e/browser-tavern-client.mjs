@@ -206,6 +206,10 @@ export async function runTavernClientCheck(
           await page.locator("iframe").waitFor({ state: "detached" });
           assert.equal(await page.evaluate(() => window.hostWrites), 0);
           assert.deepEqual(writes, [], "closing or abandoning a draft never writes to Workshop");
+
+          await page.evaluate(() => window.buttons.命定创意工坊());
+          await openDetail();
+          await checkConflictRefresh({ page, site, api, mixedProject, note, detail, confirmExit });
         } finally {
           await closePage(page);
         }
@@ -275,6 +279,35 @@ export async function runTavernClientCheck(
       await closePage(page);
     }
   });
+}
+
+async function checkConflictRefresh({ page, site, api, mixedProject, note, detail, confirmExit }) {
+  await note.fill("刷新前的笔记");
+  const fixture = await api(`/api/v1/projects/${mixedProject.id}`);
+  const v1 = JSON.parse(fixture.body);
+  const currentProject = { ...v1, versionLabel: "2", publishedVersionId: "replacement-id" };
+  const versions = [];
+  await page.route(`https://site.test/api/v1/projects/${mixedProject.id}/acquisitions**`, (route) => {
+    versions.push(new URL(route.request().url()).searchParams.get("versionId"));
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: "conflict", message: "版本已变更", details: { currentProject } } },
+    });
+  });
+  const install = detail.getByRole("button", { name: /安装到角色卡/ });
+  const refresh = site.getByRole("button", { name: "刷新作品信息" });
+  await install.click();
+  await refresh.click();
+  await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal(await note.inputValue(), "刷新前的笔记");
+  await install.click();
+  await refresh.click();
+  await confirmExit.getByRole("button", { name: "放弃并刷新" }).click();
+  await detail.getByText("v2", { exact: true }).first().waitFor();
+  assert.deepEqual(versions, [v1.publishedVersionId, v1.publishedVersionId]);
+  await install.click();
+  await refresh.waitFor();
+  assert.equal(versions[2], currentProject.publishedVersionId);
 }
 
 async function checkMenuRecovery({ browser, check, observePage }, bundle) {

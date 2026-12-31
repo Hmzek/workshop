@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import type { ReleaseRefresh } from "../projects/usePublishedDetail";
 import {
   readAuthorTokenEstimateCache,
   resolveInstanceAuthorTokenEstimate,
@@ -13,7 +14,7 @@ import { hasPublishedUpdate } from "./version-match";
 const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
 type InstalledProjectsOptions = HostContext | null;
-export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean) {
+export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean, refresh?: ReleaseRefresh) {
   const [installedProjects, setInstalledProjects] = useState<Record<string, ProjectSummary | null | undefined>>({});
   const [installedFailed, setInstalledFailed] = useState<Record<string, true>>({});
   const [installedReload, setInstalledReload] = useState(0);
@@ -80,15 +81,18 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   const installedItems: InstalledItem[] = useMemo(() => {
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {
-      const project = installedProjects[instance.projectId];
+      const snapshot = installedProjects[instance.projectId];
+      const stale =
+        refresh && instance.projectId === refresh.projectId && snapshot?.publishedVersionId === refresh.rejectedVersion;
+      const project = stale ? refresh.currentProject : snapshot;
       return {
         instance,
         project,
-        failed: Boolean(installedFailed[instance.projectId]),
+        failed: Boolean(installedFailed[instance.projectId] || (stale && !project)),
         authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
       };
     });
-  }, [instances, installedProjects, installedFailed]);
+  }, [instances, installedProjects, installedFailed, refresh]);
   useEffect(() => {
     const updates = installedItems.flatMap(({ instance, project, authorTokenEstimate }) =>
       project?.publishedVersionId === instance.version && project.authorTokenEstimate !== undefined
@@ -99,7 +103,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   }, [installedItems]);
   const installedPending = installedItems.some((item) => item.project === undefined && !item.failed);
   const installedUpdateCount =
-    installedPending || Object.keys(installedFailed).length > 0
+    installedPending || installedItems.some((item) => item.failed)
       ? null
       : installedItems.filter((item) => hasPublishedUpdate(item.instance, item.project)).length;
   function reloadInstalledProjects(): void {

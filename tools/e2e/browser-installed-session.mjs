@@ -638,10 +638,9 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       await dialog.getByRole("alert").waitFor();
       assert(acquisitionKeys[2] && acquisitionKeys[2] !== acquisitionKeys[0], "a new action gets a fresh key");
       assert(!(await dialog.getByRole("button", { name: "重新下载" }).count()), "stale versions cannot be retried");
-      const refreshed = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith(`/projects/${project.id}`));
       await dialog.getByRole("button", { name: "刷新作品信息" }).click();
-      await refreshed;
-      await detail.getByRole("button", { name: "更新", exact: true }).waitFor();
+      await site.getByText("作品信息尚未更新，请稍后重试。", { exact: true }).waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "更新", exact: true }).count(), 0);
       assert(acquisitionKeys.length === 3, "refresh does not automatically download a different version");
     } finally {
       await closePage(page);

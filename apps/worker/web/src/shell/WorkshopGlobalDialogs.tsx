@@ -14,12 +14,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
+import type { InstallDownload } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import type { NotificationAction } from "../features/notifications/notificationModel";
 import type { useInboxNotifications } from "../features/notifications/useInboxNotifications";
@@ -319,7 +319,7 @@ export function WorkshopGlobalDialogs({
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
   installTarget: ReturnType<typeof useHostConnection>["installTarget"];
-  onRefreshRelease: (project: ProjectSummary) => void;
+  onRefreshRelease: (download: InstallDownload) => void;
   setInstallTarget: ReturnType<typeof useHostConnection>["setInstallTarget"];
   bridge: ReturnType<typeof useHostConnection>["bridge"];
   context: ReturnType<typeof useHostConnection>["context"];
@@ -590,7 +590,7 @@ export function WorkshopGlobalDialogs({
                   download={installTarget}
                   onRefresh={() => {
                     setInstallTarget(null);
-                    onRefreshRelease(installTarget.project);
+                    onRefreshRelease(installTarget);
                   }}
                   installBlock={installBlock}
                   onClose={() => setInstallTarget(null)}

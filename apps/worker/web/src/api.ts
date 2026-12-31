@@ -245,7 +245,8 @@ export const api = {
     }
     return raw;
   },
-  project: (id: string) => requestJson<ProjectDetail>(`/api/v1/projects/${encode(id)}`, {}, true),
+  project: (id: string, revalidate = false) =>
+    readPublicSnapshot<ProjectDetail>(`/api/v1/projects/${encode(id)}`, undefined, revalidate),
   projectVariablePreview: (id: string, signal?: AbortSignal) =>
     withTurnstileHeader(
       (headers) =>

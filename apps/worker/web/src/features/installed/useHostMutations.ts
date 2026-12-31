@@ -75,7 +75,21 @@ export type InstallDownload = {
   error?: UserFacingError;
   acquisitionId?: string;
   recovery?: "refresh" | "close";
+  currentProject?: ProjectDetail;
 };
+
+function downloadFailure(reason: unknown): Pick<InstallDownload, "recovery" | "currentProject" | "error"> {
+  const failure = reason instanceof ApiError ? reason : null;
+  const status = failure?.status;
+  const recovery = status === 409 || status === 404 ? "refresh" : status === 429 ? "close" : undefined;
+  const details = failure?.details as { currentProject?: ProjectDetail } | undefined;
+  const currentProject = status === 409 ? details?.currentProject : undefined;
+  const error =
+    currentProject && failure
+      ? { message: failure.message, detail: null, requestId: failure.requestId }
+      : formatUserErrorDetail(reason);
+  return { recovery, currentProject, error };
+}
 
 async function fetchProjectFiles(
   project: ProjectSummary,
@@ -396,9 +410,7 @@ export function useHostMutations({
       });
     } catch (reason) {
       if (!signal.aborted && currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
-        const status = reason instanceof ApiError ? reason.status : null;
-        const recovery = status === 409 || status === 404 ? "refresh" : status === 429 ? "close" : undefined;
-        setInstallTarget({ ...target, acquisitionId, recovery, error: formatUserErrorDetail(reason) });
+        setInstallTarget({ ...target, acquisitionId, ...downloadFailure(reason) });
       }
     } finally {
       if (download.current === controller) download.current = null;

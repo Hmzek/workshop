@@ -98,14 +98,14 @@ export function useCatalogueDetailHistory({
     history.back();
   }
 
-  function promptDetailExit(finish: () => void) {
+  function promptDetailExit(finish: () => void, confirmLabel = "放弃并返回") {
     const scopeAtPrompt = closeScopeRef.current;
     if (!scopeAtPrompt || confirmingRef.current) return;
     confirmingRef.current = true;
     void confirm({
       title: "放弃未保存的内容？",
       description: "还有评分、笔记或推荐未保存。取消会保留你输入的内容。",
-      confirmLabel: "放弃并返回",
+      confirmLabel,
       tone: "danger",
       dedupeKey: "catalogue-detail-exit",
     })
@@ -115,7 +115,7 @@ export function useCatalogueDetailHistory({
           onSaving();
           return;
         }
-        executeDetailExit(finish);
+        finish();
       })
       .finally(() => {
         confirmingRef.current = false;
@@ -155,7 +155,7 @@ export function useCatalogueDetailHistory({
     }
     if (state === "dirty") {
       history.forward();
-      promptDetailExit(close);
+      promptDetailExit(() => executeDetailExit(close));
       return;
     }
     current.active = false;
@@ -173,26 +173,30 @@ export function useCatalogueDetailHistory({
     return () => window.removeEventListener("popstate", onTraversal);
   }, [standalone]);
 
-  function leaveCatalogueDetail(finish: () => void = close) {
+  function guardDetailChange(finish: () => void, confirmLabel?: string) {
     if (!closeScope) {
       finish();
       return;
     }
-    if (detailExitBlocked() || confirmingRef.current || entry.current?.pending) return;
+    if (confirmingRef.current || entry.current?.pending) return;
     const state = readDetailExitState();
     if (state === "saving") {
       onSaving();
       return;
     }
     if (state === "clean") {
-      executeDetailExit(finish);
+      finish();
       return;
     }
-    promptDetailExit(finish);
+    promptDetailExit(finish, confirmLabel);
   }
 
   return {
     openCatalogueDetail,
-    leaveCatalogueDetail,
+    leaveCatalogueDetail(finish: () => void = close) {
+      if (closeScope && detailExitBlocked()) return;
+      guardDetailChange(() => executeDetailExit(finish));
+    },
+    refreshCatalogueDetail: (refresh: () => void) => guardDetailChange(refresh, "放弃并刷新"),
   };
 }
