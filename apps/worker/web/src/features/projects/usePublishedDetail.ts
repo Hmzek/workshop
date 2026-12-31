@@ -4,7 +4,12 @@ import { api, formatUserErrorDetail, getSessionGeneration, type ProjectDetail, t
 type DetailRequest = { projectId: string; session: number; attempt: number };
 type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; error: UserFacingError | null };
 
-export type ReleaseRefresh = { projectId: string; rejectedVersion: string; currentProject?: ProjectDetail };
+export type ReleaseRefresh = {
+  projectId: string;
+  rejectedVersion: string;
+  currentProject?: ProjectDetail;
+  rejectedAt: number;
+};
 
 export function recoveredRelease<T extends Pick<ProjectDetail, "id" | "publishedVersionId" | "updatedAt">>(
   snapshot: T,
@@ -12,6 +17,8 @@ export function recoveredRelease<T extends Pick<ProjectDetail, "id" | "published
 ) {
   if (snapshot.id !== refresh?.projectId) return snapshot;
   const live = refresh.currentProject;
+  // Once the shared cache has aged out, a temporarily hidden release may be public again with the same ID.
+  if (!live && Date.now() - refresh.rejectedAt >= 60_000) return snapshot;
   if (snapshot.publishedVersionId === refresh.rejectedVersion) return live;
   // Several publications can overtake a single shared cache entry.
   return live && live.publishedVersionId !== snapshot.publishedVersionId && live.updatedAt >= snapshot.updatedAt

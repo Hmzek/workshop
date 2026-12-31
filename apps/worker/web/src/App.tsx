@@ -1004,6 +1004,7 @@ function WorkshopApp() {
             setRefresh({
               projectId: project.id,
               rejectedVersion,
+              rejectedAt: Date.now(),
               currentProject: live,
               session: getSessionGeneration(),
             });
