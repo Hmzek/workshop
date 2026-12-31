@@ -124,9 +124,8 @@ export function WorkshopMigrationGuideDialogContent({
             <summary className={FAQ_SUMMARY_CLASS}>3. 订阅、扫描、安装与更新行为变化</summary>
             <div className={FAQ_ANSWER_CLASS}>
               <p>
-                「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。扫描改为手动触发，默认扫描当前角色卡绑定、聊天及
-                <strong>已启用的全局世界书</strong>；装在其他世界书的模组可在「已安装 →
-                扫描范围设置」勾选后再点「开始扫描」。
+                「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。打开工坊时自动扫描当前角色卡绑定、聊天及
+                <strong>已启用的全局世界书</strong>；装在其他世界书的模组可在「已安装 → 扫描范围设置」勾选后再扫描。
               </p>
               <p>
                 <strong>安装与更新边界：</strong>原版条目冲突<strong>不再在安装时自动禁用</strong>
@@ -208,8 +207,11 @@ export function WorkshopMigrationGuideDialogContent({
           </details>
 
           <div className={GUIDE_CALLOUT_CLASS}>
-            旧作无需为了变量声明或 Token
-            估算专门重投，下次更新时核对即可。若迁入文件缺失，请保留原文件并联系维护者，不要删除项目。常规投稿说明已收录在「帮助
+            <p>
+              部分旧作若未填写 Token 占用，工坊可能用 AI 推算并补到「作者标注」中。已有的作者标注会保留。
+              补填的数字仅供参考，不代表作者实测。下次更新时可核对、修改，无需为此专门重投。
+            </p>
+            变量声明也可等下次更新时核对。若迁入文件缺失，请保留原文件并联系维护者，不要删除项目。常规投稿说明已收录在「帮助
             → 作者指南」，也可在作品资料中查看。
           </div>
         </div>
