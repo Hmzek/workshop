@@ -1,6 +1,8 @@
+import type { DataEnv } from "../env";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
-import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
+import { replicatePublicCover, replicatePublicGallery } from "./public-images.js";
+import { fetchImmutableObject } from "./read-cache.js";
 
 async function privateImageHash(
   authorization: string | null,
@@ -25,7 +27,11 @@ async function privateImageHash(
   return association ? { kind: "ok", sha256: association.sha256 } : { kind: "missing" };
 }
 
-export function distributionImage(request: Request, env: DataEnv, context: ExecutionContext): Promise<Response> {
+export function distributionImage(
+  request: Request,
+  env: DataEnv,
+  context: Pick<ExecutionContext, "waitUntil">,
+): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const publicOnly = pathname.startsWith("/api/v1/public-assets/");
   const key = pathname.replace(/^\/api\/v1\/(?:public-assets|assets)\//, "");
@@ -41,7 +47,7 @@ async function readImage(
   env: DataEnv,
   publicOnly: boolean,
   authorization: string | null,
-  context?: ExecutionContext,
+  context?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
   const missing = () =>
     Response.json(
@@ -76,7 +82,7 @@ async function readImage(
     sha256 = publicAssociation.sha256;
   }
   if (context && sha256 && /^[a-f0-9]{64}$/.test(sha256)) {
-    const object = await fetchImmutableObject(context, { r2Key: key, sha256, identity: key });
+    const object = await fetchImmutableObject(env, context, { r2Key: key, sha256, identity: key });
     if (object.status === 404) {
       await object.body?.cancel();
       return missing();
@@ -104,4 +110,19 @@ async function readImage(
       ...(publicOnly ? { "access-control-allow-origin": "*" } : { vary: "Authorization" }),
     },
   });
+}
+
+export async function backfillPublicImages(env: DataEnv, projectId: string) {
+  if (!env.PUBLIC_COVERS || !env.PUBLIC_ASSETS_BASE_URL) return null;
+  await replicatePublicCover(env, projectId);
+  await replicatePublicGallery(env, projectId);
+  const cover = await env.DB.prepare("SELECT phase FROM public_cover_replicas WHERE project_id = ?")
+    .bind(projectId)
+    .first<string>("phase");
+  const gallery = await env.DB.prepare(
+    "SELECT kind, phase FROM public_gallery_replicas WHERE project_id = ? ORDER BY kind",
+  )
+    .bind(projectId)
+    .all<{ kind: string; phase: string }>();
+  return { cover, gallery: gallery.results };
 }
