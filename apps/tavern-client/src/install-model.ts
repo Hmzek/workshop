@@ -61,6 +61,13 @@ export type RecordSet = {
   move?: { source: string; keys: string[] };
   regexRuleKeys?: Record<string, string>;
 };
+// A book → card update may still name the former book until the old
+// journal is finalized. The recorded components identify the pending slot.
+export function isPendingCard(record: RecordSet) {
+  const { pending, move, baseline } = record;
+  return Boolean(pending && !move && !baseline.book.length && (baseline.regex.length || baseline.start));
+}
+
 // Completed native book-only records are comparison hints. Pending moves and
 // card components still need their durable ownership and recovery information.
 export function isBookHistory(record: RecordSet | undefined): boolean {
@@ -81,7 +88,7 @@ export function isBookHistory(record: RecordSet | undefined): boolean {
 // Book-only updates can bypass storage, leaving an older version in the registry.
 export function recordedBaseline(record: RecordSet | undefined, version: string) {
   if (!record || record.pending || record.instance.state === "baselineUnknown") return;
-  if (isBookHistory(record) && record.instance.version !== version) return;
+  if (record.instance.version !== version) return;
   return record.baseline;
 }
 
@@ -112,7 +119,8 @@ export type Snapshot = {
   globalRegexIds: string[] | null;
 };
 export type Group = {
-  comparison?: { baseline: RecordSet["baseline"]; changes: InstallDiff[] };
+  comparison?: InstallFingerprint;
+  worldbookUnchanged?: boolean;
   startSlot?: string;
   regexCopy?: string;
   instance: InstallInstance;
@@ -146,24 +154,20 @@ export type Discovery = {
   legacyRegexRecords: Map<Row, string[]> | null;
   repairTargets: Map<string, RepairTarget>;
 };
-export type SessionComparison = {
-  character: string | null;
-  start: StartContentPack | null;
-  regex: Row[];
-  version: string;
-  book: Row[];
+export type InstallFingerprint = {
+  book: string;
+  regex: string;
+  start: string;
+  character?: string;
+  contents: string[];
   authorTokenEstimate?: InstallInstance["authorTokenEstimate"];
 };
-export type ComparisonCacheLookup = {
-  instanceId: string;
-  projectId: string;
-  version: string;
-  character: string | null;
-  hasBook: boolean;
-};
+export type SessionComparison = { version: string; regex: string; start: string };
+export type LegacyComparisonLookup = (group: Group) => { version: string; fingerprint: InstallFingerprint } | undefined;
 export interface ComparisonCache {
-  get(query: ComparisonCacheLookup): SessionComparison | undefined;
-  set(instanceId: string, projectId: string, worldbook: string | null, comparison: SessionComparison): void;
+  legacyLookup?(): LegacyComparisonLookup;
+  get(instanceId: string): SessionComparison | undefined;
+  set(instanceId: string, comparison: SessionComparison): void;
   delete(instanceId: string): void;
 }
 export type CleanupTargets = {
@@ -184,8 +188,9 @@ export type Plan = {
   keepRegex: boolean;
   // A receipt identifies the reviewed source. The scan identifies the native
   // destination after moving a book or assigning a new regex copy.
-  standaloneId: string | null;
-  regexRuleKeys?: Record<string, string>;
+  priorRuleIds?: Map<string, string>;
+  destinationId: string;
+  fingerprint?: InstallFingerprint;
   cleanup: CleanupTargets;
   duplicateCollisionTargets?: Map<string, DuplicateCollisionTarget>;
   snapshot: Snapshot;
@@ -214,7 +219,12 @@ export function isRow(value: unknown): value is Row {
 }
 // A manager toggle and an author-specified macro mode are explicit requirements,
 // including when the reviewed visible value already looks correct.
-export type ScopedRegexOptions = { enabledIds?: readonly string[]; substituteIds?: readonly string[] };
+export type ScopedRegexOptions = {
+  enabledIds?: readonly string[];
+  substituteIds?: readonly string[];
+  /** Reviewed one-to-one rule identity changes, from old ID to new ID. */
+  renames?: readonly [string, string][];
+};
 
 export type ScopedConflictDisable = (
   name: string,
@@ -238,7 +248,7 @@ export interface InstallHost {
   verifyBookProjectSave?(name: string, projectId: string, expected: Row[]): Promise<boolean | undefined>;
   regex(): Row[];
   regexSubstitutions?(character: string): Record<string, number> | undefined;
-  preflightRegex?(before: Row[], after: Row[]): Promise<void>;
+  preflightRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<void>;
   preflightScopedRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<string | null>;
   applyScopedRegex?(
     before: Row[],
@@ -261,7 +271,7 @@ export interface InstallHost {
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
   disableScopedBookConflicts?: ScopedConflictDisable;
-  updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
+  updateRegex(update: (rows: Row[]) => Row[], options?: ScopedRegexOptions): Promise<unknown>;
   preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<string | undefined>;
   verifyStoredOpening?(projectId: string, expected: unknown): Promise<void>;
   updatePack?(
@@ -299,7 +309,7 @@ export function stable(value: unknown): string {
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
-function canonicalWorldbookPayload(row: Row): Row {
+export function canonicalWorldbookPayload(row: Row): Row {
   const cleaned = copy(row);
   for (const field of [cleaned.extra, cleaned.extensions]) {
     if (field) {

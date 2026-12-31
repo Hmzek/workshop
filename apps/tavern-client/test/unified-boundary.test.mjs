@@ -633,25 +633,50 @@ test("duplicate target-owned regex IDs clean up end-to-end via native persistenc
   assert.match(hMixed.state.regex[2].id, /^cw2_mod-mix_[0-9a-f]{32}_c{32}$/);
 });
 
+const packJson = JSON.stringify({
+  format: "destiny-start-content",
+  schemaVersion: 1,
+  id: "raw-start",
+  name: "新开局",
+  officialContentVersion: "1.0.0",
+  openings: [
+    {
+      id: "o1",
+      name: "开场1",
+      text: { value: "你好", mode: "required" },
+      character: { race: { value: "人类", mode: "recommended" } },
+      selections: [],
+    },
+  ],
+  contents: [],
+});
+
+test("adding an opening to existing rules preserves the native macro mode, custom fields and extra placements", async () => {
+  const { state, manager } = makeHarness({ nativeRegex: true });
+  const project = { id: "rule-pair", title: "配套", version: "1", regexKeys: ["a".repeat(32)] };
+  const first = await manager.preview({ action: "install", project, files: { regex: rules("v1") } });
+  await manager.confirm(first.previewId);
+  const row = state.rawRegex[0];
+  row.custom = { keep: 42 };
+  row.placement.push(7);
+  row.substituteRegex = 2;
+  state.savedRegex = clone(state.rawRegex);
+  const update = await manager.preview({
+    action: "update",
+    instanceId: first.instanceId,
+    project: { ...project, version: "2" },
+    files: { regex: rules("v2"), start: packJson },
+  });
+  await manager.confirm(update.previewId);
+  const result = state.savedRegex[0];
+  assert.equal(result.replaceString, "v2");
+  assert.equal(result.substituteRegex, 2);
+  assert.deepEqual(result.custom, { keep: 42 });
+  assert.deepEqual(result.placement, row.placement);
+});
+
 test("start installs repair corrupt slots, preserve nonstandard keys and reject conflicting project IDs or containers", async () => {
   const { state, manager } = makeHarness();
-  const packJson = JSON.stringify({
-    format: "destiny-start-content",
-    schemaVersion: 1,
-    id: "raw-start",
-    name: "新开局",
-    officialContentVersion: "1.0.0",
-    openings: [
-      {
-        id: "o1",
-        name: "开场1",
-        text: { value: "你好", mode: "required" },
-        character: { race: { value: "人类", mode: "recommended" } },
-        selections: [],
-      },
-    ],
-    contents: [],
-  });
   state.packs.start = {
     user: { keep: "player-preset" },
     external: {
@@ -862,7 +887,7 @@ test("installation preserves author's explicit macro intent even when preview ma
   }
 });
 
-test("installed journaled regex update keeps pending receipt and reports uncertain write after switching to an invalid card name", async () => {
+test("legacy regex update reports uncertain write after switching to an invalid card name", async () => {
   const { state, manager } = makeHarness({ nativeRegex: true });
   const project = { id: "regex-after-post", title: "旧安装记账", version: "1", regexKeys: ["e".repeat(32)] };
   const files = (value) => ({
@@ -892,13 +917,11 @@ test("installed journaled regex update keeps pending receipt and reports uncerta
   });
   assert.equal(state.regexWrites, 2);
   assert.equal(state.savedRegex[0].replaceString, "new");
-  assert.ok(
-    Object.values(state.records).some((r) => r.pending),
-    "journaled in-flight record must survive an unverified post-write receipt",
-  );
+  assert.equal(state.records[instance.instanceId].instance.version, "1");
+  assert.ok(!state.records[instance.instanceId].pending);
 });
 
-test("journaled regex update cancelled during final local field review restores pending record only before any write", async () => {
+test("legacy regex update cancelled during final local field review leaves record unchanged", async () => {
   const { state, manager } = makeHarness({ nativeRegex: true });
   const project = { id: "regex-before-post", title: "旧记录", version: "1", regexKeys: ["e".repeat(32)] };
   const files = (v) => ({ regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString: v }]) });

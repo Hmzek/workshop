@@ -2,6 +2,7 @@ import type { InstallAmbiguousItem, InstallLocation, InstallScan } from "@worksh
 import type { WorldbookRowTokenContribution } from "@workshop/domain";
 import type { PackKind } from "@workshop/domain/start-pack";
 import {
+  activeLegacyRecords,
   bookDisplayName,
   bookRowDisplayName,
   combineWarnings,
@@ -16,12 +17,12 @@ import {
   hasCharacterRegexFailure,
   hasCharacterStartFailure,
   includeRecordedGroups,
-  installedDifferences,
   makeBookRemovalRepair,
   makeRegexRemovalRepair,
   matchingBookRecords,
   pickBestRecordId,
   rankDuplicateBookGroup,
+  readFingerprint,
   regexRowDisplayName,
   type Suspect,
   scannedInstance,
@@ -37,6 +38,7 @@ import {
   type Identity,
   type InstallHost,
   identity,
+  isPendingCard,
   isRow,
   MANIFEST,
   REGEX_RECORD,
@@ -64,7 +66,7 @@ import { globalRuleIds, ruleIdentity } from "./regex-identity.js";
 import { collectUnmanagedGroups } from "./unmanaged-duplicate.js";
 import { isIndex, readIndex } from "./workshop-yaml.js";
 
-export { hasCharacterRegexFailure, hasCharacterStartFailure, installedDifferences };
+export { hasCharacterRegexFailure, hasCharacterStartFailure };
 
 // A chat display name can be the system speaker. Scans and bindings use the selected card's avatar.
 export function selectedCharacter(context: ReturnType<NonNullable<typeof SillyTavern.getContext>> | undefined) {
@@ -116,6 +118,22 @@ export async function capture(
   } catch (error) {
     failures.push({ location: `角色:${character} / 开局设定`, reason: String(error) });
   }
+  // A move of a legacy UUID leaves its old book in the read-only record.
+  // Verify that exact source without adding unrelated books to the player's scan.
+  const extra = new Map<string, Row[] | undefined>();
+  const records = await activeLegacyRecords(copy(host.records()), books, regex, character, async (source) => {
+    if (!allNames.includes(source)) return [];
+    if (names.includes(source)) return books.get(source);
+    if (!extra.has(source)) {
+      try {
+        extra.set(source, await host.book(source));
+      } catch (error) {
+        extra.set(source, undefined);
+        failures.push({ location: source, reason: String(error) });
+      }
+    }
+    return extra.get(source);
+  });
   if (character !== host.character()) throw new Error("扫描期间角色已改变，请重新扫描");
   const regexRewriteWarning = character && !regexFailed ? (host.regexRewriteWarning?.(character, regex) ?? null) : null;
   return {
@@ -127,7 +145,7 @@ export async function capture(
     packs,
     failures,
     bindings: copy(host.bindings()),
-    records: copy(host.records()),
+    records,
     regexRewriteWarning,
     regexSubstitutions: character && !regexFailed ? host.regexSubstitutions?.(character) : undefined,
     globalRegexIds: character ? globalRuleIds(host) : [],
@@ -260,6 +278,7 @@ function linkedRules(snapshot: Snapshot, groups: Map<string, Group>) {
       const items = indices.get(location.worldbook) ?? readIndex(snapshot.books.get(location.worldbook) ?? []);
       indices.set(location.worldbook, items);
       const indexed = items.find((entry) => entry.project_id === projectId && entry.version_id === version);
+      group.comparison = readFingerprint(indexed?.fingerprint);
       const slot = indexed?.start_slot;
       if (slot && group.book.every((row) => identity(row)?.startSlot === slot)) group.startSlot = slot;
       const copy = indexed?.regex_copy;
@@ -274,6 +293,24 @@ function linkedRules(snapshot: Snapshot, groups: Map<string, Group>) {
     }
   }
   return links;
+}
+
+function selectRuleIdentity(
+  row: Row,
+  native: Identity | undefined,
+  mapped: Identity | undefined,
+  snapshot: Snapshot,
+  groups: Map<string, Group>,
+) {
+  const record = mapped?.instanceId ? snapshot.records[mapped.instanceId] : undefined;
+  // Old book → card transitions could leave a card-only pair under a former
+  // book ID. The exact card rule claim still joins that opening to its rules.
+  if (
+    native &&
+    (!record || (!record.pending && record.instance.location.worldbook && !groups.has(record.instance.instanceId)))
+  )
+    return native;
+  return mapped ?? native ?? regexIdentity(row);
 }
 
 function discoverRegex(
@@ -315,7 +352,7 @@ function discoverRegex(
         }
         continue;
       }
-      const id = mapped ?? native ?? regexIdentity(row);
+      const id = selectRuleIdentity(row, native, mapped, snapshot, groups);
       if (id) add(row, id, { worldbook: null, character }, "regex");
     } catch (error) {
       const project =
@@ -362,6 +399,9 @@ function collectVacantRecords(
   const inspectedStart = startReadOk ? inspectExternalPackContainer("start", snapshot.packs?.start ?? null) : null;
   for (const [id, record] of Object.entries(records)) {
     if ((!record.pending && !record.scriptSnapshot) || record.move || health.conflicted.has(id)) continue;
+    // Card installs have no book index to supersede an interrupted claim.
+    // Keep its existing clear-pending action even when the player removed all rows.
+    if (isPendingCard(record)) continue;
     if (record.instance.location.character && record.instance.location.character !== character) continue;
     const projectId = record.instance.projectId;
     const wb = record.instance.location.worldbook;
@@ -970,9 +1010,10 @@ export async function discover(
   );
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
   const comparisonCache = options?.comparisonCache;
+  const legacy = comparisonCache?.legacyLookup?.();
   const instances: InstallScan["instances"] = [];
   for (const group of validGroups) {
-    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId), comparisonCache);
+    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId), comparisonCache, legacy);
     instances.push(scannedInstance(group, entryKeys, getRowContribution));
     await maybeYield();
   }
