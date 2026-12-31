@@ -38,7 +38,7 @@ import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
 import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
-import { type ReleaseRefresh, usePublishedDetail } from "./features/projects/usePublishedDetail";
+import { usePublishedDetail, useReleaseRefresh } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
@@ -664,12 +664,14 @@ function WorkshopApp() {
     hasUnsavedChanges: () => nav.hasUnsavedChanges() || readDetailExitState() !== "clean",
   });
   const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
-  const [releaseRefresh, setRefresh] = useState<(ReleaseRefresh & { session: number }) | null>(null);
-  const recovery = releaseRefresh?.session === getSessionGeneration() ? releaseRefresh : undefined;
+  const { recovery, rememberRelease } = useReleaseRefresh();
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(host.context, view === "installed", recovery);
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const published = usePublishedDetail(isBanned ? undefined : selected?.id, recovery);
+  const published = usePublishedDetail(
+    isBanned ? undefined : selected?.id,
+    selected ? recovery?.get(selected.id) : undefined,
+  );
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
     published.detail?.publishedVersionId,
@@ -991,23 +993,9 @@ function WorkshopApp() {
         communityInviteUrl={communityInviteUrl}
         me={me}
         installTarget={host.installTarget}
-        onRefreshRelease={({ project, currentProject }) => {
+        onRefreshRelease={({ project, currentProject, publicCacheSeconds }) => {
           refreshCatalogueDetail(() => {
-            const rejectedVersion = project.publishedVersionId!;
-            const live =
-              currentProject?.id === project.id &&
-              currentProject.visibility === "public" &&
-              currentProject.publishedVersionId &&
-              currentProject.publishedVersionId !== rejectedVersion
-                ? currentProject
-                : undefined;
-            setRefresh({
-              projectId: project.id,
-              rejectedVersion,
-              rejectedAt: Date.now(),
-              currentProject: live,
-              session: getSessionGeneration(),
-            });
+            const live = rememberRelease(project, currentProject, publicCacheSeconds);
             if (!selected && view !== "installed") openCatalogueDetail(project);
             if (view === "installed" && !live) {
               reloadInstalledProjects();

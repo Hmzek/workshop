@@ -14,7 +14,12 @@ import { hasPublishedUpdate } from "./version-match";
 const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
 type InstalledProjectsOptions = HostContext | null;
-export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean, refresh?: ReleaseRefresh) {
+export function useInstalledProjects(
+  context: InstalledProjectsOptions,
+  enabled: boolean,
+  refresh?: ReadonlyMap<string, ReleaseRefresh>,
+) {
+  const [readAt, setReadAt] = useState(0);
   const [installedProjects, setInstalledProjects] = useState<Record<string, ProjectSummary | null | undefined>>({});
   const [installedFailed, setInstalledFailed] = useState<Record<string, true>>({});
   const [installedReload, setInstalledReload] = useState(0);
@@ -49,6 +54,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     }
     checkRequested.current = false;
     const req = begin();
+    setReadAt(Date.now());
     setInstalledLoading(true);
     setInstalledProjects({});
     setInstalledFailed({});
@@ -82,7 +88,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {
       const snapshot = installedProjects[instance.projectId];
-      const project = snapshot && recoveredRelease(snapshot, refresh);
+      const project = snapshot && recoveredRelease(snapshot, refresh?.get(instance.projectId), readAt);
       return {
         instance,
         project,
@@ -90,7 +96,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
         authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
       };
     });
-  }, [instances, installedProjects, installedFailed, refresh]);
+  }, [instances, installedProjects, installedFailed, refresh, readAt]);
   useEffect(() => {
     const updates = installedItems.flatMap(({ instance, project, authorTokenEstimate }) =>
       project?.publishedVersionId === instance.version && project.authorTokenEstimate !== undefined

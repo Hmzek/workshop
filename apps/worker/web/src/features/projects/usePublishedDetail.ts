@@ -5,20 +5,48 @@ type DetailRequest = { projectId: string; session: number; attempt: number };
 type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; error: UserFacingError | null };
 
 export type ReleaseRefresh = {
-  projectId: string;
   rejectedVersion: string;
   currentProject?: ProjectDetail;
-  rejectedAt: number;
+  retryAt: number;
 };
 
-export function recoveredRelease<T extends Pick<ProjectDetail, "id" | "publishedVersionId" | "updatedAt">>(
+export function useReleaseRefresh() {
+  const [releaseRefresh, setRefresh] = useState<{ session: number; byId: ReadonlyMap<string, ReleaseRefresh> }>();
+  const recovery = releaseRefresh?.session === getSessionGeneration() ? releaseRefresh.byId : undefined;
+  function rememberRelease(
+    project: Pick<ProjectDetail, "id" | "publishedVersionId">,
+    currentProject?: ProjectDetail,
+    publicCacheSeconds = 180,
+  ) {
+    const rejectedVersion = project.publishedVersionId!;
+    const live =
+      currentProject?.id === project.id &&
+      currentProject.visibility === "public" &&
+      currentProject.publishedVersionId &&
+      currentProject.publishedVersionId !== rejectedVersion
+        ? currentProject
+        : undefined;
+    const session = getSessionGeneration();
+    const retryAt = Date.now() + publicCacheSeconds * 1000;
+    setRefresh((previous) => {
+      const byId = new Map(previous?.session === session ? previous.byId : undefined);
+      byId.set(project.id, { rejectedVersion, retryAt, currentProject: live });
+      return { session, byId };
+    });
+    return live;
+  }
+  return { recovery, rememberRelease };
+}
+
+export function recoveredRelease<T extends Pick<ProjectDetail, "publishedVersionId" | "updatedAt">>(
   snapshot: T,
-  refresh?: ReleaseRefresh,
+  refresh: ReleaseRefresh | undefined,
+  readAt: number,
 ) {
-  if (snapshot.id !== refresh?.projectId) return snapshot;
+  if (!refresh) return snapshot;
   const live = refresh.currentProject;
-  // Once the shared cache has aged out, a temporarily hidden release may be public again with the same ID.
-  if (!live && Date.now() - refresh.rejectedAt >= 60_000) return snapshot;
+  // Only a new read after cache expiry can confirm that a hidden release is public again.
+  if (!live && readAt >= refresh.retryAt) return snapshot;
   if (snapshot.publishedVersionId === refresh.rejectedVersion) return live;
   // Several publications can overtake a single shared cache entry.
   return live && live.publishedVersionId !== snapshot.publishedVersionId && live.updatedAt >= snapshot.updatedAt
@@ -26,12 +54,11 @@ export function recoveredRelease<T extends Pick<ProjectDetail, "id" | "published
     : snapshot;
 }
 
-export function usePublishedDetail(projectId: string | undefined, refresh?: ReleaseRefresh) {
+export function usePublishedDetail(projectId: string | undefined, recovery?: ReleaseRefresh) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<DetailResult | null>(null);
   const session = getSessionGeneration();
   // Reopening the same card needs a new read, even when its cached version hasn't changed.
-  const recovery = refresh?.projectId === projectId ? refresh : undefined;
   const request = useMemo(
     () => (projectId ? { projectId, session, attempt, recovery } : null),
     [projectId, session, attempt, recovery],
@@ -43,6 +70,7 @@ export function usePublishedDetail(projectId: string | undefined, refresh?: Rele
       return;
     }
     let active = true;
+    const readAt = Date.now();
     api
       .project(request.projectId, Boolean(request.recovery))
       .then((snapshot) => {
@@ -50,7 +78,7 @@ export function usePublishedDetail(projectId: string | undefined, refresh?: Rele
         if (snapshot.id !== request.projectId || snapshot.visibility !== "public" || !snapshot.publishedVersionId) {
           throw new Error("暂时无法确认作品的公开版本，请重试。");
         }
-        const detail = recoveredRelease(snapshot, request.recovery);
+        const detail = recoveredRelease(snapshot, request.recovery, readAt);
         if (!detail) throw new Error("作品信息尚未更新，请稍后重试。");
         setResult({ request, detail, error: null });
       })

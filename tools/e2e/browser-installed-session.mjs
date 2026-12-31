@@ -568,6 +568,7 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
           body: embeddedHost(base, project.id, { copies }),
         }),
       );
+      await page.clock.install();
       await page.goto(`${base}/copy-check`);
       const site = page.frameLocator("iframe");
       await site.getByRole("button", { name: /账号菜单/ }).waitFor();
@@ -634,7 +635,10 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       await detail.waitFor({ state: "hidden" });
       await page.route(isAcquisition, async (route) => {
         acquisitionKeys.push(route.request().headers()["idempotency-key"]);
-        await route.fulfill({ status: 409, json: { error: { code: "conflict", message: "版本已变更" } } });
+        await route.fulfill({
+          status: 404,
+          json: { error: { code: "not_found", message: "作品已下架", details: { publicCacheSeconds: 240 } } },
+        });
       });
       await site.getByLabel(`${project.title}：更多`, { exact: true }).click();
       await site.getByRole("button", { name: "更新", exact: true }).click();
@@ -643,7 +647,14 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       assert(acquisitionKeys[2] && acquisitionKeys[2] !== acquisitionKeys[0], "a new action gets a fresh key");
       assert(!(await dialog.getByRole("button", { name: "重新下载" }).count()), "stale versions cannot be retried");
       await dialog.getByRole("button", { name: "刷新作品信息" }).click();
-      await site.getByText("作品信息尚未更新，请稍后重试。", { exact: true }).waitFor();
+      const stale = site.getByText("作品信息尚未更新，请稍后重试。", { exact: true });
+      await stale.waitFor();
+      await page.clock.fastForward(181_000);
+      await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/projects/${project.id}`)),
+        site.getByRole("button", { name: "重新加载", exact: true }).click(),
+      ]);
+      await stale.waitFor();
       assert(!(await dialog.getByRole("button", { name: "更新", exact: true }).count()), "no stale update");
       assert(acquisitionKeys.length === 3, "refresh does not automatically download a different version");
     } finally {

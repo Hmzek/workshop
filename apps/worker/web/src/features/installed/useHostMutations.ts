@@ -76,23 +76,24 @@ export type InstallDownload = {
   acquisitionId?: string;
   recovery?: "refresh" | "close";
   currentProject?: ProjectDetail;
+  publicCacheSeconds?: number;
 };
 
 function downloadFailure(
   reason: unknown,
   downloadingFiles: boolean,
-): Pick<InstallDownload, "recovery" | "currentProject" | "error"> {
+): Pick<InstallDownload, "recovery" | "currentProject" | "publicCacheSeconds" | "error"> {
   const failure = reason instanceof ApiError ? reason : null;
   const status = failure?.status;
   const recovery =
     !downloadingFiles && (status === 409 || status === 404) ? "refresh" : status === 429 ? "close" : undefined;
-  const details = failure?.details as { currentProject?: ProjectDetail } | undefined;
+  const details = failure?.details as { currentProject?: ProjectDetail; publicCacheSeconds?: number } | undefined;
   const currentProject = status === 409 ? details?.currentProject : undefined;
   const error =
-    currentProject && failure
+    recovery === "refresh" && failure
       ? { message: failure.message, detail: null, requestId: failure.requestId }
       : formatUserErrorDetail(reason);
-  return { recovery, currentProject, error };
+  return { recovery, currentProject, publicCacheSeconds: details?.publicCacheSeconds, error };
 }
 
 async function fetchProjectFiles(
