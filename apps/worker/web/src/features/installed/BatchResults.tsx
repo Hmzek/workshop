@@ -218,6 +218,7 @@ export function BatchTaskDialog({
         <DialogHeader className={INSTALL_HEADER_CLASS}>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
+            {action === "更新" && !running && !summary ? "范围不受搜索和筛选影响。" : null}
             {running
               ? runningDescription
               : summary?.uncertain
