@@ -1,6 +1,6 @@
 import type { Requirements } from "@workshop/contracts";
-import { useEffect, useState } from "react";
-import { api } from "../../api";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, type ProjectSummary } from "../../api";
 import { keyedItems } from "../../lib/keyedItems";
 import { Markdown } from "../../lib/markdown";
 import { DETAIL_SECTION_CLASS } from "./detailStyles";
@@ -23,8 +23,8 @@ function projectTargetIds(value: Requirements): string[] {
   return [...new Set(ids)].slice(0, MAX_RESOLVED);
 }
 
-function useProjectTitles(value: Requirements): Record<string, string> {
-  const [titles, setTitles] = useState<Record<string, string>>({});
+function useRelatedProjects(value: Requirements) {
+  const [projects, setProjects] = useState<Map<string, ProjectSummary>>();
   const signature = projectTargetIds(value).join(",");
   useEffect(() => {
     if (signature === "") return;
@@ -34,7 +34,7 @@ function useProjectTitles(value: Requirements): Record<string, string> {
       .projectsByIds(requested)
       .then((batch) => {
         if (!active) return;
-        setTitles(Object.fromEntries(batch.items.map((item) => [item.id, item.title])));
+        setProjects(new Map(batch.items.map((item) => [item.id, item])));
       })
       // Missing or hidden projects keep the plain ID; a suggestion must not
       // turn into a page-level error.
@@ -43,20 +43,71 @@ function useProjectTitles(value: Requirements): Record<string, string> {
       active = false;
     };
   }, [signature]);
-  return titles;
+  return projects;
 }
 
-export function ProjectRequirements({ value }: { value: Requirements }) {
-  const titles = useProjectTitles(value);
+export type RelatedNavigation = {
+  anchor?: { key: string; top: number };
+  onOpen: (project: ProjectSummary, from: { key: string; top: number }) => void;
+  onBack?: () => void;
+};
+
+export function ProjectRequirements({
+  value,
+  projectId,
+  related,
+}: {
+  value: Requirements;
+  projectId: string;
+  related: RelatedNavigation;
+}) {
+  const projects = useRelatedProjects(value);
+  const returnRow = useRef<HTMLSpanElement>(null);
+  const restoredScroll = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const row = returnRow.current;
+    const body = row?.closest<HTMLElement>("[data-detail-body]");
+    if (!row || !body || !related.anchor) return;
+    // Restore the ID immediately. Don't steal focus if the reader moved while names loaded.
+    if (restoredScroll.current !== null && document.activeElement !== row) return;
+    const target = projects ? (row.querySelector("button") ?? row) : row;
+    if (restoredScroll.current === null || body.scrollTop === restoredScroll.current) {
+      const bounds = body.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      const top = Math.max(bounds.top, Math.min(related.anchor.top, bounds.bottom - rect.height));
+      body.scrollTop += rect.top - top;
+      restoredScroll.current = body.scrollTop;
+    }
+    target.focus({ preventScroll: true });
+  }, [related.anchor, projects]);
   const recommended = value.recommended ?? [];
   const hasHard = Boolean(value.notes.trim()) || value.dependencies.length > 0 || value.conflicts.length > 0;
   if (!hasHard && recommended.length === 0) return null;
-  const targetLabel = (target: Target): string => {
+  const targetLabel = (target: Target, rowKey: string) => {
     switch (target.kind) {
       case "project": {
-        const title = titles[target.projectId];
-        const name = title ? `《${title}》` : `站内项目 ${target.projectId}`;
-        return target.versionConstraint ? `${name}（版本声明：${target.versionConstraint}）` : name;
+        const project = projects?.get(target.projectId);
+        const version = target.versionConstraint ? `（版本声明：${target.versionConstraint}）` : "";
+        const restore = related.anchor?.key === rowKey;
+        if (project?.id === projectId) return `《${project.title}》${version}`;
+        return (
+          <span ref={restore ? returnRow : undefined} tabIndex={restore ? -1 : undefined}>
+            {project ? (
+              <button
+                type="button"
+                className="cursor-pointer rounded-sm text-left text-accent-strong underline decoration-accent/60 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-current focus-visible:outline-2 focus-visible:outline-accent"
+                onClick={(event) =>
+                  related.onOpen(project, { key: rowKey, top: event.currentTarget.getBoundingClientRect().top })
+                }
+              >
+                《{project.title}》
+              </button>
+            ) : (
+              `站内项目 ${target.projectId}`
+            )}
+            {version}
+          </span>
+        );
       }
       case "original-entry": {
         const entryKindLabel = target.entryKind === "worldbook" ? "世界书" : "正则";
@@ -77,7 +128,7 @@ export function ProjectRequirements({ value }: { value: Requirements }) {
           <ul className="m-0 grid list-none gap-1.5 p-0 text-compact leading-relaxed">
             {keyedItems(recommended).map(({ item, key }: { item: Recommended; key: string }) => (
               <li key={key} className="grid gap-0.5">
-                <span>{targetLabel(item.target)}</span>
+                <span>{targetLabel(item.target, `recommended:${key}`)}</span>
                 {item.note ? <span className="text-xs text-muted">{item.note}</span> : null}
               </li>
             ))}
@@ -93,7 +144,7 @@ export function ProjectRequirements({ value }: { value: Requirements }) {
               <h4 className="m-0 text-sm font-semibold text-ink">前置依赖</h4>
               <ul className="m-0 list-disc pl-[1.4em] text-sm leading-relaxed text-ink">
                 {keyedItems(value.dependencies).map(({ item: target, key }) => (
-                  <li key={key}>{targetLabel(target)}</li>
+                  <li key={key}>{targetLabel(target, `dependency:${key}`)}</li>
                 ))}
               </ul>
             </>
@@ -105,7 +156,7 @@ export function ProjectRequirements({ value }: { value: Requirements }) {
                 {keyedItems(value.conflicts).map(({ item, key }) => (
                   <li key={key}>
                     {item.mode === "override" ? "覆盖：" : "冲突："}
-                    {targetLabel(item.target)}
+                    {targetLabel(item.target, `conflict:${key}`)}
                   </li>
                 ))}
               </ul>

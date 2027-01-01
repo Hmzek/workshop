@@ -41,6 +41,7 @@ export function useCatalogueDetailHistory({
   opener,
   open,
   close,
+  previousProject,
 }: {
   standalone: boolean;
   detailId: string | null;
@@ -50,6 +51,7 @@ export function useCatalogueDetailHistory({
   opener: { current: HTMLElement | null };
   open: (project: ProjectSummary | null) => void;
   close: () => void;
+  previousProject?: () => void;
 }) {
   const confirm = useConfirm();
   const closeScope = detailId ? JSON.stringify([scope, detailId]) : null;
@@ -147,6 +149,12 @@ export function useCatalogueDetailHistory({
       history.forward();
       return;
     }
+    // Related projects share the original dialog's history marker.
+    if (previousProject) {
+      history.forward();
+      guardDetailChange(previousProject);
+      return;
+    }
     const state = readDetailExitState();
     if (state === "saving") {
       onSaving();
@@ -193,6 +201,7 @@ export function useCatalogueDetailHistory({
 
   return {
     openCatalogueDetail,
+    switchDetail: (change: () => void) => guardDetailChange(change, "放弃并切换"),
     leaveCatalogueDetail(finish: () => void = close) {
       if (closeScope && detailExitBlocked()) return;
       guardDetailChange(() => executeDetailExit(finish));
