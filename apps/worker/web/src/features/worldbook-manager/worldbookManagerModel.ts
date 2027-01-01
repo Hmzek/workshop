@@ -182,7 +182,7 @@ export function formatRelationModeLabel(mode: "conflict" | "override"): string {
 type EntryOverrides = Pick<WorldbookTreeEntryInput, "tokenOverride" | "aiTokenOverride">;
 export type WorldbookTokenEntry = WorldbookManagerEntrySummary & EntryOverrides;
 
-function tokenIdentity(entry: WorldbookManagerEntrySummary) {
+function workshopIdentity(entry: WorldbookManagerEntrySummary) {
   return JSON.stringify([entry.bookName, entry.workshopProjectId, entry.workshopVersionId, entry.workshopEntryKey]);
 }
 
@@ -195,7 +195,7 @@ export function matchWorldbookTokenEstimates(
   const candidates = new Map<string, WorldbookManagerEntrySummary | null>();
   for (const entry of entries) {
     if (!entry.workshopEntryKey) continue;
-    const key = tokenIdentity(entry);
+    const key = workshopIdentity(entry);
     candidates.set(key, candidates.has(key) ? null : entry);
   }
   const overrides = new Map<WorldbookManagerEntrySummary, EntryOverrides>();
@@ -221,7 +221,7 @@ export function matchWorldbookTokenEstimates(
 export function formatWorldbookEntryTokens(summary: WorldbookTokenEntry, detail?: WorldbookManagerEntrySummary | null) {
   const item = detail ?? summary;
   const matches =
-    !detail || (detail.contentHash === summary.contentHash && tokenIdentity(detail) === tokenIdentity(summary));
+    !detail || (detail.contentHash === summary.contentHash && workshopIdentity(detail) === workshopIdentity(summary));
   const tokens = resolveWorldbookEntryTokenRanges(
     item.tokenEstimate,
     matches ? summary.tokenOverride : undefined,
@@ -635,19 +635,44 @@ export function mergeWorldbookLinkedSuggestions(
 }
 
 export function reconcilePendingAfterSnapshotRefresh(
+  originalEntries: readonly WorldbookManagerEntrySummary[],
   refreshedEntries: readonly WorldbookManagerEntrySummary[],
   remainingPending: ReadonlyMap<string, boolean>,
-): Map<string, boolean> {
-  if (remainingPending.size === 0) return new Map();
-  const updates: Array<{ bookName: string; uid: number; enabled: boolean }> = [];
-  for (const [key, enabled] of remainingPending.entries()) {
-    const sep = key.indexOf("\0");
-    if (sep <= 0) continue;
-    const uid = Number(key.slice(sep + 1));
-    if (!Number.isFinite(uid)) continue;
-    updates.push({ bookName: key.slice(0, sep), uid, enabled });
+) {
+  const pending = new Map<string, boolean>();
+  const unresolved = new Set<string>();
+  if (!remainingPending.size) return { pending, unresolved };
+
+  // A retry rebuilds expectedName from the new snapshot. Reject ambiguous or reused UIDs first.
+  function indexTargets(entries: readonly WorldbookManagerEntrySummary[]) {
+    const targets = new Map<string, WorldbookManagerEntrySummary | null>();
+    for (const entry of entries) {
+      const key = worldbookEntryKey(entry.bookName, entry.uid);
+      if (!remainingPending.has(key)) continue;
+      // A client may supply a display position for a legacy row without a real UID.
+      const readOnly = entry.isInternal || ("uidFromPosition" in entry && entry.uidFromPosition === true);
+      targets.set(key, readOnly || targets.has(key) ? null : entry);
+    }
+    return targets;
   }
-  return reconcilePendingToggle(refreshedEntries, new Map(), updates);
+  const before = indexTargets(originalEntries);
+  const after = indexTargets(refreshedEntries);
+  for (const [key, enabled] of remainingPending) {
+    const original = before.get(key);
+    const current = after.get(key);
+    if (
+      !original ||
+      !current ||
+      original.name !== current.name ||
+      workshopIdentity(original) !== workshopIdentity(current) ||
+      original.contentHash !== current.contentHash
+    ) {
+      unresolved.add(key);
+    } else if (current.enabled !== enabled) {
+      pending.set(key, enabled);
+    }
+  }
+  return { pending, unresolved };
 }
 
 export function toggleSaveFeedback(result: WorldbookToggleResult | RegexToggleResult, refreshError?: UserFacingError) {

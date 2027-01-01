@@ -342,11 +342,23 @@ export function WorldbookTreeTab({
           const refreshed = await bridge.snapshotWorldbooks(loadedBooks);
           if (seq !== loadSeqRef.current) return;
           setSnapshot(refreshed);
-          setPending(
-            result.failures.length === 0
-              ? new Map()
-              : reconcilePendingAfterSnapshotRefresh(refreshed.entries, reconciled.nextPending),
-          );
+          if (!result.failures.length) {
+            setPending(new Map());
+            return;
+          }
+          const retry = reconcilePendingAfterSnapshotRefresh(baseEntries, refreshed.entries, reconciled.nextPending);
+          setPending(retry.pending);
+          if (retry.unresolved.size) {
+            const warning = `刷新后有 ${retry.unresolved.size} 项无法确认仍是原条目，未恢复这些开关改动。请核对后重新勾选。`;
+            setError((previous) => ({
+              ...previous,
+              message: `${previous?.message ?? ""}${warning}`,
+              detail: previous?.detail ?? null,
+            }));
+            setSelectedEntryRef((entry) =>
+              entry && retry.unresolved.has(worldbookEntryKey(entry.bookName, entry.uid)) ? null : entry,
+            );
+          }
         } catch (refreshReason) {
           if (seq !== loadSeqRef.current) return;
           setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);

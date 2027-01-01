@@ -446,8 +446,43 @@ describe("worldbookManagerModel pure logic", () => {
       { ...newEntry, enabled: true },
       { ...oldEntry, enabled: true },
     ];
-    const afterRefresh = reconcilePendingAfterSnapshotRefresh(refreshedEntries, reconciled.nextPending);
-    expect(Array.from(afterRefresh.entries())).toEqual([[worldbookEntryKey("书B", 2), false]]);
+    const afterRefresh = reconcilePendingAfterSnapshotRefresh(entries, refreshedEntries, reconciled.nextPending);
+    expect(Array.from(afterRefresh.pending.entries())).toEqual([[worldbookEntryKey("书B", 2), false]]);
+  });
+
+  it("never retries a failed toggle against a replacement sharing the UID", () => {
+    const original = makeEntry({ uid: 10, name: "原条目" });
+    const stable = makeEntry({ bookName: "另一本", uid: 10, name: "保留项" });
+    const reached = makeEntry({ uid: 11 });
+    const before = [original, stable, reached];
+    const failed = new Map(before.map((entry) => [worldbookEntryKey(entry.bookName, entry.uid), false]));
+    const refreshed = [{ ...original, name: "新条目" }, { ...reached, enabled: false }, stable];
+    const { pending, unresolved } = reconcilePendingAfterSnapshotRefresh(before, refreshed, failed);
+    expect([...unresolved]).toEqual([worldbookEntryKey(original.bookName, original.uid)]);
+    expect(buildWorldbookTogglePayload(refreshed, pending)).toEqual([
+      { bookName: "另一本", uid: 10, expectedName: "保留项", enabled: false },
+    ]);
+  });
+
+  it("requires an unambiguous original and matching workshop ownership after refresh", () => {
+    const entry = makeEntry({ workshopProjectId: "p", workshopEntryKey: "k", contentHash: "a" });
+    const positionOnly = { ...entry, uidFromPosition: true };
+    const key = worldbookEntryKey(entry.bookName, entry.uid);
+    const failed = new Map([[key, false]]);
+    for (const refreshed of [
+      [],
+      [entry, entry],
+      [positionOnly],
+      [{ ...entry, workshopProjectId: "q" }],
+      [{ ...entry, workshopEntryKey: "other" }],
+      [{ ...entry, contentHash: "b" }],
+    ]) {
+      const retry = reconcilePendingAfterSnapshotRefresh([entry], refreshed, failed);
+      expect(retry.pending.size).toBe(0);
+      expect(retry.unresolved.has(key)).toBe(true);
+    }
+    expect(reconcilePendingAfterSnapshotRefresh([entry, entry], [entry], failed).pending.size).toBe(0);
+    expect(reconcilePendingAfterSnapshotRefresh([positionOnly], [entry], failed).pending.size).toBe(0);
   });
 
   it("precomputes parsed metadata, hidden counts, relation counts, and multi-core checks without rebuilding trees", () => {
