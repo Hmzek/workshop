@@ -568,6 +568,7 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
           body: embeddedHost(base, project.id, { copies }),
         }),
       );
+      await page.clock.install();
       await page.goto(`${base}/copy-check`);
       const site = page.frameLocator("iframe");
       await site.getByRole("button", { name: /账号菜单/ }).waitFor();
@@ -584,12 +585,20 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       }
       await screenshot(page, "installed-copies-touch");
       const firstDownload = Promise.withResolvers();
+      const acquisitionKeys = [];
+      const isAcquisition = (url) => url.pathname.endsWith(`/projects/${project.id}/acquisitions`);
       await page.route(
-        (url) => url.pathname.endsWith(`/projects/${project.id}/acquisitions`),
+        isAcquisition,
         async (route) => {
+          acquisitionKeys.push(route.request().headers()["idempotency-key"]);
           await firstDownload.promise;
-          await route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "下载暂不可用" } } });
+          await route.continue();
         },
+        { times: 2 },
+      );
+      await page.route(
+        "**/api/v1/downloads/**",
+        (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "文件暂不可用" } } }),
         { times: 1 },
       );
       await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
@@ -603,6 +612,7 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       await dialog.getByRole("button", { name: "重新下载" }).click();
       const book = dialog.getByRole("combobox", { name: "目标世界书" });
       assert((await book.inputValue()) === "", "no book chosen on behalf of the player");
+      assert(acquisitionKeys[0] && acquisitionKeys[0] === acquisitionKeys[1], "retry reuses the acquisition key");
       assert(
         await dialog.getByRole("button", { name: "更新", exact: true }).isDisabled(),
         "explicit destination required",
@@ -621,6 +631,32 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
         !(await page.evaluate(() => window.installRequests.includes("cw:confirm-install"))),
         "cancel performs no writes",
       );
+      await detail.getByRole("button", { name: "下滑退出", exact: true }).click();
+      await detail.waitFor({ state: "hidden" });
+      await page.route(isAcquisition, async (route) => {
+        acquisitionKeys.push(route.request().headers()["idempotency-key"]);
+        await route.fulfill({
+          status: 404,
+          json: { error: { code: "not_found", message: "作品已下架", details: { publicCacheSeconds: 240 } } },
+        });
+      });
+      await site.getByLabel(`${project.title}：更多`, { exact: true }).click();
+      await site.getByRole("button", { name: "更新", exact: true }).click();
+      await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
+      await dialog.getByRole("alert").waitFor();
+      assert(acquisitionKeys[2] && acquisitionKeys[2] !== acquisitionKeys[0], "a new action gets a fresh key");
+      assert(!(await dialog.getByRole("button", { name: "重新下载" }).count()), "stale versions cannot be retried");
+      await dialog.getByRole("button", { name: "刷新作品信息" }).click();
+      const stale = site.getByText("作品信息尚未更新，请稍后重试。", { exact: true });
+      await stale.waitFor();
+      await page.clock.fastForward(181_000);
+      await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/projects/${project.id}`)),
+        site.getByRole("button", { name: "重新加载", exact: true }).click(),
+      ]);
+      await stale.waitFor();
+      assert(!(await dialog.getByRole("button", { name: "更新", exact: true }).count()), "no stale update");
+      assert(acquisitionKeys.length === 3, "refresh does not automatically download a different version");
     } finally {
       await closePage(page);
     }

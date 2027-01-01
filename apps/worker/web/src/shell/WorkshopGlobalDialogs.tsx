@@ -19,6 +19,7 @@ import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
+import type { InstallDownload } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import type { NotificationAction } from "../features/notifications/notificationModel";
 import type { useInboxNotifications } from "../features/notifications/useInboxNotifications";
@@ -281,6 +282,7 @@ export function WorkshopGlobalDialogs({
   me,
   installTarget,
   setInstallTarget,
+  onRefreshRelease,
   bridge,
   context,
   installBlock,
@@ -317,6 +319,7 @@ export function WorkshopGlobalDialogs({
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
   installTarget: ReturnType<typeof useHostConnection>["installTarget"];
+  onRefreshRelease: (download: InstallDownload) => void;
   setInstallTarget: ReturnType<typeof useHostConnection>["setInstallTarget"];
   bridge: ReturnType<typeof useHostConnection>["bridge"];
   context: ReturnType<typeof useHostConnection>["context"];
@@ -585,6 +588,10 @@ export function WorkshopGlobalDialogs({
               {downloading ? (
                 <InstallDownloadContent
                   download={installTarget}
+                  onRefresh={() => {
+                    setInstallTarget(null);
+                    onRefreshRelease(installTarget);
+                  }}
                   installBlock={installBlock}
                   onClose={() => setInstallTarget(null)}
                   onRetry={() =>

@@ -920,6 +920,11 @@ describe("public read path", () => {
       headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
     });
     expect(staleSelection.status).toBe(409);
+    await expect(staleSelection.json()).resolves.toMatchObject({
+      error: {
+        details: { currentProject: { id: "p1", publishedVersionId: "r3", visibility: "public", collections: [] } },
+      },
+    });
     const replaced = await SELF.fetch(url, { method: "POST", headers });
     expect(replaced.status).toBe(409);
     await expect(replaced.json()).resolves.toMatchObject({ error: { code: "conflict" } });
@@ -943,14 +948,12 @@ describe("public read path", () => {
     await bindings.DB.prepare("UPDATE projects SET visibility = 'private' WHERE id = 'p1'").run();
     expect((await SELF.fetch(fileUrl, { headers })).status).toBe(404);
     expect((await SELF.fetch(url, { method: "POST", headers })).status).toBe(409);
-    expect(
-      (
-        await SELF.fetch(url, {
-          method: "POST",
-          headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
-        })
-      ).status,
-    ).toBe(404);
+    const hidden = await SELF.fetch(url, {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toMatchObject({ error: { details: { publicCacheSeconds: expect.any(Number) } } });
   });
 
   it("rechecks session expiry after opening the content object", async () => {

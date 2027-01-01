@@ -124,7 +124,9 @@ export async function projectAcquisition(
     return { ok: false as const, error: recorded === "conflict" ? ("conflict" as const) : ("not_found" as const) };
   }
   if (selectedVersionId !== undefined && selectedVersionId !== release.versionId) {
-    return { ok: false as const, error: "conflict" as const };
+    // The shared public GET can still serve the release we just rejected.
+    const currentProject = await projectDetail(env, projectId);
+    return { ok: false as const, error: "conflict" as const, details: { currentProject } };
   }
   const project = await env.DB.prepare(`
     SELECT p.id, r.title, r.project_type, r.included_types,

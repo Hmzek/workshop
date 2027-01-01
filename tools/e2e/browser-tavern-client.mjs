@@ -206,6 +206,10 @@ export async function runTavernClientCheck(
           await page.locator("iframe").waitFor({ state: "detached" });
           assert.equal(await page.evaluate(() => window.hostWrites), 0);
           assert.deepEqual(writes, [], "closing or abandoning a draft never writes to Workshop");
+
+          await page.evaluate(() => window.buttons.命定创意工坊());
+          await openDetail();
+          await checkConflictRefresh({ page, site, api, mixedProject, note, detail, confirmExit });
         } finally {
           await closePage(page);
         }
@@ -275,6 +279,45 @@ export async function runTavernClientCheck(
       await closePage(page);
     }
   });
+}
+
+async function checkConflictRefresh({ page, site, api, mixedProject, note, detail, confirmExit }) {
+  await note.fill("刷新前的笔记");
+  const fixture = await api(`/api/v1/projects/${mixedProject.id}`);
+  const v1 = JSON.parse(fixture.body);
+  const v2 = { ...v1, versionLabel: "2", publishedVersionId: "replacement-id" };
+  const v3 = { ...v1, versionLabel: "3", publishedVersionId: "successor-id" };
+  const versions = [];
+  await page.route(`https://site.test/api/v1/projects/${mixedProject.id}/acquisitions**`, (route) => {
+    versions.push(new URL(route.request().url()).searchParams.get("versionId"));
+    if (versions.at(-1) === v3.publishedVersionId) {
+      return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "已下架" } } });
+    }
+    const currentProject = versions.length <= 2 ? v2 : v3;
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: "conflict", message: "版本已变更", details: { currentProject } } },
+    });
+  });
+  const install = detail.getByRole("button", { name: /安装到角色卡/ });
+  const refresh = site.getByRole("button", { name: "刷新作品信息" });
+  await install.click();
+  await refresh.click();
+  await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal(await note.inputValue(), "刷新前的笔记");
+  await install.click();
+  await refresh.click();
+  await confirmExit.getByRole("button", { name: "放弃并刷新" }).click();
+  await detail.getByText("v2", { exact: true }).first().waitFor();
+  assert.deepEqual(versions, [v1.publishedVersionId, v1.publishedVersionId]);
+  await install.click();
+  await refresh.click();
+  await detail.getByText("v3", { exact: true }).first().waitFor();
+  await install.click();
+  await refresh.click();
+  await site.getByText("作品信息尚未更新，请稍后重试。", { exact: true }).waitFor();
+  assert.equal(await install.count(), 0, "a hidden successor cannot restore installation of a stale predecessor");
+  assert.deepEqual(versions.slice(2), [v2.publishedVersionId, v3.publishedVersionId]);
 }
 
 async function checkMenuRecovery({ browser, check, observePage }, bundle) {

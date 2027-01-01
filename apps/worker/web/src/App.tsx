@@ -38,7 +38,7 @@ import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
 import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
-import { usePublishedDetail } from "./features/projects/usePublishedDetail";
+import { usePublishedDetail, useReleaseRefresh } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
@@ -664,10 +664,14 @@ function WorkshopApp() {
     hasUnsavedChanges: () => nav.hasUnsavedChanges() || readDetailExitState() !== "clean",
   });
   const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
+  const { recovery, rememberRelease } = useReleaseRefresh();
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
-    useInstalledProjects(host.context, view === "installed");
+    useInstalledProjects(host.context, view === "installed", recovery);
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const published = usePublishedDetail(isBanned ? undefined : selected?.id);
+  const published = usePublishedDetail(
+    isBanned ? undefined : selected?.id,
+    selected ? recovery?.get(selected.id) : undefined,
+  );
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
     published.detail?.publishedVersionId,
@@ -698,7 +702,7 @@ function WorkshopApp() {
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
+  const { openCatalogueDetail, leaveCatalogueDetail, refreshCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
     detailId: selected?.id ?? null,
     readDetailExitState,
@@ -989,6 +993,16 @@ function WorkshopApp() {
         communityInviteUrl={communityInviteUrl}
         me={me}
         installTarget={host.installTarget}
+        onRefreshRelease={({ project, currentProject, publicCacheSeconds }) => {
+          refreshCatalogueDetail(() => {
+            const live = rememberRelease(project, currentProject, publicCacheSeconds);
+            if (!selected && view !== "installed") openCatalogueDetail(project);
+            if (view === "installed" && !live) {
+              reloadInstalledProjects();
+              setNotice("作品版本已失效，若信息尚未更新，请稍后重试。");
+            }
+          });
+        }}
         setInstallTarget={host.setInstallTarget}
         bridge={host.bridge}
         context={host.context}
