@@ -632,8 +632,9 @@ test("parseExactUid prevents empty/whitespace uid from matching uid 0 across nat
       "MixedZeroBook",
       {
         entries: {
-          0: { uid: "", comment: "空UID干扰项", disable: false, content: "blank" },
+          0: { comment: "缺UID干扰项", disable: false, content: "missing" },
           1: { uid: 0, comment: "真正零号条目", disable: false, content: "real-zero" },
+          2: { uid: "", comment: "空UID干扰项", disable: false, content: "blank" },
         },
       },
     ],
@@ -712,6 +713,57 @@ test("parseExactUid prevents empty/whitespace uid from matching uid 0 across nat
   assert.equal(exactZero.content, "real-zero-at-1");
 });
 
+test("worldbook lists, details and toggles use only unique, real UIDs within each book", async () => {
+  const rows = [
+    { uid: "", name: "无编号", enabled: true },
+    { uid: 0, name: "同名", enabled: true },
+    { uid: "  ", name: "空白编号", enabled: true },
+    { uid: 7, name: "重复甲", enabled: true },
+    { uid: "07", name: "重复乙", enabled: true },
+    { uid: "9", name: "同名", enabled: true },
+  ];
+  const books = new Map([
+    ["A", rows],
+    ["B", [{ uid: 0, name: "另一本", enabled: true }]],
+  ]);
+  const manager = createWorldbookManager(makeBaseHost({ books }).host);
+  const snapshot = await manager.snapshotWorldbooks(["A", "B"]);
+  assert.deepEqual(
+    snapshot.entries.map(({ bookName, uid, name }) => [bookName, uid, name]),
+    [
+      ["A", 0, "同名"],
+      ["A", 9, "同名"],
+      ["B", 0, "另一本"],
+    ],
+  );
+  assert.deepEqual(
+    snapshot.books.map((book) => [book.entryCount, book.enabledCount]),
+    [
+      [2, 2],
+      [1, 1],
+    ],
+  );
+  assert.deepEqual(
+    snapshot.failures.map((failure) => failure.location),
+    ["A"],
+  );
+  assert.match(snapshot.failures[0].reason, /4 条/);
+  await assert.rejects(() => manager.readEntry("A", 2), /未找到条目/);
+  await assert.rejects(() => manager.readEntry("A", 7), /重复/);
+  const zero = await manager.readEntry("A", 0);
+  assert.equal(zero.name, "同名");
+  const change = { bookName: "A", uid: zero.uid, expectedName: zero.name, enabled: false };
+  await assert.rejects(() => manager.toggleWorldbooks([{ ...change, expectedName: "无编号" }, change]), /重复/);
+  assert.deepEqual(books.get("A"), rows);
+  const result = await manager.toggleWorldbooks([change]);
+  assert.deepEqual(result.booksSaved, ["A"]);
+  assert.deepEqual(
+    books.get("A"),
+    rows.map((row, index) => (index === 1 ? { ...row, enabled: false } : row)),
+  );
+  assert.equal(books.get("B")[0].enabled, true);
+});
+
 test("toggleWorldbooks native path safely skips duplicate UIDs without mutating or saving", async () => {
   const nativeStore = new Map([
     [
@@ -766,6 +818,28 @@ test("toggleWorldbooks native path safely skips duplicate UIDs without mutating 
   assert.equal(nativeStore.get("DupBook").entries[2].disable, true);
 });
 
+test("legacy Web cannot write a missing UID through a native object key", async () => {
+  const book = { entries: { 0: { comment: "无编号", content: "正文", disable: false } } };
+  let saves = 0;
+  const { host } = makeBaseHost({
+    context: {
+      characterId: 0,
+      characters: [{ name: "Hero", avatar: "hero.png" }],
+      loadWorldInfo: async () => book,
+      saveWorldInfo: async () => {
+        saves++;
+      },
+    },
+  });
+  const result = await createWorldbookManager(host).toggleWorldbooks([
+    { bookName: "NoUidBook", uid: 0, expectedName: "无编号", enabled: false },
+  ]);
+  assert.equal(saves, 0);
+  assert.equal(book.entries[0].disable, false);
+  assert.equal(result.updated.length, 0);
+  assert.match(result.skipped[0].reason, /不存在/);
+});
+
 test("snapshotWorldbooks -> readEntry round-trips entries whose raw uid is missing", async () => {
   const books = new Map([
     [
@@ -797,6 +871,9 @@ test("snapshotWorldbooks -> readEntry round-trips entries whose raw uid is missi
   );
 
   const detail0 = await manager.readEntry("NoUidBook", snap.entries[0].uid);
+  assert.equal(snap.entries[0].uidFromPosition, true);
+  assert.equal(detail0.uidFromPosition, true);
+  assert.equal(snap.entries[1].uidFromPosition, undefined);
   assert.equal(detail0.uid, 0);
   assert.equal(detail0.name, "无UID首条");
   assert.equal(detail0.content, "正文零");

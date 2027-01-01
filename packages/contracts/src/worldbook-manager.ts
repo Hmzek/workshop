@@ -35,6 +35,8 @@ export interface WorldbookManagerBookSummary {
 export interface WorldbookManagerEntrySummary {
   bookName: string;
   uid: number;
+  /** Legacy display position for read-only details, never a toggle target. */
+  uidFromPosition?: boolean;
   name: string;
   enabled: boolean;
   strategyType: WorldbookEntryStrategyType;

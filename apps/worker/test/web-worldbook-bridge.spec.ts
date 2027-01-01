@@ -289,6 +289,22 @@ describe("worldbook-bridge protocol & validators", () => {
     bridge.dispose();
   });
 
+  it("isolates old snapshots with conflicting UIDs without blocking the same UID in another book", async () => {
+    const { posted, dispatch, fakeParent } = installFakeWindow();
+    const bridge = createWorldbookBridge({ origin: HOST_ORIGIN, source: fakeParent });
+    const snap = makeSnapshot();
+    const other = { ...snap.entries[0]!, bookName: "扩展书" };
+    snap.entries.push({ ...snap.entries[0]!, name: "另一条" }, other);
+    snap.books.push({ ...snap.books[0]!, name: other.bookName });
+    const request = bridge.snapshotWorldbooks();
+    dispatch({ type: "cw:wb-snapshot-result", requestId: posted[0]!.payload.requestId, ok: true, result: snap });
+    const result = await request;
+    expect(result.books.map((book) => book.name)).toEqual(["扩展书"]);
+    expect(result.entries.map((entry) => entry.bookName)).toEqual(["扩展书"]);
+    expect(result.failures).toMatchObject([{ location: "命定之诗" }]);
+    bridge.dispose();
+  });
+
   it("sends protocol-tagged requests, validates origin/source, and resolves results", async () => {
     const { posted, dispatch, fakeParent } = installFakeWindow();
     const bridge = createWorldbookBridge({ origin: HOST_ORIGIN, source: fakeParent });

@@ -123,11 +123,17 @@ export function parseExactUid(raw: unknown): number | null {
 export type NativeEntryLookup =
   { status: "found"; key: string; entry: Row } | { status: "missing" } | { status: "ambiguous" };
 
-export function findNativeEntry(entries: Record<string, unknown>, uid: number): NativeEntryLookup {
+export function findNativeEntry(
+  entries: Record<string, unknown>,
+  uid: number,
+  allowKeyFallback = true,
+): NativeEntryLookup {
   const matches = Object.entries(entries).flatMap(([key, item]) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return [];
     const row = item as Row;
-    return parseExactUid(row.uid === undefined ? key : row.uid) === uid ? [{ key, entry: row }] : [];
+    return parseExactUid(allowKeyFallback && row.uid === undefined ? key : row.uid) === uid
+      ? [{ key, entry: row }]
+      : [];
   });
   if (matches.length === 0) return { status: "missing" };
   if (matches.length > 1) return { status: "ambiguous" };

@@ -202,12 +202,17 @@ function computeIndentLevel(content: string): number {
   return 0;
 }
 
-function resolveEntryUid(rawUid: unknown, fallbackUid: number): number {
-  return parseExactUid(rawUid) ?? fallbackUid;
+// A row position can collide with a real UID. Keep duplicate IDs ambiguous even on a third match.
+function indexBookRows(rows: readonly Row[]) {
+  const index = new Map<number, number | null>();
+  for (const [position, row] of rows.entries()) {
+    const uid = parseExactUid(row?.uid);
+    if (uid !== null) index.set(uid, index.has(uid) ? null : position);
+  }
+  return index;
 }
 
-function toEntrySummary(bookName: string, row: Row, fallbackUid: number): WorldbookManagerEntrySummary {
-  const uid = resolveEntryUid(row.uid, fallbackUid);
+function toEntrySummary(bookName: string, row: Row, uid: number): WorldbookManagerEntrySummary {
   const content = typeof row.content === "string" ? row.content : "";
   const strategy = isRecord(row.strategy) ? row.strategy : null;
   const secondary = isRecord(strategy?.keys_secondary) ? strategy.keys_secondary : null;
@@ -222,6 +227,7 @@ function toEntrySummary(bookName: string, row: Row, fallbackUid: number): Worldb
   return {
     bookName,
     uid,
+    ...(row.uid === undefined && { uidFromPosition: true }),
     name: readWorldbookRowName(row),
     enabled: readWorldbookRowEnabled(row),
     strategyType: resolveWorldbookEntryStrategy(row),
@@ -251,8 +257,8 @@ function toEntrySummary(bookName: string, row: Row, fallbackUid: number): Worldb
   };
 }
 
-function toEntryDetail(bookName: string, row: Row, fallbackUid: number): WorldbookManagerEntryDetail {
-  const summary = toEntrySummary(bookName, row, fallbackUid);
+function toEntryDetail(bookName: string, row: Row, uid: number): WorldbookManagerEntryDetail {
+  const summary = toEntrySummary(bookName, row, uid);
   const content = typeof row.content === "string" ? row.content : "";
   const strategy = isRecord(row.strategy) ? row.strategy : null;
   const posObj = isRecord(row.position) ? row.position : null;
@@ -339,6 +345,7 @@ function parseWorldbookToggleChanges(rawChanges: unknown): WorldbookToggleChange
       throw new Error("世界书开关变更项格式无效");
     }
     const key = `${item.bookName}\0${item.uid}`;
+    if (byKey.has(key)) throw new Error("世界书开关变更中存在重复编号，请刷新后重新选择");
     byKey.set(key, {
       bookName: item.bookName,
       uid: item.uid,
@@ -414,14 +421,7 @@ function applyFallbackBookRows(
   mutated: boolean;
 } {
   const nextRows = cloneValue(rows) as Row[];
-  const uidIndex = new Map<number, number[]>();
-  for (let i = 0; i < nextRows.length; i += 1) {
-    const uid = parseExactUid(nextRows[i]?.uid);
-    if (uid === null) continue;
-    const list = uidIndex.get(uid) ?? [];
-    list.push(i);
-    uidIndex.set(uid, list);
-  }
+  const uidIndex = indexBookRows(nextRows);
 
   const updated: WorldbookToggleUpdatedItem[] = [];
   const skipped: WorldbookToggleSkippedItem[] = [];
@@ -429,12 +429,12 @@ function applyFallbackBookRows(
 
   for (let i = 0; i < changes.length; i += 1) {
     const change = changes[i]!;
-    const indices = uidIndex.get(change.uid);
-    if (!indices || indices.length === 0) {
+    const position = uidIndex.get(change.uid);
+    if (position === undefined) {
       skipped.push({ bookName, uid: change.uid, expectedName: change.expectedName, reason: "条目不存在" });
       continue;
     }
-    if (indices.length > 1) {
+    if (position === null) {
       skipped.push({
         bookName,
         uid: change.uid,
@@ -443,7 +443,7 @@ function applyFallbackBookRows(
       });
       continue;
     }
-    const row = nextRows[indices[0]!]!;
+    const row = nextRows[position]!;
     const actualName = readWorldbookRowName(row);
     if (actualName !== change.expectedName) {
       skipped.push({
@@ -465,7 +465,7 @@ function applyFallbackBookRows(
     }
     const currentEnabled = readWorldbookRowEnabled(row);
     if (currentEnabled !== change.enabled) {
-      nextRows[indices[0]!] = setWorldbookRowEnabledPreservingFields(row, change.enabled);
+      nextRows[position] = setWorldbookRowEnabledPreservingFields(row, change.enabled);
       mutated = true;
     }
     updated.push({ bookName, uid: change.uid, name: actualName, enabled: change.enabled });
@@ -632,8 +632,13 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
         let conditionalTokens = 0;
         let disabledTokens = 0;
         const safeRows = Array.isArray(rows) ? rows : [];
-        for (let j = 0; j < safeRows.length; j += 1) {
-          const summary = toEntrySummary(bookName, safeRows[j]!, j);
+        const start = entries.length;
+        const index = indexBookRows(safeRows);
+        for (const [position, row] of safeRows.entries()) {
+          // Legacy rows without a UID remain readable only when no real UID claims the position.
+          const uid = row?.uid === undefined && !index.has(position) ? position : parseExactUid(row?.uid);
+          if (!row || uid === null || index.get(uid) === null) continue;
+          const summary = toEntrySummary(bookName, row, uid);
           entries.push(summary);
           if (summary.enabled) {
             enabledCount += 1;
@@ -646,9 +651,17 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
             disabledTokens += summary.tokenEstimate;
           }
         }
+        const entryCount = entries.length - start;
+        const skipped = safeRows.length - entryCount;
+        if (skipped > 0) {
+          failures.push({
+            location: bookName,
+            reason: `已跳过 ${skipped} 条编号无效或重复的条目，请在酒馆中核对原书。`,
+          });
+        }
         books.push({
           name: bookName,
-          entryCount: safeRows.length,
+          entryCount,
           enabledCount,
           constantTokens,
           conditionalTokens,
@@ -673,19 +686,14 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
       }
       const rows = await host.getWorldbook(bookName);
       const safeRows = Array.isArray(rows) ? rows : [];
-      for (let i = 0; i < safeRows.length; i += 1) {
-        const row = safeRows[i]!;
-        if (parseExactUid(row.uid) === uid) {
-          return toEntryDetail(bookName, row, i);
-        }
+      const position = indexBookRows(safeRows).get(uid);
+      if (position === undefined) {
+        const legacy = safeRows[uid];
+        if (legacy && legacy.uid === undefined) return toEntryDetail(bookName, legacy, uid);
+        throw new Error(`世界书「${bookName}」中未找到条目（UID ${uid}）`);
       }
-      for (let i = 0; i < safeRows.length; i += 1) {
-        const row = safeRows[i]!;
-        if (resolveEntryUid(row.uid, i) === uid) {
-          return toEntryDetail(bookName, row, i);
-        }
-      }
-      throw new Error(`世界书「${bookName}」中未找到条目（UID ${uid}）`);
+      if (position === null) throw new Error(`世界书「${bookName}」中条目编号 ${uid} 重复，无法确认详情`);
+      return toEntryDetail(bookName, safeRows[position]!, uid);
     },
 
     async toggleWorldbooks(rawChanges: unknown, checkOperation?: () => void): Promise<WorldbookToggleResult> {

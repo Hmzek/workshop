@@ -52,6 +52,22 @@ function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): Worldbo
 }
 
 describe("worldbookManagerModel pure logic", () => {
+  it("keeps legacy display positions out of group changes and save payloads", () => {
+    const legacy = makeEntry({ uid: 0, uidFromPosition: true });
+    const real = makeEntry({ uid: 1 });
+    const entries = [legacy, real];
+    const pending = reconcilePendingToggle(
+      entries,
+      new Map(),
+      entries.map((e) => ({ ...e, enabled: false })),
+    );
+    expect([...pending.keys()]).toEqual([worldbookEntryKey(real.bookName, real.uid)]);
+    pending.set(worldbookEntryKey(legacy.bookName, legacy.uid), false);
+    expect(buildWorldbookTogglePayload(entries, pending)).toEqual([
+      { bookName: real.bookName, uid: real.uid, expectedName: real.name, enabled: false },
+    ]);
+  });
+
   it("resolves effective worldbooks and binding roles including global", () => {
     const bindings = {
       primary: "主书",
