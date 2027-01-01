@@ -94,6 +94,15 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       await page.keyboard.press("Escape");
       await policyDialog.waitFor({ state: "hidden" });
       await policyLink.and(page.locator(":focus")).waitFor();
+      const answers = await faqDialog.getByRole("tabpanel").boundingBox();
+      const policyButton = await policyLink.boundingBox();
+      assert(
+        answers &&
+          policyButton &&
+          policyButton.y >= answers.y + answers.height &&
+          policyButton.y + policyButton.height <= 360,
+        "the FAQ policy link stays below the answers and inside the short viewport",
+      );
       assert(
         await lastQuestion.evaluate((node) => node.open),
         "closing loaded policy dialog preserves FAQ state and restores policy link focus",

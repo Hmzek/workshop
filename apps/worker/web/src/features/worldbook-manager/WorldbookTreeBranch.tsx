@@ -166,7 +166,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 border-0 bg-transparent p-0 text-left text-ink"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 border-0 bg-transparent p-0 text-left text-ink pointer-coarse:basis-36"
           aria-expanded={expanded}
           onClick={() => onToggleExpand(node.id)}
         >
@@ -191,10 +191,12 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
           <span className="shrink-0 text-xs text-dim tabular-nums">
             {node.stats.enabledEntries}/{node.stats.totalEntries}
           </span>
-          <span className="text-xs text-muted tabular-nums">{formatWorldbookTokenTotals(node.stats)}</span>
+          <span className="text-xs text-muted tabular-nums pointer-coarse:text-balance">
+            {formatWorldbookTokenTotals(node.stats)}
+          </span>
         </button>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1 pointer-coarse:gap-2 pointer-coarse:[&>button]:min-h-11 pointer-coarse:[&>button]:min-w-12">
           <button
             type="button"
             disabled={saving || allEnabled}

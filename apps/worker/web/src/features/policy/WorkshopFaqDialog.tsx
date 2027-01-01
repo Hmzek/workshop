@@ -44,16 +44,16 @@ export function WorkshopFaqDialogContent({
 
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="landscape:[@media(max-height:480px)]:sr-only">
         <DialogTitle>帮助与更新日志</DialogTitle>
         <DialogDescription>查看常见问题、作者投稿指南，以及工坊近期的线上更新记录</DialogDescription>
       </DialogHeader>
 
-      <div className="flex min-h-0 flex-col">
+      <div className="row-start-2 flex min-h-0 flex-col landscape:[@media(max-height:480px)]:[&>[role=tabpanel]]:py-2">
         <div
           role="tablist"
           aria-label="帮助与更新日志分类"
-          className="flex shrink-0 items-center gap-1.5 border-b border-white/[0.1] px-5 py-2.5"
+          className="flex shrink-0 items-center gap-1.5 border-b border-white/[0.1] px-5 py-2.5 landscape:[@media(max-height:480px)]:pr-14"
         >
           <button
             type="button"
@@ -227,7 +227,7 @@ export function WorkshopFaqDialogContent({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-5 py-3">
+      <div className="row-start-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-5 py-3 landscape:[@media(max-height:480px)]:py-1">
         <button
           type="button"
           className="border-0 bg-transparent p-0 text-compact text-muted underline underline-offset-3 hover:text-ink"
