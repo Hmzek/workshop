@@ -1,7 +1,7 @@
 import type { InstallAmbiguousRepair, InstallScan, InstallUnmanagedGroup } from "@workshop/contracts";
 import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import { clsx } from "clsx";
-import { BookOpen, RefreshCcw } from "lucide-react";
+import { BookOpen, RefreshCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -10,7 +10,7 @@ import { formatTokenCount } from "../../lib/token-format";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
-import { batchUpdateKey, partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
+import { batchUpdateKey, batchUpdateWarning, partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
 import { BATCH_ITEM_ROW_CLASS, BATCH_LIST_CLASS, INSTALL_WARNING_CLASS } from "./InstallDialogSteps";
 import { InstalledListControls } from "./InstalledListControls";
 import { InstalledRow } from "./InstalledRow";
@@ -592,6 +592,7 @@ export function Installed({
     () => selectBatchUpdateItems(batchPlan, selectedUpdates),
     [batchPlan, selectedUpdates],
   );
+  const updateWarning = batch.open ? batchUpdateWarning(selectedUpdateItems) : "";
   const legacyBookItems = items.filter(
     (item) => item.instance.source === "legacy" && Boolean(item.instance.location.worldbook),
   );
@@ -822,7 +823,20 @@ export function Installed({
           action="更新"
           title="批量更新"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`已选 ${selectedUpdateItems.length} / ${updateItems.length} 项。${updateItems.some((item) => item.instance.entryCount > 0 || (item.project?.entries.worldbook ?? 0) > 0) ? "更新会将世界书开关重置为作者默认值。" : ""}`}
+          prepareDescription={
+            <>
+              已选 {selectedUpdateItems.length} / {updateItems.length} 项。
+              {updateWarning ? (
+                <strong
+                  aria-live="polite"
+                  className="mt-1.5 flex items-start gap-2 rounded-md border border-danger-border bg-danger-soft px-2.5 py-1 font-semibold text-danger"
+                >
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span className="text-balance">{updateWarning}</span>
+                </strong>
+              ) : null}
+            </>
+          }
           canStart={selectedUpdateItems.length > 0}
           total={selectedUpdateItems.length}
           onStart={startBatchUpdate}
@@ -849,9 +863,7 @@ export function Installed({
               selected={selectedUpdates}
               onSelect={selectUpdates}
             />
-            <p className="m-0 text-xs leading-relaxed text-muted">
-              遇到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。
-            </p>
+            <p className="m-0 text-xs leading-relaxed text-muted">遇到其他异常或写入风险会自动跳过，请单独预览更新。</p>
           </div>
         </BatchTaskDialog>
       ) : null}

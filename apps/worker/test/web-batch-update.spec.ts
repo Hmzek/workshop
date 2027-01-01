@@ -4,6 +4,7 @@ import { DiagnosticError } from "../web/src/api";
 import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
 import {
   batchUpdateKey,
+  batchUpdateWarning,
   partitionBatchUpdateItems,
   selectBatchUpdateItems,
   updateBatchItem,
@@ -253,6 +254,22 @@ describe("bulk updates only write clean, previously selected installations", () 
     expect(skippedRisk).toMatchObject({ status: "skipped", detail: expect.stringContaining("可能丢失部分选项") });
     expect(riskBridge.cancel).toHaveBeenCalledExactlyOnceWith("pending");
     expect(riskBridge.confirm).not.toHaveBeenCalled();
+  });
+
+  it("warns before updating only the selected copies, including added and removed start packs", () => {
+    const regex = { instance: { ...installed, entryCount: 0, regexCount: 1 } };
+    const added = { ...regex, project: { entries: { start: 1, worldbook: 0, regex: 1 } } };
+    const removed = {
+      instance: { ...regex.instance, startCount: 1 },
+      project: { entries: { start: 0, worldbook: 0, regex: 1 } },
+    };
+    expect(batchUpdateWarning([added])).toContain("整张角色卡");
+    expect(batchUpdateWarning([removed])).toContain("整张角色卡");
+    const mixed = batchUpdateWarning([added, { instance: installed }]);
+    expect(mixed).toContain("整张角色卡");
+    expect(mixed).toContain("世界书开关");
+    expect(batchUpdateWarning([regex])).toBe("");
+    expect(batchUpdateWarning([])).toBe("");
   });
 
   it("partitions batch update items by state and selects execution targets accurately", () => {

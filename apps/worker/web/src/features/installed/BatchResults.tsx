@@ -192,7 +192,7 @@ export function BatchTaskDialog({
   action: "安装" | "更新";
   title: string;
   runningDescription: string;
-  prepareDescription: string;
+  prepareDescription: ReactNode;
   canStart: boolean;
   total: number;
   onStart: () => void;

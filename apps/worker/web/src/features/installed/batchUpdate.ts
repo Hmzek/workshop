@@ -43,6 +43,17 @@ export function selectBatchUpdateItems<T extends { instance: InstallInstance }>(
   );
 }
 
+export function batchUpdateWarning(
+  selected: readonly { instance: InstallInstance; project?: Pick<InstallProject, "entries"> | null }[],
+): string {
+  let warning = "";
+  if (selected.some(({ instance, project }) => instance.startCount > 0 || (project?.entries?.start ?? 0) > 0))
+    warning += "开局设定变更会影响整张角色卡。";
+  if (selected.some(({ instance, project }) => instance.entryCount > 0 || (project?.entries?.worldbook ?? 0) > 0))
+    warning += "世界书开关将重置为作者默认值。";
+  return warning;
+}
+
 export interface BatchUpdateItemOptions {
   allowBaselineUnknown?: boolean;
   allowLocalChanged?: boolean;
