@@ -323,11 +323,8 @@ async function checkTaxonomyFilters(ctx) {
   await check("browser taxonomy filters compose and never request thirteen tags", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await observePage(page);
-    const catalogueRequests = [];
-    page.on("request", (req) => {
-      const url = new URL(req.url());
-      if (url.pathname === "/api/v1/projects") catalogueRequests.push(url);
-    });
+    const tagCounts = [];
+    page.on("request", (req) => tagCounts.push(new URL(req.url()).searchParams.getAll("tag").length));
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });
@@ -444,6 +441,17 @@ async function checkTaxonomyFilters(ctx) {
       label: "reset clears grouped and custom tags together",
     });
     await screenshot(page, "taxonomy-filters");
+    const initial = Array.from({ length: 11 }, (_, i) => `旧标签${i + 1}`);
+    await input.fill(initial.join(","));
+    await expectFilters(() => input.press("Enter"), { tags: initial, count: 0, label: "one tag slot remains" });
+    await input.pressSequentially("春,夏,秋");
+    await input.press("Enter");
+    assert(/^夏[,，]秋$/.test(await input.inputValue()), "overflow tags keep their separator at the limit");
+    await sidebar.getByRole("button", { name: "移除筛选标签 旧标签1", exact: true }).click();
+    await sidebar.getByRole("button", { name: "移除筛选标签 旧标签2", exact: true }).click();
+    const tags = [...initial.slice(2), "春", "夏", "秋"];
+    await expectFilters(() => input.press("Enter"), { tags, count: 0, label: "retry sends distinct tags" });
+    assert(Math.max(...tagCounts) <= 12, "no thirteenth tag");
     await closePage(page);
   });
 }

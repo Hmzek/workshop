@@ -412,7 +412,9 @@ export function WorkshopSidebar({
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Enter" || event.key === "," || event.key === "，") {
+                  const separator = event.key === "," || event.key === "，";
+                  // If text must stay in the input, let the browser insert the separator at the caret.
+                  if (event.key === "Enter" || (separator && !draft.remaining.length)) {
                     event.preventDefault();
                     commitTagDraft();
                   }
