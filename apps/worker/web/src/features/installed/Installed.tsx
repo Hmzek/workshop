@@ -27,6 +27,7 @@ import {
   type InstalledSortKey,
   matchesInstalledFilter,
   resolveInstalledOverviewStats,
+  searchInstalledItems,
   sortInstalledItems,
 } from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
@@ -216,6 +217,15 @@ function ScanScopePicker({
       </details>
     </section>
   );
+}
+
+function emptyListHint(total: number, matched: number, installBlock: string | null): string {
+  if (!total) {
+    return installBlock
+      ? "检查上方扫描范围、失败和疑似内容。"
+      : "检查上方扫描范围、失败和疑似内容，也可从项目详情新建安装。";
+  }
+  return matched ? "切换到「全部」即可查看其他状态的模组。" : "请更换关键词或清空搜索。";
 }
 
 function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
@@ -514,6 +524,7 @@ export function Installed({
   ) => Promise<BatchOperationSummary>;
 }) {
   const [filter, setFilter] = useState<InstalledFilterKey>("all");
+  const [query, setQuery] = useState("");
   const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
   const batch = useBatchTask();
@@ -560,14 +571,15 @@ export function Installed({
     [legacyBookItems],
   );
   const overviewStats = useMemo(() => resolveInstalledOverviewStats(scan, items), [scan, items]);
-  const filterCounts = useMemo(() => countInstalledFilters(items), [items]);
+  const matches = useMemo(() => searchInstalledItems(items, query), [items, query]);
+  const filterCounts = useMemo(() => countInstalledFilters(matches), [matches]);
   const visibleItems = useMemo(
     () =>
       sortInstalledItems(
-        items.filter((item) => matchesInstalledFilter(item, filter)),
+        matches.filter((item) => matchesInstalledFilter(item, filter)),
         sort,
       ),
-    [items, filter, sort],
+    [matches, filter, sort],
   );
   const hasTokenStats = Boolean(overviewStats);
   const activeCharacter = scan?.scope.character ?? characterName ?? null;
@@ -700,6 +712,9 @@ export function Installed({
       ) : null}
       {scan && items.length > 0 ? (
         <InstalledListControls
+          query={query}
+          onQueryChange={setQuery}
+          resultCount={visibleItems.length}
           filter={filter}
           sort={sort}
           counts={filterCounts}
@@ -714,14 +729,10 @@ export function Installed({
         <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-4 py-9 text-center text-muted">
           <BookOpen aria-hidden="true" className="size-7 text-dim" />
           <p className="m-0">
-            {filter !== "all" ? "当前筛选条件下没有匹配的已安装模组。" : "扫描范围内没有找到已安装模组。"}
+            {items.length > 0 ? "当前筛选条件下没有匹配的已安装模组。" : "扫描范围内没有找到已安装模组。"}
           </p>
           <p className="m-0 text-sm leading-[1.55] text-muted">
-            {filter !== "all"
-              ? "切换到「全部」即可查看本次扫描到的所有已安装模组。"
-              : installBlock
-                ? "检查上方扫描范围、失败和疑似内容。"
-                : "检查上方扫描范围、失败和疑似内容；可从项目详情新建安装。"}
+            {emptyListHint(items.length, matches.length, installBlock)}
           </p>
         </div>
       ) : (
@@ -771,7 +782,7 @@ export function Installed({
           action="更新"
           title="一键更新全部"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或无法判断是否修改的模组需勾选确认后才会覆盖更新，如检测到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。${
+          prepareDescription={`本次扫描共发现 ${updateItems.length} 个可更新模组，不受列表搜索和筛选影响。仅会批量更新下方已选中的模组；有本地修改或无法判断是否修改的模组需勾选确认后才会覆盖更新，如检测到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。${
             updateItems.some((item) => item.instance.entryCount > 0 || (item.project?.entries.worldbook ?? 0) > 0)
               ? "世界书条目更新后，启用/关闭开关会重置为作者默认设置；如有自调开关，请在更新后自行重新调整。"
               : ""

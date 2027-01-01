@@ -15,6 +15,7 @@ import {
   resolveEffectiveTokenEstimate,
   resolveInstalledOverviewStats,
   resolveInstalledTokenSummary,
+  searchInstalledItems,
   sortInstalledItems,
 } from "../web/src/features/installed/installedStats";
 import { createInstallationStateLookup } from "../web/src/features/installed/projectInstallState";
@@ -286,6 +287,24 @@ describe("installed token stats helpers", () => {
 
     const legacyScan: InstallScan = { ...scan, instances: [makeItem("legacy").instance] };
     expect(resolveInstalledTokenSummary(legacyScan, [makeItem("legacy")])).toBeNull();
+  });
+
+  it("searches copies by project title or installation location even when project data is missing", () => {
+    const first = makeItem("Atlas", { publishedVersionId: "v1" });
+    const second = makeItem("Atlas", {
+      instance: { instanceId: "other", location: { worldbook: "港口志", character: null } },
+      publishedVersionId: "v1",
+    });
+    const offline = makeItem("offline", {
+      instance: { location: { worldbook: null, character: "旅人" } },
+      failed: true,
+    });
+    const items = [first, second, offline];
+    expect(searchInstalledItems(items, "  tLa ")).toEqual([first, second]);
+    expect(searchInstalledItems(items, "港口")).toEqual([second]);
+    expect(searchInstalledItems(items, "旅")).toEqual([offline]);
+    expect(searchInstalledItems(items, "  ")).toEqual(items);
+    expect(searchInstalledItems(items, "离岛")).toEqual([]);
   });
 
   it("filters and sorts installed items consistently", () => {

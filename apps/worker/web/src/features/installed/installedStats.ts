@@ -287,6 +287,14 @@ export function computeInstanceShare(
   return { percent: 0, basis: "active" };
 }
 
+export function searchInstalledItems(items: readonly InstalledItem[], query: string): readonly InstalledItem[] {
+  const keyword = query.trim().toLowerCase();
+  if (!keyword) return items;
+  return items.filter(({ project, instance: { location } }) =>
+    [project?.title, location.worldbook, location.character].some((name) => name?.toLowerCase().includes(keyword)),
+  );
+}
+
 export function matchesInstalledFilter(item: InstalledItem, filter: InstalledFilterKey): boolean {
   switch (filter) {
     case "all":
