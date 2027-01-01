@@ -213,8 +213,8 @@ async function swipePreview(page, locator, { reverse = false } = {}) {
 }
 
 // Sample after native focus/viewport changes settle, not during full-page screenshots.
-async function settledViewportScroll(dialog) {
-  return dialog.evaluate(async () => {
+async function settledViewportScroll(locator) {
+  return locator.evaluate(async () => {
     const take = () => ({
       hostTop: parent.scrollY,
       hostMax: parent.document.documentElement.scrollHeight - parent.innerHeight,
@@ -575,10 +575,8 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
       await page.goto(`${base}/copy-check`);
       const site = page.frameLocator("iframe");
       await site.getByRole("button", { name: /账号菜单/ }).waitFor();
-      await site
-        .getByRole("region", { name: "作品目录" })
-        .getByRole("button", { name: project.title, exact: true })
-        .click();
+      const projectCard = site.getByRole("region", { name: "作品目录" }).locator(`[data-project-id="${project.id}"]`);
+      await projectCard.getByRole("button", { name: project.title, exact: true }).click();
       const detail = site.getByRole("dialog", { name: project.title, exact: true });
       await detail.getByRole("button", { name: "更新", exact: true }).click();
       const dialog = site.getByRole("dialog").last();
@@ -643,8 +641,11 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
           json: { error: { code: "not_found", message: "作品已下架", details: { publicCacheSeconds: 240 } } },
         });
       });
-      await site.getByLabel(`${project.title}：更多`, { exact: true }).click();
-      await site.getByRole("button", { name: "更新", exact: true }).click();
+      // Closing the detail restores catalogue scroll after the dialog disappears.
+      await projectCard.locator(":focus").waitFor();
+      await settledViewportScroll(projectCard);
+      await projectCard.getByLabel(`${project.title}：更多`, { exact: true }).click();
+      await projectCard.getByRole("button", { name: "更新", exact: true }).click();
       await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
       await dialog.getByRole("alert").waitFor();
       assert(acquisitionKeys[2] && acquisitionKeys[2] !== acquisitionKeys[0], "a new action gets a fresh key");
