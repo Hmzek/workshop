@@ -1,7 +1,7 @@
 import type { InstallInstance, InstallPreview } from "@workshop/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { DiagnosticError } from "../web/src/api";
-import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
+import { batchInstallItem, installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
 import {
   batchUpdateKey,
   batchUpdateWarning,
@@ -299,6 +299,7 @@ describe("bulk updates only write clean, previously selected installations", () 
 describe("batch write boundary", () => {
   const controls = () => ({ isCancelled: () => false, getInstallBlock: () => null, onCompleted: vi.fn() });
   const target = { targetWorldbook: "B", targetCharacter: "original.png" };
+  const bookEntries = { worldbook: 1, regex: 0, start: 0 };
   const newBookEntry = { action: "install" as const, instance: null, target: { worldbook: "B", character: null } };
   function pair() {
     return ["P", "Q"].map((id) => ({
@@ -394,6 +395,43 @@ describe("batch write boundary", () => {
     expect(result.cancelled).toBe(false);
     expect(items[1]!.load).not.toHaveBeenCalled();
     expect(c.onCompleted).not.toHaveBeenCalled();
+  });
+
+  it("skips missing targets before acquiring files and continues with eligible projects", async () => {
+    const c = controls();
+    const bridge = host(newBookEntry);
+    const acquire = vi.fn(load);
+    const items = [
+      { worldbook: 0, regex: 1, start: 0 },
+      { worldbook: 0, regex: 0, start: 1 },
+      { ...bookEntries, regex: 1 },
+      bookEntries,
+    ].map((entries, i) => batchInstallItem({ id: String(i), title: String(i), entries }, acquire));
+    const result = await runBatchQueue(
+      installJobs(items, { ...target, targetCharacter: null }, bridge, c.isCancelled),
+      c,
+    );
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(result.skipped.map((item) => item.id)).toEqual(["0", "1", "2"]);
+    expect(result.succeeded.map((item) => item.id)).toEqual(["3"]);
+  });
+
+  it("skips a known worldbook before loading but still checks files when the summary omits it", async () => {
+    const c = controls();
+    const bridge = host(newBookEntry);
+    const [known, stale] = pair();
+    const items = [
+      batchInstallItem({ ...known!, entries: bookEntries }, known!.load),
+      batchInstallItem({ ...stale!, entries: { worldbook: 0, regex: 1, start: 0 } }, stale!.load),
+    ];
+    const result = await runBatchQueue(
+      installJobs(items, { ...target, targetWorldbook: " " }, bridge, c.isCancelled),
+      c,
+    );
+    expect(known!.load).not.toHaveBeenCalled();
+    expect(stale!.load).toHaveBeenCalledOnce();
+    expect(result.skipped.map((item) => item.id)).toEqual(["P", "Q"]);
+    expect(bridge.preview).not.toHaveBeenCalled();
   });
 
   it("creates the book only once and never requests a binding", async () => {
