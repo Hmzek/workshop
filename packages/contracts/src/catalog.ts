@@ -7,6 +7,7 @@ import {
   MAX_AUTHOR_TOKEN_ESTIMATE,
   MAX_CUSTOM_TAGS,
   MAX_SELECTED_TAGS,
+  MAX_TAG_LENGTH,
   MAX_VARIABLE_NOTE_LENGTH,
   MAX_VARIABLE_PATH_LENGTH,
   MAX_VARIABLE_USAGE_ENTRIES,
@@ -386,7 +387,7 @@ const projectTagItemSchema = z
   .trim()
   .min(1)
   .max(400)
-  .refine((value) => Array.from(value).length <= 100, "单个标签不能超过 100 个字符")
+  .refine((value) => Array.from(value).length <= MAX_TAG_LENGTH, `单个标签不能超过 ${MAX_TAG_LENGTH} 个字符`)
   .refine((value) => !DISALLOWED_TAG_CHARACTERS.test(value), "标签包含无效字符");
 
 export const storedProjectTagsSchema = z.array(z.string());

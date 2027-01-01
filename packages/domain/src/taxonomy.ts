@@ -5,6 +5,7 @@ export type ProjectType = (typeof PROJECT_TYPES)[number];
 
 export const MAX_CUSTOM_TAGS = 20;
 export const MAX_SELECTED_TAGS = 12;
+export const MAX_TAG_LENGTH = 100;
 export const MAX_DISPLAY_TAGS = 4;
 
 export interface PresetTagGroup {

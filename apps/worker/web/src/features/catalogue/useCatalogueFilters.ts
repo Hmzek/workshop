@@ -25,6 +25,7 @@ export interface CatalogueFilters extends TaxonomyFilters {
   addTags: (values: readonly string[]) => void;
   toggleTag: (value: string) => void;
   removeTag: (value: string) => void;
+  clearTags: () => void;
   setSearch: Dispatch<SetStateAction<string>>;
   setAuthor: (value: { id: string; name: string } | null) => void;
   setCollection: (value: { id: string; title: string } | null) => void;
@@ -103,6 +104,7 @@ export function useCatalogueFilters(): CatalogueFilters {
     addTags: (values: readonly string[]) => dispatch({ type: "addTags", values }),
     toggleTag: (value: string) => dispatch({ type: "toggleTag", value }),
     removeTag: (value: string) => dispatch({ type: "removeTag", value }),
+    clearTags: () => dispatch({ type: "clearTags" }),
     author,
     collection,
     setSearch,
