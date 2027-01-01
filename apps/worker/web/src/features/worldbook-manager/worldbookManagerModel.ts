@@ -84,7 +84,7 @@ export function regexPositions(regexes: readonly Pick<RegexManagerSummary, "id">
   const positions = new Map<string, number>();
   // The host cannot toggle a missing or ambiguous ID. Only unique IDs have a usable position.
   for (const [i, { id }] of regexes.entries()) {
-    positions.set(id, id && !positions.has(id) ? i + 1 : 0);
+    positions.set(id, id.trim() && !positions.has(id) ? i + 1 : 0);
   }
   return positions;
 }

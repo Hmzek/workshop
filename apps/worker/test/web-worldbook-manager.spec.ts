@@ -227,9 +227,10 @@ describe("worldbookManagerModel pure logic", () => {
   });
 
   it("keeps the original position for unambiguous character rules and rejects shared or empty IDs", () => {
-    const positions = regexPositions([{ id: "shared" }, { id: "" }, { id: "unique" }, { id: "shared" }]);
+    const positions = regexPositions([{ id: "shared" }, { id: "" }, { id: "unique" }, { id: "shared" }, { id: " " }]);
     expect(positions.get("shared")).toBe(0);
     expect(positions.get("")).toBe(0);
+    expect(positions.get(" ")).toBe(0);
     expect(positions.get("unique")).toBe(3);
   });
 
