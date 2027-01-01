@@ -3,11 +3,12 @@ import type { OriginSettings } from "./origin-settings.js";
 import type { AppendDifference } from "./worldbook-append.js";
 import { HostAppendCancelled } from "./worldbook-host.js";
 
+// SillyTavern's transformed root can have zero height when its mobile body is fixed.
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
   top: "0",
   right: "0",
-  bottom: "0",
+  height: "100vh",
   left: "0",
   zIndex: 2147483601,
   background: "rgba(0,0,0,.72)",
