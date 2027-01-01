@@ -19,13 +19,18 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
-it("trims the selected book name and reports existing bindings", () => {
-  for (const name of ["main", "extra", "other"]) {
-    const state = subscriptionBatch(emptyBatch, { type: "target", name: " " + name + " " });
-    const target = subscriptionTarget(state, books, "Alice");
-    expect(target.alreadyBound).toBe(name !== "other");
+it("matches existing books and bindings by exact name, trimming only new names", () => {
+  const available = { ...books, available: [...books.available, " main", "extra "] };
+  for (const name of available.available) {
+    const state = subscriptionBatch(emptyBatch, { type: "target", name });
+    const target = subscriptionTarget(state, available, "Alice");
+    expect(target.alreadyBound).toBe(name === "main" || name === "extra");
     expect(target.options.targetWorldbook).toBe(name);
     expect(target.options.createWorldbook).not.toBe(true);
-    expect(subscriptionTarget(state, books, null).alreadyBound).toBe(false);
+    expect(subscriptionTarget(state, available, null).alreadyBound).toBe(false);
   }
+  const stale = { ...emptyBatch, targetWorldbook: " main" };
+  expect(subscriptionTarget(stale, books, "Alice")).toMatchObject({ missing: true, options: { targetWorldbook: "" } });
+  const create = { ...emptyBatch, targetWorldbook: " new ", createWorldbook: true };
+  expect(subscriptionTarget(create, books, "Alice").options.targetWorldbook).toBe("new");
 });

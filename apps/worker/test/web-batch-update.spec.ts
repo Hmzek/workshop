@@ -309,6 +309,16 @@ describe("batch write boundary", () => {
     }));
   }
 
+  it("keeps the selected book's spaces and cancels a preview redirected to its trimmed namesake", async () => {
+    const bridge = host(newBookEntry);
+    const c = controls();
+    const selected = { ...target, targetWorldbook: " B" };
+    await runBatchQueue(installJobs(pair().slice(0, 1), selected, bridge, c.isCancelled), c);
+    expect(bridge.preview).toHaveBeenCalledWith(expect.objectContaining({ targetWorldbook: " B" }));
+    expect(bridge.cancel).toHaveBeenCalledWith("pending");
+    expect(bridge.confirm).not.toHaveBeenCalled();
+  });
+
   it("cancels a mixed install if the host redirects it to another card", async () => {
     const bridge = host({ ...newBookEntry, target: { worldbook: "B", character: "other.png" } });
     const c = controls();

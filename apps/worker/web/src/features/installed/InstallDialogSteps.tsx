@@ -19,6 +19,7 @@ import {
   installedCopyLabel,
   type localChangeRisk,
   previewNotices,
+  worldbookDisplayName,
 } from "./installReview";
 import type { HostWorldbooks } from "./scanScope";
 import { isInstalledVersionUnknown, normalizeVersionLabel } from "./version-match";
@@ -112,9 +113,9 @@ export function buildWorldbookGroups(worldbooks: InstallDialogWorldbooks | null 
   for (const name of available) {
     const tags = (rolesByBook.get(name) ?? []).map((role) => labels[role]);
     if (tags.length > 0) {
-      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
+      bound.push({ name, label: `${worldbookDisplayName(name)}（${tags.join(" / ")}）` });
     } else {
-      unbound.push({ name, label: `${name}（未生效）` });
+      unbound.push({ name, label: `${worldbookDisplayName(name)}（未生效）` });
     }
   }
   return { primary, additional, bound, unbound, available };
@@ -246,6 +247,7 @@ export function InstallSuccessView({ label, subtitle }: { label: string; subtitl
 }
 
 export function InstallTargetStep({
+  missing,
   busy,
   installBlock,
   create,
@@ -266,11 +268,11 @@ export function InstallTargetStep({
   target: string;
   onTargetChange: (value: string) => void;
   bookGroups: ReturnType<typeof buildWorldbookGroups>;
+  missing: boolean;
   activeCharacter: string | null;
   isTargetAlreadyBound: boolean;
   intent: InstallIntent;
 }) {
-  const trimmedTarget = target.trim();
   return (
     <fieldset className={INSTALL_TARGETS_CLASS} disabled={busy || Boolean(installBlock)}>
       <legend className={INSTALL_LEGEND_CLASS}>目标世界书</legend>
@@ -297,10 +299,10 @@ export function InstallTargetStep({
         <select
           className={INSTALL_SELECT_CLASS}
           aria-label="目标世界书"
-          value={target}
+          value={missing ? "" : target}
           onChange={(event) => onTargetChange(event.target.value)}
         >
-          <option value="">请选择世界书</option>
+          <option value="">{missing ? "原目标已不可用，请重新选择世界书" : "请选择世界书"}</option>
           {bookGroups.bound.length > 0 ? (
             <optgroup label="当前生效世界书">
               {bookGroups.bound.map((option) => (
@@ -319,14 +321,11 @@ export function InstallTargetStep({
               ))}
             </optgroup>
           ) : null}
-          {trimmedTarget && !bookGroups.available.includes(trimmedTarget) ? (
-            <option value={trimmedTarget}>{trimmedTarget}</option>
-          ) : null}
         </select>
       )}
       {isTargetAlreadyBound ? (
         <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
-      ) : !create && bookGroups.bound.some((book) => book.name === trimmedTarget) ? (
+      ) : !create && bookGroups.bound.some((book) => book.name === target) ? (
         <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书当前已生效，无需另行绑定到角色卡。</p>
       ) : (
         <p className={INSTALL_BOUND_NOTE_CLASS}>
@@ -643,7 +642,8 @@ export function InstallPreviewStep({
         <p className={INSTALLED_META_CLASS}>移除位置：{changedTargets(preview, visibleChanges)}</p>
       ) : intent.action === "migrate" ? (
         <p className={INSTALLED_META_CLASS}>
-          世界书：{preview.instance?.location.worldbook} → {preview.target.worldbook}
+          世界书：{worldbookDisplayName(preview.instance?.location.worldbook ?? "")} →{" "}
+          {worldbookDisplayName(preview.target.worldbook ?? "")}
         </p>
       ) : intent.action === "update" ? (
         <p className={INSTALLED_META_CLASS}>

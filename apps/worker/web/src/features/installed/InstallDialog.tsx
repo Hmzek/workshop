@@ -29,7 +29,7 @@ import {
   InstallTargetStep,
 } from "./InstallDialogSteps";
 import { hasOverrideRelationInPreview } from "./installConflictHelper";
-import { cleanupAnomalies, localChangeRisk, matchesInstallIntent } from "./installReview";
+import { cleanupAnomalies, localChangeRisk, matchesInstallIntent, resolveWorldbookTarget } from "./installReview";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -223,7 +223,7 @@ function renderReviewButton({
   error,
   busy,
   installBlock,
-  trimmedTarget,
+  targetWorldbook,
   label,
   onRevise,
   onPrepare,
@@ -236,7 +236,7 @@ function renderReviewButton({
   error: UserFacingError | null;
   busy: boolean;
   installBlock: string | null;
-  trimmedTarget: string;
+  targetWorldbook: string;
   label: string;
   onRevise: () => void;
   onPrepare: () => void;
@@ -253,12 +253,18 @@ function renderReviewButton({
   return (
     <Button
       type="button"
-      disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
+      disabled={busy || Boolean(installBlock) || (worldbookTarget && !targetWorldbook)}
       onClick={onPrepare}
     >
       {worldbookTarget ? label : "重试"}
     </Button>
   );
+}
+
+function needsWorldbookTarget(intent: InstallIntent, currentBook?: string | null) {
+  if (intent.action === "migrate") return true;
+  if (!intent.files?.worldbook) return false;
+  return intent.action === "install" || (intent.action === "update" && !currentBook);
 }
 
 function InstallSession({
@@ -279,10 +285,7 @@ function InstallSession({
   dialogControlRef,
 }: InstallDialogContentProps) {
   const instance = scan?.instances.find((item) => item.instanceId === intent.instanceId);
-  const worldbookTarget =
-    (Boolean(intent.files?.worldbook) &&
-      (intent.action === "install" || (intent.action === "update" && !instance?.location.worldbook))) ||
-    intent.action === "migrate";
+  const worldbookTarget = needsWorldbookTarget(intent, instance?.location.worldbook);
   const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const activeCharacter = characterName ?? scan?.scope.character ?? null;
 
@@ -343,12 +346,13 @@ function InstallSession({
     [completed?.conflictReport],
   );
 
-  const trimmedTarget = target.trim();
-  const isTargetAlreadyBound =
-    !create &&
-    Boolean(trimmedTarget) &&
-    Boolean(activeCharacter) &&
-    (trimmedTarget === bookGroups.primary || bookGroups.additional.has(trimmedTarget));
+  const {
+    targetWorldbook,
+    alreadyBound: isTargetAlreadyBound,
+    missing,
+  } = resolveWorldbookTarget(target, create, bookGroups, activeCharacter);
+  const targetUnavailable = worldbookTarget && !targetWorldbook;
+  const retryPreview = stale && !targetUnavailable;
 
   const finishCompleted = useCallback(
     (result: InstallCompletion) => {
@@ -382,7 +386,7 @@ function InstallSession({
   }, [completed, finishCompleted, showUninstallOverrideHint]);
 
   async function prepare() {
-    if (lock.current || installBlock) return;
+    if (lock.current || installBlock || targetUnavailable) return;
     lock.current = true;
     setPending("preview");
     setError(null);
@@ -394,17 +398,11 @@ function InstallSession({
       setPreview(null);
       setConflictSelectionState(null);
       setDuplicateSelectionState(null);
-      const next = await bridge.preview(
-        worldbookTarget
-          ? {
-              ...intent,
-              targetWorldbook: trimmedTarget,
-              createWorldbook: create,
-              bindWorldbook: false,
-            }
-          : intent,
-      );
-      if (!active.current || !matchesInstallIntent(intent, next)) {
+      const request = worldbookTarget
+        ? { ...intent, targetWorldbook, createWorldbook: create, bindWorldbook: false }
+        : intent;
+      const next = await bridge.preview(request);
+      if (!active.current || !matchesInstallIntent(request, next)) {
         await bridge.cancel(next.previewId);
         if (active.current)
           setError({ summary: "预览不符，请重新扫描", message: "预览与所选操作不符，请重新扫描。", detail: null });
@@ -450,7 +448,7 @@ function InstallSession({
     }
   }
   async function confirm() {
-    if (!preview || stale || lock.current || installBlock) return;
+    if (!preview || stale || lock.current || installBlock || targetUnavailable) return;
     lock.current = true;
     setPending("confirm");
     setError(null);
@@ -485,7 +483,7 @@ function InstallSession({
     }
   }
   async function revise() {
-    if (stale || !worldbookTarget) {
+    if (!worldbookTarget || retryPreview) {
       await prepare();
       return;
     }
@@ -586,6 +584,7 @@ function InstallSession({
         installBlock={installBlock}
         create={create}
         onCreateChange={setCreate}
+        missing={missing}
         target={target}
         onTargetChange={setTarget}
         bookGroups={bookGroups}
@@ -619,12 +618,12 @@ function InstallSession({
     risk,
     hasAnomalies: hasAnomalies || duplicateCollisionCount > 0,
     preview,
-    stale,
+    stale: retryPreview,
     worldbookTarget,
     error,
     busy,
     installBlock,
-    trimmedTarget,
+    targetWorldbook,
     label,
     onRevise: () => void revise(),
     onPrepare: () => void prepare(),
@@ -655,6 +654,11 @@ function InstallSession({
         ) : (
           <>
             {step}
+            {preview && targetUnavailable ? (
+              <p className={INSTALL_WARNING_CLASS} role="status">
+                原目标已不可用，请返回修改目标。
+              </p>
+            ) : null}
             {installBlock ? (
               <p className={INSTALL_WARNING_CLASS} role="status">
                 {installBlock}
@@ -731,7 +735,7 @@ function InstallSession({
               <Button
                 type="button"
                 variant={decision.confirmStyle}
-                disabled={busy || stale || Boolean(installBlock)}
+                disabled={busy || stale || Boolean(installBlock) || targetUnavailable}
                 onClick={() => void confirm()}
               >
                 {pending === "confirm" ? `${label}中…` : decision.confirm}

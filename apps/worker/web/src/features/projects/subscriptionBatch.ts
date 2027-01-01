@@ -1,9 +1,6 @@
+import { type InstallBookChoices, resolveWorldbookTarget } from "../installed/installReview";
+
 type Project = { id: string };
-type Books = {
-  primary: string | null;
-  additional: ReadonlySet<string>;
-  available: readonly string[];
-};
 
 export type SubscriptionBatch = {
   selectedIds: ReadonlySet<string>;
@@ -12,7 +9,7 @@ export type SubscriptionBatch = {
 };
 
 export type BatchAction =
-  | { type: "open"; visible: readonly Project[]; books: Books }
+  | { type: "open"; visible: readonly Project[]; books: InstallBookChoices }
   | { type: "selectAll"; subscribed: readonly Project[] }
   | { type: "clear" }
   | { type: "toggle"; id: string }
@@ -53,14 +50,16 @@ export function selectedSubscriptions<T extends Project>(subscribed: readonly T[
   return subscribed.filter((project) => selectedIds.has(project.id));
 }
 
-export function subscriptionTarget(state: SubscriptionBatch, books: Books, characterName: string | null) {
-  const targetWorldbook = state.targetWorldbook.trim();
-  const alreadyBound =
-    !state.createWorldbook &&
-    Boolean(targetWorldbook && characterName) &&
-    (targetWorldbook === books.primary || books.additional.has(targetWorldbook));
+export function subscriptionTarget(state: SubscriptionBatch, books: InstallBookChoices, characterName: string | null) {
+  const { targetWorldbook, alreadyBound, missing } = resolveWorldbookTarget(
+    state.targetWorldbook,
+    state.createWorldbook,
+    books,
+    characterName,
+  );
   return {
     alreadyBound,
+    missing,
     options: {
       targetWorldbook,
       createWorldbook: state.createWorldbook,

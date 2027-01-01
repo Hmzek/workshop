@@ -13,7 +13,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
 import { toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
-import { installedCopyChoices } from "../web/src/features/installed/installReview";
+import { installedCopyChoices, matchesInstallIntent } from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
   createInstallationStateLookup,
@@ -707,6 +707,22 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
     expect(cancel).toHaveBeenCalledExactlyOnceWith("pv-dup-ui");
     expect(confirm).not.toHaveBeenCalled();
   });
+});
+
+it("requires the exact destination in a migration preview even when the instance matches", () => {
+  const instance = makeInstance();
+  const intent: InstallIntent = { action: "migrate", instanceId: instance.instanceId, targetWorldbook: " B" };
+  const preview: InstallPreview = {
+    action: "migrate",
+    instance,
+    instanceId: instance.instanceId,
+    previewId: "move",
+    target: { worldbook: "B", character: null },
+    playerChanges: [],
+    changes: [],
+  };
+  expect(matchesInstallIntent(intent, preview)).toBe(false);
+  expect(matchesInstallIntent(intent, { ...preview, target: { ...preview.target, worldbook: " B" } })).toBe(true);
 });
 
 // A global-only book is active, but an unselected available book must remain a valid installation target.
