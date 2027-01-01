@@ -1,11 +1,12 @@
-import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import {
   type EntryTokenEstimate,
   estimateWorldbookEntryTokens,
   formatWorldbookEntryName,
   type ProjectType,
+  resolveWorldbookEntryTokenRanges,
 } from "@workshop/domain";
-import type { ProjectPreview, ProjectPreviewKind, ProjectSummary } from "../../api";
+import type { ProjectDetail, ProjectPreview, ProjectPreviewKind, ProjectSummary } from "../../api";
+import { formatEntryTokenRanges, formatTokenCount } from "../../lib/token-format";
 import {
   normalizeWorldbookPositionKey,
   WORLDBOOK_POSITION_GROUPS,
@@ -20,7 +21,6 @@ export type WorldbookBehavior = Extract<NonNullable<PreviewEntry["behavior"]>, {
 
 export const PREVIEW_KINDS: readonly PreviewKind[] = ["worldbook", "regex", "start"];
 export const VERSION_DRIFT_ERROR = "项目版本已更新，请重新打开项目详情。";
-export const PREVIEW_NUM_FMT = new Intl.NumberFormat("zh-CN");
 
 export const PREVIEW_KIND_META: Record<PreviewKind, { label: string; unit: string }> = {
   worldbook: { label: "世界书", unit: "条" },
@@ -73,9 +73,25 @@ function resolveLamp(behavior: WorldbookBehavior | null): {
   return { kind: "selective", label: "绿灯" };
 }
 
-export function formatEntryTokenChip(estimate: EntryTokenEstimate): string {
-  if (estimate.isPureDynamic) return "动态";
-  return `~${PREVIEW_NUM_FMT.format(estimate.tokens)}`;
+function worldbookBehavior(entry: PreviewEntry) {
+  return entry.behavior?.kind === "worldbook" ? entry.behavior : null;
+}
+
+export function formatEntryTokenChip(project: ProjectDetail, entry: PreviewEntry, estimate: EntryTokenEstimate) {
+  const { key } = entry;
+  const ranges = resolveWorldbookEntryTokenRanges(
+    estimate.tokens,
+    project.authorTokenEstimate?.entries?.[key],
+    estimate.isPureDynamic,
+    project.aiTokenEstimate?.entries?.[key],
+  );
+  return {
+    label: formatEntryTokenRanges(ranges, worldbookBehavior(entry)?.enabled !== false),
+    highlighted: ranges.constantSource !== "system" || ranges.peakSource !== "system",
+    reference: estimate.isPureDynamic
+      ? "纯动态脚本，实际占用随运行状态变化"
+      : `系统估算约 ${formatTokenCount(estimate.tokens)} tokens`,
+  };
 }
 
 export function positionDetailLabel(item: WorldbookEntryMeta): string | null {
@@ -102,7 +118,7 @@ export function buildWorldbookGroups(entries: readonly PreviewEntry[]): Worldboo
   }
 
   entries.forEach((entry, originalIndex) => {
-    const behavior = entry.behavior?.kind === "worldbook" ? entry.behavior : null;
+    const behavior = worldbookBehavior(entry);
     const positionKey = normalizeWorldbookPositionKey(behavior?.position);
     const item: WorldbookEntryMeta = {
       entry,
@@ -165,17 +181,4 @@ export function findWorldbookTokenEstimate(
     }
   }
   return null;
-}
-
-function formatAuthorRange(range: { min: number; max: number }): string {
-  return range.min === range.max
-    ? PREVIEW_NUM_FMT.format(range.min)
-    : `${PREVIEW_NUM_FMT.format(range.min)}~${PREVIEW_NUM_FMT.format(range.max)}`;
-}
-
-export function formatAuthorEntryTokenChip(override: EntryAuthorTokenEstimateContract): string {
-  const parts: string[] = [];
-  if (override.constant) parts.push(`常态 ${formatAuthorRange(override.constant)}`);
-  if (override.peak) parts.push(`最高 ${formatAuthorRange(override.peak)}`);
-  return parts.join(" · ");
 }
