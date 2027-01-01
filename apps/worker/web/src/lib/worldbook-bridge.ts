@@ -198,7 +198,11 @@ function isWorldbookManagerEntrySummary(value: unknown): value is WorldbookManag
     (value.destinedMeta === undefined || value.destinedMeta === null || isDestinedMeta(value.destinedMeta)) &&
     isOptionalNullableString(value.destinedMetaError) &&
     (value.isInternal === undefined || typeof value.isInternal === "boolean") &&
-    (value.indentLevel === undefined || isNonNegativeInt(value.indentLevel))
+    (value.indentLevel === undefined || isNonNegativeInt(value.indentLevel)) &&
+    (value.indentContext === undefined ||
+      (isRecord(value.indentContext) &&
+        isNonNegativeInt(value.indentContext.level) &&
+        typeof value.indentContext.parentMissing === "boolean"))
   );
 }
 

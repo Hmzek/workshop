@@ -61,6 +61,8 @@ export interface WorldbookManagerEntrySummary {
   destinedMetaError?: string | null;
   isInternal?: boolean;
   indentLevel?: number;
+  /** Replaces indentLevel in books with missing parents so older Web clients cannot infer false links. */
+  indentContext?: { level: number; parentMissing: boolean };
 }
 
 export interface WorldbookManagerEntryRecursion {

@@ -24,6 +24,7 @@ import {
   isRegExp,
   resolveEffectiveWorldbookRoles,
   resolveWorldbookEntryStrategy,
+  visitIndentParents,
 } from "@workshop/domain";
 import { parseDocument } from "yaml";
 import {
@@ -212,12 +213,38 @@ function indexBookRows(rows: readonly Row[]) {
   return index;
 }
 
+function indentEntry(bookName: string, row: Row, workshop = readTokenIdentity(row)) {
+  return {
+    bookName,
+    name: readWorldbookRowName(row),
+    ...resolvePosition(row),
+    workshopProjectId: workshop?.projectId ?? null,
+    isInternal: isInternalWorkshopSystemRow(row),
+    indentLevel: computeIndentLevel(typeof row.content === "string" ? row.content : ""),
+  };
+}
+
+function preserveIndentParents(layout: readonly (WorldbookManagerEntrySummary | ReturnType<typeof indentEntry>)[]) {
+  const detached = new Set<WorldbookManagerEntrySummary>();
+  visitIndentParents(layout, (child, parent) => {
+    if ("uid" in child && !("uid" in parent)) detached.add(child);
+  });
+  if (!detached.size) return;
+
+  // Legacy Web only reads indentLevel. Hiding just the orphan's level would make it a false
+  // parent for later siblings, so switch the entire book to the gap-aware representation.
+  for (const entry of layout) {
+    if (!("uid" in entry) || !entry.indentLevel) continue;
+    entry.indentContext = { level: entry.indentLevel, parentMissing: detached.has(entry) };
+    delete entry.indentLevel;
+  }
+}
+
 function toEntrySummary(bookName: string, row: Row, uid: number): WorldbookManagerEntrySummary {
   const content = typeof row.content === "string" ? row.content : "";
   const strategy = isRecord(row.strategy) ? row.strategy : null;
   const secondary = isRecord(strategy?.keys_secondary) ? strategy.keys_secondary : null;
   const effect = isRecord(row.effect) ? row.effect : null;
-  const { positionType, role, depth, order } = resolvePosition(row);
   const workshop = readTokenIdentity(row);
   const { tokens, isPureDynamic, contentHash } = estimateRowTokens(row);
   const metaResult = extractDestinedMeta(content, parseYamlStrict);
@@ -225,10 +252,9 @@ function toEntrySummary(bookName: string, row: Row, uid: number): WorldbookManag
     metaResult.issues.length > 0 ? metaResult.issues.map((issue) => issue.message).join("；") : null;
 
   return {
-    bookName,
+    ...indentEntry(bookName, row, workshop),
     uid,
     ...(row.uid === undefined && { uidFromPosition: true }),
-    name: readWorldbookRowName(row),
     enabled: readWorldbookRowEnabled(row),
     strategyType: resolveWorldbookEntryStrategy(row),
     keys: normalizeKeywords(strategy?.keys ?? (Array.isArray(row.key) ? row.key : row.keys)),
@@ -236,10 +262,6 @@ function toEntrySummary(bookName: string, row: Row, uid: number): WorldbookManag
       secondary?.keys ?? (Array.isArray(row.keysecondary) ? row.keysecondary : row.key_secondary),
     ),
     secondaryLogic: resolveSecondaryLogic(row, strategy),
-    positionType,
-    role,
-    depth,
-    order,
     probability: finiteNumberOrNull(row.probability),
     sticky: positiveOrNull(effect?.sticky ?? row.sticky),
     cooldown: positiveOrNull(effect?.cooldown ?? row.cooldown),
@@ -247,13 +269,10 @@ function toEntrySummary(bookName: string, row: Row, uid: number): WorldbookManag
     tokenEstimate: tokens,
     isPureDynamic,
     ...(workshop && { contentHash }),
-    workshopProjectId: workshop?.projectId ?? null,
     workshopVersionId: workshop?.version ?? null,
     workshopEntryKey: workshop?.key ?? null,
     destinedMeta: metaResult.meta,
     destinedMetaError,
-    isInternal: isInternalWorkshopSystemRow(row),
-    indentLevel: computeIndentLevel(content),
   };
 }
 
@@ -634,11 +653,17 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
         const safeRows = Array.isArray(rows) ? rows : [];
         const start = entries.length;
         const index = indexBookRows(safeRows);
+        const layout = [];
         for (const [position, row] of safeRows.entries()) {
           // Legacy rows without a UID remain readable only when no real UID claims the position.
           const uid = row?.uid === undefined && !index.has(position) ? position : parseExactUid(row?.uid);
-          if (!row || uid === null || index.get(uid) === null) continue;
+          if (!row) continue;
+          if (uid === null || index.get(uid) === null) {
+            layout.push(indentEntry(bookName, row));
+            continue;
+          }
           const summary = toEntrySummary(bookName, row, uid);
+          layout.push(summary);
           entries.push(summary);
           if (summary.enabled) {
             enabledCount += 1;
@@ -654,6 +679,7 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
         const entryCount = entries.length - start;
         const skipped = safeRows.length - entryCount;
         if (skipped > 0) {
+          preserveIndentParents(layout);
           failures.push({
             location: bookName,
             reason: `已跳过 ${skipped} 条编号无效或重复的条目，请在酒馆中核对原书。`,

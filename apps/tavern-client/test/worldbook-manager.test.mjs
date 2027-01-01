@@ -713,6 +713,32 @@ test("parseExactUid prevents empty/whitespace uid from matching uid 0 across nat
   assert.equal(exactZero.content, "real-zero-at-1");
 });
 
+test("skipping invalid or duplicate UIDs never reparents indented entries", async () => {
+  const { findIndentAttachWarnings } = await loadClient("../../../packages/domain/src/worldbook-tree");
+  for (const uid of ["", 20]) {
+    const rows = [
+      { uid: 12, name: "甲", enabled: true, content: "甲:", order: 40 },
+      { uid, name: "乙", enabled: true, content: "乙:" },
+      { uid: 13, name: "丙", enabled: true, content: "  丙:" },
+      { uid: 14, name: "丁", enabled: true, content: "    丁" },
+      { uid: 15, name: "戊", enabled: true, content: "  戊", order: 50 },
+      { uid: 20, name: "另一位置", enabled: true, role: "user" },
+    ];
+    const manager = createWorldbookManager(makeBaseHost({ books: new Map([["A", rows]]) }).host);
+    const { entries } = await manager.snapshotWorldbooks(["A"]);
+    const warningsAfterDisabling = (target) =>
+      findIndentAttachWarnings(entries.map((entry) => ({ ...entry, enabled: entry.uid !== target }))).map(
+        ({ childUid }) => childUid,
+      );
+    // 戊 sorts between 甲 and 乙. Only 戊 belongs to 甲, and 丙 still has its own child.
+    assert.deepEqual(warningsAfterDisabling(12), [15]);
+    assert.deepEqual(warningsAfterDisabling(13), [14]);
+    // A legacy Web client only sees indentLevel and cannot safely infer links across gaps.
+    const legacy = entries.map(({ indentContext: _context, ...entry }) => ({ ...entry, enabled: entry.uid !== 12 }));
+    assert.deepEqual(findIndentAttachWarnings(legacy), []);
+  }
+});
+
 test("worldbook lists, details and toggles use only unique, real UIDs within each book", async () => {
   const rows = [
     { uid: "", name: "无编号", enabled: true },
