@@ -6,7 +6,7 @@ import {
   type WorldbookTreeMode,
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
-import { BookOpen, RefreshCcw, RotateCcw, Save } from "lucide-react";
+import { BookOpen, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -14,6 +14,7 @@ import { useConfirm } from "../../components/ui/confirm-dialog";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import type { InstalledItem } from "../installed/installedStats";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
+import { PendingChanges } from "./PendingChanges";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
 import { WorldbookFilterBar } from "./WorldbookFilterBar";
 import { type PendingImpactModalState, WorldbookImpactDialog } from "./WorldbookImpactDialog";
@@ -444,24 +445,14 @@ export function WorldbookTreeTab({
       ) : (
         <>
           {pending.size > 0 ? (
-            <section
-              aria-label="待保存的世界书改动"
-              className="sticky top-[calc(var(--header-height)_+_8px)] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent bg-surface-raised px-4 py-2.5 shadow-lg"
-            >
-              <span className="text-compact font-medium text-accent-strong">
-                待保存 {pending.size} 项开关改动（确认后写入酒馆）
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
-                  <RotateCcw className="size-3.5" aria-hidden="true" />
-                  撤销改动
-                </Button>
-                <Button type="button" size="sm" variant="default" disabled={busy} onClick={handleRequestSave}>
-                  <Save className="size-3.5" aria-hidden="true" />
-                  {saving ? "保存中…" : "确认保存"}
-                </Button>
-              </div>
-            </section>
+            <PendingChanges
+              changes={buildWorldbookTogglePayload(baseEntries, pending)}
+              filtered={filteredEntries}
+              busy={busy}
+              saving={saving}
+              setPending={setPending}
+              onSave={handleRequestSave}
+            />
           ) : null}
 
           <WorldbookFilterBar

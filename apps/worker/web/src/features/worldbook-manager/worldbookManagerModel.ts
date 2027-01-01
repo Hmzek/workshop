@@ -80,6 +80,38 @@ export function worldbookEntryKey(bookName: string, uid: number): string {
   return `${bookName}\0${uid}`;
 }
 
+export function regexPositions(regexes: readonly Pick<RegexManagerSummary, "id">[]) {
+  const positions = new Map<string, number>();
+  // The host cannot toggle a missing or ambiguous ID. Only unique IDs have a usable position.
+  for (const [i, { id }] of regexes.entries()) {
+    positions.set(id, id && !positions.has(id) ? i + 1 : 0);
+  }
+  return positions;
+}
+
+export type ToggleTarget = Pick<WorldbookToggleChange, "bookName" | "uid"> | Pick<RegexToggleChange, "id">;
+
+function toggleKey(target: ToggleTarget): string {
+  return "bookName" in target ? worldbookEntryKey(target.bookName, target.uid) : target.id;
+}
+
+// Use the save payload for the rows. Filters affect only the badges, not the scope of a save.
+export function previewToggleChanges(
+  changes: readonly (WorldbookToggleChange | RegexToggleChange)[],
+  filtered: readonly ToggleTarget[],
+) {
+  const matches = new Set(filtered.map(toggleKey));
+  const rows = changes.map((change) => {
+    const key = toggleKey(change);
+    return { key, change, hidden: !matches.has(key) };
+  });
+  return {
+    rows,
+    opening: rows.filter(({ change }) => change.enabled).length,
+    outside: rows.filter(({ hidden }) => hidden).length,
+  };
+}
+
 export function resolveAvailableWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
   const set = new Set<string>();
   const add = (name: string | null | undefined) => {
