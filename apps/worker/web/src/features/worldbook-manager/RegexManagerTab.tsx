@@ -1,7 +1,7 @@
 import type { RegexManagerSnapshot, RegexManagerSummary } from "@workshop/contracts";
 import { hasWorkshopRegexPrefix } from "@workshop/domain";
 import { clsx } from "clsx";
-import { AlertTriangle, Info, RefreshCcw, RotateCcw, Save, Search } from "lucide-react";
+import { AlertTriangle, Info, RefreshCcw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Badge } from "../../components/ui/badge";
@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import { PendingChanges } from "./PendingChanges";
 import {
   applyPendingRegexToggles,
   applyRegexToggleResultToLocalState,
@@ -16,6 +17,7 @@ import {
   detectActiveRegexConflicts,
   filterRegexSummaries,
   reconcilePendingRegexToggle,
+  regexPositions,
   toggleSaveFeedback,
 } from "./worldbookManagerModel";
 
@@ -51,6 +53,7 @@ function buildUniqueRegexListItems(
 function RegexRow({
   item,
   editable,
+  position,
   isPending,
   saving,
   projectTitle,
@@ -58,6 +61,7 @@ function RegexRow({
 }: {
   item: RegexManagerSummary;
   editable: boolean;
+  position?: number;
   isPending: boolean;
   saving: boolean;
   projectTitle: string | null;
@@ -81,7 +85,7 @@ function RegexRow({
               type="checkbox"
               className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--accent)]"
               checked={item.enabled}
-              disabled={saving}
+              disabled={saving || !position}
               aria-label={`${item.enabled ? "关闭" : "开启"}正则 ${item.scriptName}`}
               onChange={(event) => onToggle?.(event.target.checked)}
             />
@@ -94,11 +98,17 @@ function RegexRow({
                   item.enabled ? "text-ink" : "text-muted line-through decoration-dim/60",
                 )}
               >
+                {position ? <span className="mr-1 text-xs text-muted">#{position}</span> : null}
                 {item.scriptName || "未命名正则"}
               </span>
               <Badge tone={item.enabled ? "success" : "muted"} size="xs">
                 {item.enabled ? "已启用" : "已关闭"}
               </Badge>
+              {editable && !position && (
+                <Badge tone="warning" size="xs">
+                  编号缺失或重复，无法切换
+                </Badge>
+              )}
               {isPending ? (
                 <Badge tone="accent" size="xs">
                   待保存
@@ -257,6 +267,10 @@ export function RegexManagerTab({
   }
 
   const baseCharRegexes = snapshot?.characterRegexes ?? [];
+  const positions = useMemo(() => regexPositions(baseCharRegexes), [baseCharRegexes]);
+  const characterLabel =
+    characterName?.trim() ||
+    (snapshot?.character ? snapshot.character.replace(/\.(png|json|charx)$/i, "") : "未选择角色卡");
   const effectiveCharRegexes = useMemo(
     () => applyPendingRegexToggles(baseCharRegexes, pending),
     [baseCharRegexes, pending],
@@ -337,10 +351,7 @@ export function RegexManagerTab({
         <div className="flex flex-wrap items-center gap-2 text-muted">
           <span>
             当前角色卡：
-            <strong className="text-ink">
-              {characterName?.trim() ||
-                (snapshot?.character ? snapshot.character.replace(/\.(png|json|charx)$/i, "") : "未选择角色卡")}
-            </strong>
+            <strong className="text-ink">{characterLabel}</strong>
           </span>
           {snapshot?.characterRegexEnabled === false ? (
             <Badge tone="warning" size="xs">
@@ -401,30 +412,15 @@ export function RegexManagerTab({
       ) : null}
 
       {pending.size > 0 ? (
-        <section
-          aria-label="待保存的正则改动"
-          className="sticky top-[calc(var(--header-height)_+_8px)] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent bg-surface-raised px-4 py-2.5 shadow-lg"
-        >
-          <span className="text-compact font-medium text-accent-strong">
-            待保存 {pending.size} 项角色正则改动（仅修改当前角色卡）
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              撤销改动
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="default"
-              disabled={busy || !snapshot?.character}
-              onClick={() => void handleSave()}
-            >
-              <Save className="size-3.5" aria-hidden="true" />
-              {saving ? "保存中…" : "确认保存"}
-            </Button>
-          </div>
-        </section>
+        <PendingChanges
+          changes={buildRegexTogglePayload(baseCharRegexes, pending)}
+          filtered={filteredCharRegexes}
+          character={{ name: characterLabel, positions }}
+          busy={busy || !snapshot?.character}
+          saving={saving}
+          setPending={setPending}
+          onSave={() => void handleSave()}
+        />
       ) : null}
 
       <section
@@ -508,6 +504,7 @@ export function RegexManagerTab({
                     key={key}
                     item={item}
                     editable
+                    position={positions.get(item.id)}
                     isPending={pending.has(item.id)}
                     saving={busy}
                     projectTitle={item.workshopProjectId ? (projectTitleMap.get(item.workshopProjectId) ?? null) : null}

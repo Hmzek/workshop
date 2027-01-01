@@ -28,8 +28,10 @@ import {
   findNewlyBrokenIndentWarnings,
   matchWorldbookTokenEstimates,
   mergeWorldbookLinkedSuggestions,
+  previewToggleChanges,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
+  regexPositions,
   toggleSaveFeedback,
   worldbookEntryKey,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
@@ -197,6 +199,21 @@ describe("worldbookManagerModel pure logic", () => {
     ]);
   });
 
+  it("keeps filtered changes in the preview and distinguishes matching names and UIDs across books", () => {
+    const a = makeEntry({ bookName: "甲", enabled: true });
+    const b = makeEntry({ bookName: "乙", enabled: false });
+    const pending = new Map([
+      [worldbookEntryKey("甲", 1), false],
+      [worldbookEntryKey("乙", 1), true],
+    ]);
+    const changes = buildWorldbookTogglePayload([a, b], pending);
+    const preview = previewToggleChanges(changes, [b]);
+    expect(preview.opening).toBe(1);
+    expect(preview.outside).toBe(1);
+    expect(preview.rows.find((row) => row.hidden)?.change).toMatchObject({ bookName: "甲", enabled: false });
+    expect(preview.rows.find((row) => !row.hidden)?.change).toMatchObject({ bookName: "乙", enabled: true });
+  });
+
   it("detects newly broken indent children when disabling a parent entry", () => {
     const entries = [
       makeEntry({ uid: 1, name: "[本体][玩法]父级", enabled: true, order: 10, indentLevel: 0 }),
@@ -207,6 +224,14 @@ describe("worldbookManagerModel pure logic", () => {
     expect(broken).toHaveLength(1);
     expect(broken[0]!.childUid).toBe(2);
     expect(broken[0]!.parentUid).toBe(1);
+  });
+
+  it("keeps the original position for unambiguous character rules and rejects shared or empty IDs", () => {
+    const positions = regexPositions([{ id: "shared" }, { id: "" }, { id: "unique" }, { id: "shared" }, { id: " " }]);
+    expect(positions.get("shared")).toBe(0);
+    expect(positions.get("")).toBe(0);
+    expect(positions.get(" ")).toBe(0);
+    expect(positions.get("unique")).toBe(3);
   });
 
   it("detects heuristic regex overlaps across character and global regexes", () => {
