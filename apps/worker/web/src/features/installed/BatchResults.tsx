@@ -192,7 +192,7 @@ export function BatchTaskDialog({
   action: "安装" | "更新";
   title: string;
   runningDescription: string;
-  prepareDescription: string;
+  prepareDescription: ReactNode;
   canStart: boolean;
   total: number;
   onStart: () => void;
@@ -245,7 +245,13 @@ export function BatchTaskDialog({
           ) : null}
           <BatchResults summary={summary} progress={progress} error={error} />
         </DialogBody>
-        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
+        <DialogFooter
+          className={
+            action === "更新" && !running && !summary
+              ? "max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1"
+              : INSTALL_ACTIONS_CLASS
+          }
+        >
           {running ? (
             <Button type="button" variant="secondary" onClick={stop}>
               停止剩余任务

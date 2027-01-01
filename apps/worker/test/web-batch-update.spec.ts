@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { DiagnosticError } from "../web/src/api";
 import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
 import {
+  batchUpdateKey,
+  batchUpdateWarning,
   partitionBatchUpdateItems,
   selectBatchUpdateItems,
   updateBatchItem,
@@ -254,23 +256,43 @@ describe("bulk updates only write clean, previously selected installations", () 
     expect(riskBridge.confirm).not.toHaveBeenCalled();
   });
 
+  it("warns before updating only the selected copies, including added and removed start packs", () => {
+    const regex = { instance: { ...installed, entryCount: 0, regexCount: 1 } };
+    const added = { ...regex, project: { entries: { start: 1, worldbook: 0, regex: 1 } } };
+    const removed = {
+      instance: { ...regex.instance, startCount: 1 },
+      project: { entries: { start: 0, worldbook: 0, regex: 1 } },
+    };
+    expect(batchUpdateWarning([added])).toContain("整张角色卡");
+    expect(batchUpdateWarning([removed])).toContain("整张角色卡");
+    const mixed = batchUpdateWarning([added, { instance: installed }]);
+    expect(mixed).toContain("整张角色卡");
+    expect(mixed).toContain("世界书开关");
+    expect(batchUpdateWarning([regex])).toBe("");
+    expect(batchUpdateWarning([])).toBe("");
+  });
+
   it("partitions batch update items by state and selects execution targets accurately", () => {
     const items = [
-      { id: "a", instance: { ...installed, instanceId: "a", state: "clean" as const } },
-      { id: "b", instance: { ...installed, instanceId: "b", state: "baselineUnknown" as const } },
-      { id: "c", instance: { ...installed, instanceId: "c", state: "localChanged" as const } },
-      { id: "d", instance: { ...installed, instanceId: "d", state: "clean" as const } },
-    ];
+      { id: "a", instance: { ...installed, instanceId: "a", state: "clean" } },
+      { id: "b", instance: { ...installed, instanceId: "b", state: "baselineUnknown" } },
+      { id: "c", instance: { ...installed, instanceId: "c", state: "localChanged" } },
+      { id: "d", instance: { ...installed, instanceId: "d", state: "clean" } },
+    ] as const;
     const plan = partitionBatchUpdateItems(items);
     expect(plan.clean.map((x) => x.id)).toEqual(["a", "d"]);
     expect(plan.baselineUnknown.map((x) => x.id)).toEqual(["b"]);
     expect(plan.localChanged.map((x) => x.id)).toEqual(["c"]);
-    expect(selectBatchUpdateItems(plan).map((x) => x.id)).toEqual(["a", "d"]);
-    expect(selectBatchUpdateItems(plan, { includeBaselineUnknown: true }).map((x) => x.id)).toEqual(["a", "d", "b"]);
-    expect(selectBatchUpdateItems(plan, { includeLocalChanged: true }).map((x) => x.id)).toEqual(["a", "d", "c"]);
-    expect(
-      selectBatchUpdateItems(plan, { includeBaselineUnknown: true, includeLocalChanged: true }).map((x) => x.id),
-    ).toEqual(["a", "d", "b", "c"]);
+    const selected = new Set([batchUpdateKey(items[3]), batchUpdateKey(items[1])]);
+    expect(selectBatchUpdateItems(plan, selected).map((x) => x.id)).toEqual(["d", "b"]);
+    const changed = partitionBatchUpdateItems(
+      items.map((item) =>
+        item.id === "d" ? { ...item, instance: { ...item.instance, state: "localChanged" as const } } : item,
+      ),
+    );
+    expect(selectBatchUpdateItems(changed, selected).map((x) => x.id)).toEqual(["b"]);
+    const republished = partitionBatchUpdateItems([{ ...items[1], project: { publishedVersionId: "new-release" } }]);
+    expect(selectBatchUpdateItems(republished, selected)).toEqual([]);
   });
 });
 

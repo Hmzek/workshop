@@ -717,9 +717,13 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         // Reopen host page completely (cold reload keeping localStorage) and batch update cleanly.
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
-        await site.getByRole("button", { name: "一键更新全部（2）", exact: true }).click();
-        const batchDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
+        await site.getByRole("button", { name: "批量更新（2）", exact: true }).click();
+        const batchDialog = site.getByRole("dialog", { name: "批量更新", exact: true });
         await batchDialog.waitFor();
+        const copies = batchDialog.getByRole("checkbox");
+        await copies.first().uncheck();
+        await batchDialog.getByRole("button", { name: "开始更新（1）", exact: true }).waitFor();
+        await batchDialog.getByRole("button", { name: "全选", exact: true }).click();
         await batchDialog.getByRole("button", { name: "开始更新（2）", exact: true }).click();
         await batchDialog.getByRole("status").filter({ hasText: "成功 2 项" }).waitFor();
         await batchDialog.getByRole("button", { name: "关闭", exact: true }).first().click();
@@ -738,8 +742,8 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
 
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
-        await site.getByRole("button", { name: "一键更新全部（1）", exact: true }).click();
-        const optInDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
+        await site.getByRole("button", { name: "批量更新（1）", exact: true }).click();
+        const optInDialog = site.getByRole("dialog", { name: "批量更新", exact: true });
         await optInDialog.waitFor();
         const startDisabled = optInDialog.getByRole("button", { name: "开始更新（0）", exact: true });
         await startDisabled.waitFor();

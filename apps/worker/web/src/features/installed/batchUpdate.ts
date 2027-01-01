@@ -23,20 +23,35 @@ export function partitionBatchUpdateItems<T extends { instance: InstallInstance 
   return { clean, baselineUnknown, localChanged };
 }
 
-export interface BatchUpdateSelectionOptions {
-  includeBaselineUnknown?: boolean;
-  includeLocalChanged?: boolean;
+// A new version or risk classification needs a fresh choice, even for the same copy.
+export function batchUpdateKey({
+  instance,
+  project,
+}: {
+  instance: InstallInstance;
+  project?: { publishedVersionId?: string | null } | null;
+}): string {
+  return JSON.stringify([instance.instanceId, instance.version, instance.state, project?.publishedVersionId]);
 }
 
 export function selectBatchUpdateItems<T extends { instance: InstallInstance }>(
   plan: BatchUpdatePlan<T>,
-  options: BatchUpdateSelectionOptions = {},
+  selected: ReadonlySet<string>,
 ): T[] {
-  return [
-    ...plan.clean,
-    ...(options.includeBaselineUnknown ? plan.baselineUnknown : []),
-    ...(options.includeLocalChanged ? plan.localChanged : []),
-  ];
+  return [...plan.clean, ...plan.baselineUnknown, ...plan.localChanged].filter((item) =>
+    selected.has(batchUpdateKey(item)),
+  );
+}
+
+export function batchUpdateWarning(
+  selected: readonly { instance: InstallInstance; project?: Pick<InstallProject, "entries"> | null }[],
+): string {
+  let warning = "";
+  if (selected.some(({ instance, project }) => instance.startCount > 0 || (project?.entries?.start ?? 0) > 0))
+    warning += "开局设定变更会影响整张角色卡。";
+  if (selected.some(({ instance, project }) => instance.entryCount > 0 || (project?.entries?.worldbook ?? 0) > 0))
+    warning += "世界书开关将重置为作者默认值。";
+  return warning;
 }
 
 export interface BatchUpdateItemOptions {
