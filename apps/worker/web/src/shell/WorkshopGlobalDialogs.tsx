@@ -492,7 +492,7 @@ export function WorkshopGlobalDialogs({
             <DialogContent
               ref={faqContentRef}
               mobileSheet
-              className="grid-rows-[auto_minmax(0,1fr)_auto]"
+              className="grid-rows-[auto_minmax(0,1fr)_auto] min-[769px]:max-h-[calc(100dvh_-_16px)]"
               maxWidth="max-w-[600px]"
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
