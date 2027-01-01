@@ -220,7 +220,10 @@ export function WorkshopSidebar({
   }
 
   function commitTagDraft(): void {
-    if (!draft.accepted.length) return;
+    if (!draft.accepted.length) {
+      if (!draft.remaining.length) setTagDraft("");
+      return;
+    }
     void setView("browse").then((moved) => {
       if (!moved) return;
       addTags(draft.accepted);

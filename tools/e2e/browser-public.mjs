@@ -421,7 +421,8 @@ async function checkTaxonomyFilters(ctx) {
       count: 2,
       label: "another group composes with the race OR group",
     });
-    await input.fill("温柔");
+    await input.pressSequentially("人类,温柔");
+    assert((await input.inputValue()) === "温柔", "a comma separates the next tag even after a duplicate");
     await expectFilters(() => input.press("Enter"), {
       tags: ["人类", "兽族", "冒险者公会", "温柔"],
       count: 1,
