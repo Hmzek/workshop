@@ -1,6 +1,6 @@
 import type { InstallAnomalyKind, InstallFileSet, InstallPreview, InstallProject } from "@workshop/contracts";
 import { requiresManualConflictReview } from "@workshop/domain/conflict-detection";
-import { DiagnosticError, formatUserErrorDetail } from "../../api";
+import { DiagnosticError, formatUserErrorDetail, type ProjectSummary } from "../../api";
 import {
   type InstallBridge,
   type InstallCompletion,
@@ -198,8 +198,28 @@ function matchesBatchInstall(
   );
 }
 
+type BatchFiles = { project: InstallProject; files: InstallFileSet };
+
+// Acquiring a release records a download. Only request it if the selected targets cover its declared files.
+export function batchInstallItem(
+  { id, title, entries }: Pick<ProjectSummary, "id" | "title" | "entries">,
+  acquire: () => Promise<BatchFiles>,
+) {
+  return {
+    id,
+    title,
+    async load(target: BatchInstallTarget): Promise<BatchFiles | Extract<BatchStep, { status: "skipped" }>> {
+      if (entries.worldbook && !target.targetWorldbook.trim())
+        return { status: "skipped", detail: "未指定目标世界书，已跳过下载。" };
+      if ((entries.regex || entries.start) && !target.targetCharacter)
+        return { status: "skipped", detail: "无法核对目标角色卡，已跳过下载。请在原角色卡中单独确认安装。" };
+      return acquire();
+    },
+  };
+}
+
 export function installJobs(
-  projects: (Item & { load: () => Promise<{ project: InstallProject; files: InstallFileSet }> })[],
+  projects: ReturnType<typeof batchInstallItem>[],
   options: BatchInstallTarget,
   bridge: BatchBridge,
   isCancelled: () => boolean,
@@ -211,8 +231,10 @@ export function installJobs(
     id,
     title,
     async run() {
-      const { project, files } = await load();
+      const loaded = await load(options);
       if (isCancelled()) return { status: "cancelled" };
+      if ("status" in loaded) return loaded;
+      const { project, files } = loaded;
       const hasWorldbook = Boolean(files.worldbook);
       if (hasWorldbook && !targetWorldbook)
         return { status: "skipped", detail: "该项目包含世界书条目，未指定目标世界书，已跳过。" };

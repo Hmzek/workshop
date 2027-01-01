@@ -17,6 +17,7 @@ import {
   type BatchInstallTarget,
   type BatchOperationProgress,
   type BatchOperationSummary,
+  batchInstallItem,
   installJobs,
   runBatchQueue,
 } from "./batchQueue";
@@ -239,11 +240,7 @@ export function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptio
 export function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTarget & BatchOptions) {
   return withBatchRunner("批量安装", options, (runner, bridge, isCancelled) =>
     installJobs(
-      projects.map((project) => ({
-        id: project.id,
-        title: project.title,
-        load: () => loadBatchProject(runner, project),
-      })),
+      projects.map((project) => batchInstallItem(project, () => loadBatchProject(runner, project))),
       options,
       bridge,
       isCancelled,
