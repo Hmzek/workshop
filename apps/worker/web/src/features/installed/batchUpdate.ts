@@ -23,20 +23,24 @@ export function partitionBatchUpdateItems<T extends { instance: InstallInstance 
   return { clean, baselineUnknown, localChanged };
 }
 
-export interface BatchUpdateSelectionOptions {
-  includeBaselineUnknown?: boolean;
-  includeLocalChanged?: boolean;
+// A new version or risk classification needs a fresh choice, even for the same copy.
+export function batchUpdateKey({
+  instance,
+  project,
+}: {
+  instance: InstallInstance;
+  project?: { publishedVersionId?: string | null } | null;
+}): string {
+  return JSON.stringify([instance.instanceId, instance.version, instance.state, project?.publishedVersionId]);
 }
 
 export function selectBatchUpdateItems<T extends { instance: InstallInstance }>(
   plan: BatchUpdatePlan<T>,
-  options: BatchUpdateSelectionOptions = {},
+  selected: ReadonlySet<string>,
 ): T[] {
-  return [
-    ...plan.clean,
-    ...(options.includeBaselineUnknown ? plan.baselineUnknown : []),
-    ...(options.includeLocalChanged ? plan.localChanged : []),
-  ];
+  return [...plan.clean, ...plan.baselineUnknown, ...plan.localChanged].filter((item) =>
+    selected.has(batchUpdateKey(item)),
+  );
 }
 
 export interface BatchUpdateItemOptions {

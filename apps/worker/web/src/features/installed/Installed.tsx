@@ -10,13 +10,8 @@ import { formatTokenCount } from "../../lib/token-format";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
-import { partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
-import {
-  BATCH_ITEM_ROW_CLASS,
-  BATCH_LIST_CLASS,
-  INSTALL_OPTION_CLASS,
-  INSTALL_WARNING_CLASS,
-} from "./InstallDialogSteps";
+import { batchUpdateKey, partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
+import { BATCH_ITEM_ROW_CLASS, BATCH_LIST_CLASS, INSTALL_WARNING_CLASS } from "./InstallDialogSteps";
 import { InstalledListControls } from "./InstalledListControls";
 import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
@@ -323,19 +318,65 @@ function formatBatchItemLocation(item: InstalledItem): string {
   return parts.length > 0 ? parts.join(" · ") : "当前位置";
 }
 
-function BatchUpdateItemList({ items, muted = false }: { items: InstalledItem[]; muted?: boolean }) {
+function BatchUpdateGroup({
+  title,
+  warning,
+  items,
+  selected,
+  onSelect,
+}: {
+  title: string;
+  warning?: string;
+  items: InstalledItem[];
+  selected: ReadonlySet<string>;
+  onSelect: (items: InstalledItem[], checked: boolean) => void;
+}) {
+  if (!items.length) return null;
+  const count = items.filter((item) => selected.has(batchUpdateKey(item))).length;
+  const all = count === items.length;
   return (
-    <ul className={BATCH_LIST_CLASS}>
-      {items.map((item) => (
-        <li key={item.instance.instanceId} className={clsx(BATCH_ITEM_ROW_CLASS, muted && "opacity-75")}>
-          <span className="font-medium text-ink [overflow-wrap:anywhere]">{item.project?.title ?? "未知工坊项目"}</span>
-          <span className="min-w-0 text-xs text-dim [overflow-wrap:anywhere]">
-            {formatBatchItemLocation(item)}
-            {item.project?.versionLabel ? ` → v${item.project.versionLabel.replace(/^v/i, "")}` : ""}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <section aria-label={title} className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h3 className={clsx("m-0 text-sm font-semibold", warning ? "text-warning" : "text-ink")}>
+          {title}（{count}/{items.length}）
+        </h3>
+        {items.length > 1 ? (
+          <Button type="button" size="sm" className="pointer-coarse:min-h-11" onClick={() => onSelect(items, !all)}>
+            {all ? "取消全选" : warning ? "全选覆盖" : "全选"}
+          </Button>
+        ) : null}
+      </div>
+      {warning ? (
+        <p className="m-0 text-xs leading-relaxed text-warning">{warning}勾选即同意覆盖，不保留手改。</p>
+      ) : null}
+      <ul className={BATCH_LIST_CLASS}>
+        {items.map((item) => (
+          <li key={item.instance.instanceId}>
+            <label
+              className={clsx(
+                BATCH_ITEM_ROW_CLASS,
+                "min-h-11 cursor-pointer hover:border-accent-border has-checked:border-accent-border has-checked:bg-accent-soft",
+              )}
+            >
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-[var(--accent)]"
+                checked={selected.has(batchUpdateKey(item))}
+                onChange={(event) => onSelect([item], event.target.checked)}
+              />
+              <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+                <span className="font-medium text-ink">{item.project?.title ?? "未知工坊项目"}</span>
+                <span className="text-xs text-muted">
+                  {warning ? <span className="text-warning">覆盖 · </span> : null}
+                  {formatBatchItemLocation(item)}
+                  {item.project?.versionLabel ? ` → v${item.project.versionLabel.replace(/^v/i, "")}` : ""}
+                </span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -517,8 +558,7 @@ export function Installed({
   const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
   const batch = useBatchTask();
-  const [includeBaselineUnknown, setIncludeBaselineUnknown] = useState(false);
-  const [includeLocalChanged, setIncludeLocalChanged] = useState(false);
+  const [selectedUpdates, setSelectedUpdates] = useState(() => new Set<string>());
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
   const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
@@ -549,8 +589,8 @@ export function Installed({
   const updateItems = useMemo(() => items.filter((item) => hasPublishedUpdate(item.instance, item.project)), [items]);
   const batchPlan = useMemo(() => partitionBatchUpdateItems(updateItems), [updateItems]);
   const selectedUpdateItems = useMemo(
-    () => selectBatchUpdateItems(batchPlan, { includeBaselineUnknown, includeLocalChanged }),
-    [batchPlan, includeBaselineUnknown, includeLocalChanged],
+    () => selectBatchUpdateItems(batchPlan, selectedUpdates),
+    [batchPlan, selectedUpdates],
   );
   const legacyBookItems = items.filter(
     (item) => item.instance.source === "legacy" && Boolean(item.instance.location.worldbook),
@@ -591,10 +631,21 @@ export function Installed({
     void onRepairAmbiguous(scopeBooks, selectedIds);
   }
 
+  function selectUpdates(items: InstalledItem[], checked: boolean): void {
+    setSelectedUpdates((current) => {
+      const next = new Set(current);
+      for (const item of items) {
+        const key = batchUpdateKey(item);
+        if (checked) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
+  }
+
   function openBatchUpdateDialog(): void {
     if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) return;
-    setIncludeBaselineUnknown(false);
-    setIncludeLocalChanged(false);
+    setSelectedUpdates(new Set(batchPlan.clean.map(batchUpdateKey)));
     batch.show();
   }
 
@@ -605,8 +656,8 @@ export function Installed({
       return;
     }
     const targets = [...selectedUpdateItems];
-    const allowBaselineUnknown = includeBaselineUnknown;
-    const allowLocalChanged = includeLocalChanged;
+    const allowBaselineUnknown = targets.some((item) => item.instance.state === "baselineUnknown");
+    const allowLocalChanged = targets.some((item) => item.instance.state === "localChanged");
     void batch.start(targets.length, targets[0]?.project?.title ?? "", (options) =>
       onBatchUpdate(targets, { ...options, allowBaselineUnknown, allowLocalChanged }),
     );
@@ -631,7 +682,7 @@ export function Installed({
               disabled={scanning || mutating || converting || batch.running}
               onClick={openBatchUpdateDialog}
             >
-              一键更新全部（{updateItems.length}）
+              批量更新（{updateItems.length}）
             </Button>
           ) : null}
           <Button
@@ -769,84 +820,38 @@ export function Installed({
         <BatchTaskDialog
           task={batch}
           action="更新"
-          title="一键更新全部"
+          title="批量更新"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或无法判断是否修改的模组需勾选确认后才会覆盖更新，如检测到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。${
-            updateItems.some((item) => item.instance.entryCount > 0 || (item.project?.entries.worldbook ?? 0) > 0)
-              ? "世界书条目更新后，启用/关闭开关会重置为作者默认设置；如有自调开关，请在更新后自行重新调整。"
-              : ""
-          }`}
+          prepareDescription={`已选 ${selectedUpdateItems.length} / ${updateItems.length} 项。${updateItems.some((item) => item.instance.entryCount > 0 || (item.project?.entries.worldbook ?? 0) > 0) ? "更新会将世界书开关重置为作者默认值。" : ""}`}
           canStart={selectedUpdateItems.length > 0}
           total={selectedUpdateItems.length}
           onStart={startBatchUpdate}
           onInspect={onInspect}
         >
           <div className="flex flex-col gap-3.5">
-            {batchPlan.clean.length > 0 ? (
-              <section className="flex flex-col gap-2" aria-label="可安全批量更新">
-                <h3 className="m-0 text-sm font-semibold text-ink">可安全批量更新（{batchPlan.clean.length}）</h3>
-                <BatchUpdateItemList items={batchPlan.clean} />
-              </section>
-            ) : null}
-            {batchPlan.baselineUnknown.length > 0 ? (
-              <section
-                className="flex flex-col gap-2.5 rounded-lg border border-warning/45 bg-warning/8 p-3"
-                aria-label="无法核对本地修改的模组"
-              >
-                <div className="flex flex-col gap-1">
-                  <h3 className="m-0 text-sm font-semibold text-warning">
-                    无法核对本地修改（{batchPlan.baselineUnknown.length}）
-                  </h3>
-                  <p className="m-0 text-xs leading-[1.55] text-muted">
-                    无法判断这些模组是否有本地修改，默认不参加批量更新。
-                  </p>
-                </div>
-                <label className={INSTALL_OPTION_CLASS}>
-                  <input
-                    type="checkbox"
-                    checked={includeBaselineUnknown}
-                    onChange={(event) => setIncludeBaselineUnknown(event.target.checked)}
-                  />
-                  <span>
-                    同时覆盖更新这 {batchPlan.baselineUnknown.length}{" "}
-                    个无法核对本地修改的模组（将直接替换为最新版本，不保留手改）
-                  </span>
-                </label>
-                <BatchUpdateItemList items={batchPlan.baselineUnknown} muted={!includeBaselineUnknown} />
-              </section>
-            ) : null}
-            {batchPlan.localChanged.length > 0 ? (
-              <section
-                className="flex flex-col gap-2.5 rounded-lg border border-warning/45 bg-warning/8 p-3"
-                aria-label="有本地修改的模组"
-              >
-                <div className="flex flex-col gap-1">
-                  <h3 className="m-0 text-sm font-semibold text-warning">
-                    有本地修改（{batchPlan.localChanged.length}）
-                  </h3>
-                  <p className="m-0 text-xs leading-[1.55] text-muted">
-                    这些模组检测到与上次安装时不一致的本地改动，默认不会纳入批量更新。
-                  </p>
-                </div>
-                <label className={INSTALL_OPTION_CLASS}>
-                  <input
-                    type="checkbox"
-                    checked={includeLocalChanged}
-                    onChange={(event) => setIncludeLocalChanged(event.target.checked)}
-                  />
-                  <span>
-                    同时覆盖更新这 {batchPlan.localChanged.length}{" "}
-                    个有本地修改的模组（将直接替换为最新版本，不保留手改）
-                  </span>
-                </label>
-                <BatchUpdateItemList items={batchPlan.localChanged} muted={!includeLocalChanged} />
-              </section>
-            ) : null}
-            {selectedUpdateItems.length === 0 ? (
-              <p className="m-0 text-xs leading-[1.55] text-muted">
-                勾选上方覆盖更新选项后可开始批量更新，或关闭弹窗逐个预览更新。
-              </p>
-            ) : null}
+            <BatchUpdateGroup
+              title="可安全更新"
+              items={batchPlan.clean}
+              selected={selectedUpdates}
+              onSelect={selectUpdates}
+            />
+            <BatchUpdateGroup
+              title="无法核对本地修改"
+              warning="无法判断是否有本地修改。"
+              items={batchPlan.baselineUnknown}
+              selected={selectedUpdates}
+              onSelect={selectUpdates}
+            />
+            <BatchUpdateGroup
+              title="有本地修改"
+              warning="检测到本地修改。"
+              items={batchPlan.localChanged}
+              selected={selectedUpdates}
+              onSelect={selectUpdates}
+            />
+            <p className="m-0 text-xs leading-relaxed text-muted">
+              遇到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。
+            </p>
           </div>
         </BatchTaskDialog>
       ) : null}
