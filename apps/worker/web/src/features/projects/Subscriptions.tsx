@@ -87,7 +87,7 @@ function BatchInstallDialog({
       title="一键批量安装订阅项目"
       runningDescription="正在依次下载并安装已选项目，请勿关闭酒馆或切换角色卡。"
       prepareDescription="选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"
-      canStart={selectedCount > 0 && !installBlock}
+      canStart={selectedCount > 0 && !installBlock && !target.missing}
       total={selectedCount}
       onStart={onStart}
       onInspect={onInspect}
@@ -116,7 +116,12 @@ function BatchInstallDialog({
             value={targetWorldbook}
             onChange={(event) => dispatch({ type: "target", name: event.target.value })}
           >
-            <option value="">请选择世界书</option>
+            {target.missing ? (
+              <option disabled value={targetWorldbook}>
+                原目标已不可用，请重新选择世界书
+              </option>
+            ) : null}
+            <option value="">{target.missing ? "不指定世界书，跳过含世界书的项目" : "请选择世界书"}</option>
             {bookGroups.bound.length > 0 ? (
               <optgroup label="当前生效世界书">
                 {bookGroups.bound.map((option) => (
@@ -322,7 +327,7 @@ export function Subscriptions({
   }
 
   function startBatchInstall(): void {
-    if (!onBatchInstall || batch.running || selectedProjects.length === 0) return;
+    if (!onBatchInstall || batch.running || selectedProjects.length === 0 || target.missing) return;
     void batch.start(selectedProjects.length, selectedProjects[0]?.title ?? "", (options) =>
       onBatchInstall(selectedProjects, {
         ...options,

@@ -17,8 +17,39 @@ import {
   normalizeVersionLabel,
 } from "./version-match";
 
+export type InstallBookChoices = {
+  primary: string | null;
+  additional: ReadonlySet<string>;
+  available: readonly string[];
+};
+
+// Existing names are host identifiers. Only a newly typed filename can be normalized.
+export function resolveWorldbookTarget(
+  name: string,
+  create: boolean,
+  books: InstallBookChoices,
+  character: string | null,
+) {
+  const existing = name.trim() && books.available.includes(name) ? name : "";
+  const alreadyBound =
+    !create && Boolean(existing && character) && (existing === books.primary || books.additional.has(existing));
+  return {
+    targetWorldbook: create ? name.trim() : existing,
+    missing: !create && Boolean(name) && !existing,
+    alreadyBound,
+  };
+}
+
+export function worldbookDisplayName(name: string) {
+  const leading = name.length - name.trimStart().length;
+  const trailing = name.length - name.trimEnd().length;
+  const hints = [leading && `开头 ${leading} 个空白`, trailing && `末尾 ${trailing} 个空白`].filter(Boolean);
+  return hints.length ? `${name}（${hints.join("、")}）` : name;
+}
+
 export function matchesInstallIntent(intent: InstallIntent, preview: InstallPreview): boolean {
   if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
+  if (intent.targetWorldbook !== undefined && preview.target.worldbook !== intent.targetWorldbook) return false;
   if (intent.action === "install") {
     const instanceMatches =
       preview.instance === null || (Boolean(intent.project) && preview.instance.projectId === intent.project?.id);
@@ -84,7 +115,8 @@ export function previewNotices(preview: InstallPreview): InstallPreviewNotice[] 
 type Kind = InstallDiff["kind"];
 
 function targetLabel(kind: Kind, location: InstallLocation) {
-  if (kind === "worldbook") return location.worldbook ? `世界书「${location.worldbook}」` : "世界书（书名未知）";
+  if (kind === "worldbook")
+    return location.worldbook ? `世界书「${worldbookDisplayName(location.worldbook)}」` : "世界书（书名未知）";
   const card = location.character ? `当前角色「${location.character}」` : "当前角色";
   return kind === "regex" ? `${card}的正则` : `${card}的开局设定`;
 }
@@ -92,7 +124,7 @@ function targetLabel(kind: Kind, location: InstallLocation) {
 export function installedCopyLabel({ location, entryCount, regexCount, startCount }: InstallInstance): string {
   const parts: string[] = [];
   if (entryCount) parts.push(targetLabel("worldbook", location));
-  else if (location.worldbook) parts.push(`原世界书「${location.worldbook}」（现无条目）`);
+  else if (location.worldbook) parts.push(`原世界书「${worldbookDisplayName(location.worldbook)}」（现无条目）`);
   if (regexCount) parts.push(targetLabel("regex", location));
   if (startCount) parts.push(targetLabel("start", location));
   return parts.join(" · ") || "未识别到具体内容";
