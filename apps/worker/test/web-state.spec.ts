@@ -1,6 +1,6 @@
 import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
-import { emptyTaxonomy, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
+import { emptyTaxonomy, planTagAddition, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
 import {
   initialRegexView,
   matchingRegexFiles,
@@ -18,6 +18,24 @@ it("deduplicates a pasted tag list before applying the limit and frees a slot on
   expect(full.tagLimitMessage).toBeTruthy();
   const next = taxonomyFilters(full, { type: "toggleTag", value: "0" });
   expect(taxonomyFilters(next, { type: "toggleTag", value: "extra" }).tags).toEqual([...tags.slice(1), "extra"]);
+});
+
+it("keeps rejected tags in order while valid, unique tags fill the remaining slots", () => {
+  const tags = Array.from({ length: 11 }, (_, i) => String(i));
+  const long = "甲".repeat(101);
+  const valid = "🌙".repeat(100);
+  const values = [" 0 ", long, valid, "a\tb", "人类", "人类"];
+  const plan = planTagAddition(tags, values);
+  expect(plan.accepted).toEqual([valid]);
+  expect(plan.remaining).toEqual([long, "a\tb", "人类"]);
+  expect(taxonomyFilters(emptyTaxonomy, { type: "addTags", values: [long, "a\tb"] }).tags).toEqual([]);
+});
+
+it("clears only tags and their warning while keeping the selected project types", () => {
+  const state = taxonomyFilters(emptyTaxonomy, { type: "contained", value: true });
+  const types = taxonomyFilters(state, { type: "primary", values: ["角色", "开局设定"] });
+  const full = taxonomyFilters(types, { type: "addTags", values: Array.from({ length: 13 }, (_, i) => String(i)) });
+  expect(taxonomyFilters(full, { type: "clearTags" })).toEqual(types);
 });
 
 it("protects a reordered collection through conflict recovery until the author accepts the latest copy", () => {

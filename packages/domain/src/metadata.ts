@@ -1,5 +1,5 @@
 import { WORKSHOP_LIMITS } from "./limits.js";
-import { MAX_CUSTOM_TAGS } from "./taxonomy.js";
+import { MAX_CUSTOM_TAGS, MAX_TAG_LENGTH } from "./taxonomy.js";
 import {
   DISALLOWED_VARIABLE_PATH_CHARACTERS,
   hasInvalidVariableWildcard,
@@ -21,7 +21,7 @@ const METADATA_LIMITS = {
   requirementsNotes: 2_000,
   versionLabel: 80,
   tags: MAX_CUSTOM_TAGS,
-  tagLength: 100,
+  tagLength: MAX_TAG_LENGTH,
   coverPosition: [0, 100],
   coverZoom: [1, 3],
 } as const;

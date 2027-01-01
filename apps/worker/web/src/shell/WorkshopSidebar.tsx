@@ -11,6 +11,7 @@ import { PanelLeftClose, X } from "lucide-react";
 import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
 
 import { useHorizontalSwipe } from "../components/ui/use-horizontal-swipe";
+import { planTagAddition } from "../features/catalogue/taxonomyFilters";
 import type { CatalogueState } from "../features/catalogue/useCatalogue";
 import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
 import type { WorkshopView } from "./useWorkshopNavigation";
@@ -80,6 +81,7 @@ export function WorkshopSidebar({
   collection,
   hasFilters,
   clearFilters,
+  clearTags,
   addTags,
   toggleTag,
   removeTag,
@@ -113,6 +115,7 @@ export function WorkshopSidebar({
   collection: CatalogueState["collection"];
   hasFilters: CatalogueState["hasFilters"];
   clearFilters: CatalogueState["clearFilters"];
+  clearTags: CatalogueState["clearTags"];
   addTags: CatalogueState["addTags"];
   toggleTag: CatalogueState["toggleTag"];
   removeTag: CatalogueState["removeTag"];
@@ -123,6 +126,10 @@ export function WorkshopSidebar({
   listLoading?: CatalogueState["listLoading"];
 }) {
   const [tagDraft, setTagDraft] = useState("");
+  const draft = planTagAddition(tags, tagDraft.split(/[,，]+/));
+  const tagMessage = tagDraft.trim()
+    ? (draft.message ?? (!draft.accepted.length && /[^,，\s]/.test(tagDraft) ? "这些标签已选中。" : null))
+    : tagLimitMessage;
   const groups = orderedPresetTagGroups(projectTypes);
   const selectedTypeSet = new Set(projectTypes);
   const dedicatedGroups = groups.filter(
@@ -213,12 +220,14 @@ export function WorkshopSidebar({
   }
 
   function commitTagDraft(): void {
-    const draft = tagDraft.trim();
-    if (!draft) return;
+    if (!draft.accepted.length) {
+      if (!draft.remaining.length) setTagDraft("");
+      return;
+    }
     void setView("browse").then((moved) => {
       if (!moved) return;
-      addTags(draft.split(/[,，\n]+/));
-      setTagDraft("");
+      addTags(draft.accepted);
+      setTagDraft(draft.remaining.join("，"));
     });
   }
 
@@ -364,9 +373,23 @@ export function WorkshopSidebar({
             </label>
           </fieldset>
           <div className="grid min-w-0 gap-2">
-            <label className="text-sm font-medium text-[#d4d8e2]" htmlFor="sidebar-tag">
-              标签
-            </label>
+            <div className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-10">
+              <label className="text-sm font-medium text-ink" htmlFor="sidebar-tag">
+                标签
+              </label>
+              <span className="text-xs text-muted tabular-nums" aria-live="polite">
+                已选 {tags.length} / {MAX_SELECTED_TAGS}
+              </span>
+              {tags.length ? (
+                <button
+                  type="button"
+                  className="ml-auto min-h-8 px-1 text-compact text-accent hover:underline pointer-coarse:min-h-10"
+                  onClick={clearTags}
+                >
+                  清空标签
+                </button>
+              ) : null}
+            </div>
             <div className="flex min-w-0 gap-1.5">
               <input
                 id="sidebar-tag"
@@ -374,37 +397,56 @@ export function WorkshopSidebar({
                 className="min-h-10 w-full min-w-0 flex-1 rounded border border-border-strong bg-bg px-2.25 py-1.5 text-sm pointer-coarse:text-base text-ink placeholder:text-[#9fa7ba] focus:border-[#bea47d] focus:shadow-[0_0_0_2px_rgba(190,164,125,0.22)] focus:outline-none"
                 value={tagDraft}
                 onChange={(event) => setTagDraft(event.target.value)}
+                onPaste={(event) => {
+                  const text = event.clipboardData.getData("text/plain");
+                  if (!/[\r\n]/.test(text)) return;
+                  event.preventDefault();
+                  const input = event.currentTarget;
+                  input.setRangeText(
+                    text.replace(/[\r\n]+/g, "，"),
+                    input.selectionStart ?? 0,
+                    input.selectionEnd ?? 0,
+                    "end",
+                  );
+                  setTagDraft(input.value);
+                }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Enter" || event.key === "," || event.key === "，") {
+                  const separator = event.key === "," || event.key === "，";
+                  // If text must stay in the input, let the browser insert the separator at the caret.
+                  if (event.key === "Enter" || (separator && !draft.remaining.length)) {
                     event.preventDefault();
                     commitTagDraft();
                   }
                 }}
-                placeholder="输入标签后按 Enter"
-                aria-describedby="sidebar-tag-status"
+                placeholder="输入标签，逗号分隔"
+                aria-invalid={Boolean(draft.message && !draft.accepted.length)}
+                aria-describedby="sidebar-tag-status sidebar-tag-rule"
                 autoComplete="off"
               />
               <button
                 type="button"
-                className="whitespace-nowrap rounded border border-border-strong bg-surface px-2.25 text-[#d4d8e2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                disabled={!tagDraft.trim()}
+                className="whitespace-nowrap rounded border border-border-strong bg-surface px-2.25 text-[#d4d8e2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-55"
+                disabled={!draft.accepted.length}
                 onClick={commitTagDraft}
               >
                 添加
               </button>
             </div>
-            <p
-              id="sidebar-tag-status"
-              className="m-0 text-xs leading-normal text-[#a6aec0]"
-              role="status"
-              aria-live="polite"
-            >
-              {tagLimitMessage ??
-                (tags.length > 0
-                  ? `已选 ${tags.length} / ${MAX_SELECTED_TAGS} 个标签${atTagLimit ? "，请先移除再添加。" : ""}`
-                  : "可多选标签组合筛选")}
+            <p id="sidebar-tag-status" className="m-0 text-xs leading-relaxed text-warning empty:hidden" role="status">
+              {draft.remaining.length && draft.accepted.length
+                ? `可添加 ${draft.accepted.length} 个，其余 ${draft.remaining.length} 个将保留在输入框。`
+                : (tagMessage ?? (atTagLimit ? "已达上限，请先移除标签再添加。" : null))}
             </p>
+            <details className="text-xs leading-relaxed text-muted">
+              <summary id="sidebar-tag-rule" className="cursor-pointer text-compact text-accent">
+                同组任选，跨组同时满足
+                <span className="block text-xs text-muted">自定义标签需全部满足。</span>
+              </summary>
+              <p className="mt-1 mb-0">
+                「人类」和「精灵/半精灵」满足其一即可。再选「温柔」，就必须同时具备「温柔」。手动输入的预设标签也按组匹配。
+              </p>
+            </details>
             {tags.length > 0 ? (
               <section className="flex flex-wrap gap-1.25" aria-label="已选筛选标签">
                 {tags.map((value) => (

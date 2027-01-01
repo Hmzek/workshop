@@ -1,4 +1,10 @@
-import { MAX_SELECTED_TAGS, PROJECT_TYPES, type ProjectType } from "@workshop/domain";
+import {
+  DISALLOWED_TAG_CHARACTERS,
+  MAX_SELECTED_TAGS,
+  MAX_TAG_LENGTH,
+  PROJECT_TYPES,
+  type ProjectType,
+} from "@workshop/domain";
 
 export type TaxonomyFilters = {
   projectTypes: ProjectType[];
@@ -13,6 +19,7 @@ type TaxonomyAction =
   | { type: "addTags"; values: readonly string[] }
   | { type: "toggleTag"; value: string }
   | { type: "removeTag"; value: string }
+  | { type: "clearTags" }
   | { type: "clear" };
 
 export const emptyTaxonomy: TaxonomyFilters = {
@@ -22,8 +29,33 @@ export const emptyTaxonomy: TaxonomyFilters = {
   tagLimitMessage: null,
 };
 
+export function planTagAddition(tags: readonly string[], values: readonly string[]) {
+  const accepted: string[] = [];
+  const remaining: string[] = [];
+  const seen = new Set(tags);
+  let error: string | null = null;
+  for (const raw of values) {
+    const tag = raw.trim();
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    const length = Array.from(tag).length;
+    if (length > MAX_TAG_LENGTH) {
+      error ??= `单个标签最多 ${MAX_TAG_LENGTH} 个字符，当前 ${length} 个。`;
+    } else if (DISALLOWED_TAG_CHARACTERS.test(tag)) {
+      error ??= "标签包含制表符等无效字符，请删除后重试。";
+    } else if (tags.length + accepted.length < MAX_SELECTED_TAGS) {
+      accepted.push(tag);
+      continue;
+    }
+    remaining.push(tag);
+  }
+  const message = error ?? (remaining.length ? `超出上限 ${remaining.length} 个，请先移除已选标签。` : null);
+  return { accepted, remaining, message };
+}
+
 export function taxonomyFilters(state: TaxonomyFilters, action: TaxonomyAction): TaxonomyFilters {
   if (action.type === "clear") return emptyTaxonomy;
+  if (action.type === "clearTags") return { ...state, tags: [], tagLimitMessage: null };
   if (action.type === "primary") {
     const normalized = PROJECT_TYPES.filter((type) => action.values.includes(type));
     return { ...state, projectTypes: state.includeContained ? normalized : normalized.slice(0, 1) };
@@ -39,11 +71,10 @@ export function taxonomyFilters(state: TaxonomyFilters, action: TaxonomyAction):
     return { ...state, tags: state.tags.filter((tag) => tag !== action.value.trim()), tagLimitMessage: null };
   }
   const values = action.type === "addTags" ? action.values : [action.value];
-  const additions = [...new Set(values.map((tag) => tag.trim()).filter((tag) => tag && !state.tags.includes(tag)))];
-  const room = MAX_SELECTED_TAGS - state.tags.length;
+  const { accepted, message } = planTagAddition(state.tags, values);
   return {
     ...state,
-    tags: room > 0 && additions.length > 0 ? [...state.tags, ...additions.slice(0, room)] : state.tags,
-    tagLimitMessage: additions.length > room ? `最多可同时筛选 ${MAX_SELECTED_TAGS} 个标签，请先移除已选标签。` : null,
+    tags: accepted.length ? [...state.tags, ...accepted] : state.tags,
+    tagLimitMessage: message,
   };
 }
