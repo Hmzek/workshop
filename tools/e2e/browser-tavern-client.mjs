@@ -445,6 +445,13 @@ async function checkScreenshotBuild({ browser, check, base, observePage }, bundl
       const toolbarVersion = page.getByText(new RegExp(`^${text} · 脚本 .* #[a-z0-9]+$`));
       await toolbarVersion.waitFor();
       await frame.getByRole("banner").waitFor();
+      assert(
+        await frame.locator(".site-header h1").evaluate((title) => {
+          const brand = title.closest(".header-brand");
+          return title.getBoundingClientRect().right <= brand.getBoundingClientRect().right;
+        }),
+        "the anonymous 320px Tavern header shows the full Workshop title",
+      );
       assert.equal(await frame.getByText(text, { exact: true }).count(), 0, "no duplicate iframe badge");
       const [stamp, close] = await Promise.all([
         toolbarVersion.boundingBox(),

@@ -83,7 +83,13 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
           await script.evaluate(() => {
             delete Element.prototype.replaceChildren;
           });
+        const mobileStyle = mobile ? await applyHostLayout(page) : null;
         await open();
+        if (mobileStyle) {
+          const heading = await page.getByRole("heading", { name: "使用前说明" }).boundingBox();
+          assert(heading && heading.y >= 0, "the agreement starts inside the mobile viewport");
+          await mobileStyle.evaluate((node) => node.remove());
+        }
         await page.getByRole("button", { name: "取消" }).click();
         assert.equal(await accepted(), null);
         assert.equal(await frame.count(), 0);
@@ -270,13 +276,17 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
   }
 }
 
-async function checkHostResize(page, frame) {
+function applyHostLayout(page) {
   // SillyTavern's transformed root loses its in-flow height when the body becomes fixed.
-  const style = await page.addStyleTag({
+  return page.addStyleTag({
     content: `html { transform: translateZ(0) }
       body { margin: 0; height: 100dvh }
       @media (max-width: 1000px) { body { position: fixed } }`,
   });
+}
+
+async function checkHostResize(page, frame) {
+  const style = await applyHostLayout(page);
   const wide = page.viewportSize();
   for (const viewport of [{ width: 390, height: 740 }, wide]) {
     await page.setViewportSize(viewport);

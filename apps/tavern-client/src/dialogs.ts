@@ -3,11 +3,13 @@ import type { OriginSettings } from "./origin-settings.js";
 import type { AppendDifference } from "./worldbook-append.js";
 import { HostAppendCancelled } from "./worldbook-host.js";
 
+// SillyTavern's transformed root can have zero height when its mobile body is fixed.
+const viewportHeight = globalThis.CSS?.supports?.("height", "100dvh") ? "100dvh" : "100vh";
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
   top: "0",
   right: "0",
-  bottom: "0",
+  height: viewportHeight,
   left: "0",
   zIndex: 2147483601,
   background: "rgba(0,0,0,.72)",
@@ -113,7 +115,7 @@ function dialogQuery(doc = hostWindow().document): WorkshopJQuery {
 function modalCardStyle(maxWidth: string, lineHeight: string) {
   return {
     width: `min(${maxWidth}, 100%)`,
-    maxHeight: "calc(100vh - 40px)",
+    maxHeight: `calc(${viewportHeight} - 40px)`,
     overflowY: "auto",
     boxSizing: "border-box",
     background: "#17191f",

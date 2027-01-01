@@ -427,7 +427,7 @@ export function WorkshopHeader({
     >
       <div
         className={clsx(
-          "header-brand col-start-1 row-start-1 flex min-w-0 items-center gap-2 max-[820px]:overflow-hidden max-[390px]:gap-1.5",
+          "header-brand col-start-1 row-start-1 flex min-w-0 items-center gap-2 max-[820px]:@container/brand max-[820px]:overflow-hidden max-[390px]:gap-1.5",
           embedded && "max-sm:gap-1.5",
           hasPendingPolicy && "max-[480px]:gap-1.5",
         )}
@@ -476,7 +476,7 @@ export function WorkshopHeader({
         >
           <img
             className={clsx(
-              "size-12 flex-none max-[820px]:size-9.5 max-[390px]:size-7 max-[350px]:hidden",
+              "size-12 flex-none max-[820px]:size-9.5 max-[390px]:size-7 max-[350px]:hidden @max-[160px]/brand:hidden",
               embedded && "max-sm:size-7.5",
               hasPendingPolicy && "max-[480px]:size-7.5",
               embedded && me && "max-[380px]:hidden",
@@ -506,6 +506,7 @@ export function WorkshopHeader({
               className={clsx(
                 "m-0 whitespace-nowrap text-display font-semibold leading-[1.15] tracking-[0.04em] text-ink max-[820px]:text-md max-[820px]:leading-[1.15]",
                 embedded && "max-sm:text-base max-sm:tracking-[0.02em]",
+                "@max-[116px]/brand:text-[14px]",
               )}
             >
               创意工坊
