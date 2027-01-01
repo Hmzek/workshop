@@ -56,7 +56,7 @@ import {
 import { ProjectCommunity } from "./ProjectCommunity";
 import { ProjectExperienceNotes } from "./ProjectExperienceNotes";
 import { ProjectMedia } from "./ProjectMedia";
-import { ProjectRequirements } from "./ProjectRequirements";
+import { ProjectRequirements, type RelatedNavigation } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { projectDate } from "./projectDate";
 import { UploadDateIcon } from "./projectDateIcons";
@@ -389,6 +389,7 @@ export function DetailInstallCard({
 
 export function ProjectDetail({
   published,
+  related,
   onClose,
   onAuthor,
   onCollection,
@@ -406,6 +407,7 @@ export function ProjectDetail({
   ...installation
 }: DetailInstallation & {
   published: PublishedDetail;
+  related: RelatedNavigation;
   onClose: () => void;
   onAuthor: (author: { id: string; name: string }) => void;
   onCollection?: (collection: { id: string; title: string }) => void;
@@ -442,6 +444,12 @@ export function ProjectDetail({
     <DetailDialog opener={opener} onClose={onClose}>
       <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sheet:px-3.5 max-sheet:pb-2.5 max-sheet:pt-1.5">
         <div className="flex min-w-0 items-center gap-2.5">
+          {related.onBack ? (
+            <button type="button" className={`${DETAIL_SUBTLE_BTN_CLASS} shrink-0`} onClick={related.onBack}>
+              <ChevronRight className="size-4 rotate-180" aria-hidden="true" />
+              返回
+            </button>
+          ) : null}
           <DialogTitle className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
             {project?.title ?? "作品详情"}
           </DialogTitle>
@@ -463,6 +471,7 @@ export function ProjectDetail({
       </DialogHeader>
       {detail && project ? (
         <DialogBody
+          data-detail-body=""
           longcatScrollbar
           className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3"
         >
@@ -674,7 +683,9 @@ export function ProjectDetail({
                 changelog={changelog}
                 versionLabel={versionLabel}
               />
-              {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
+              {detail.requirements ? (
+                <ProjectRequirements value={detail.requirements} projectId={detail.id} related={related} />
+              ) : null}
               <ProjectSourcePreview
                 key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
                 project={detail}

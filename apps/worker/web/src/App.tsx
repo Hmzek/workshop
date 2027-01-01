@@ -266,15 +266,27 @@ function useAppFeedback() {
 }
 
 function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
-  const [selected, setSelected] = useState<ProjectSummary | null>(null);
+  const [path, setPath] = useState<{ project: ProjectSummary; anchor?: { key: string; top: number } }[]>([]);
+  const current = path[path.length - 1];
+  const setSelected = useCallback((project: ProjectSummary | null) => {
+    setPath(project ? [{ project }] : []);
+  }, []);
+  function followProject(project: ProjectSummary, anchor: { key: string; top: number }) {
+    if (!current || current.project.id === project.id) return;
+    setPath([...path.slice(0, -1), { project: current.project, anchor }, { project }]);
+  }
+  const previousProject = path.length > 1 ? () => setPath(path.slice(0, -1)) : undefined;
   const savedScrollYRef = useRef<number | null>(null);
   const clearSavedScroll = useCallback(() => {
     savedScrollYRef.current = null;
   }, []);
-  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    if (project) savedScrollYRef.current = window.scrollY;
-    setSelected(project);
-  }, []);
+  const openProjectDetail = useCallback(
+    (project: ProjectSummary | null) => {
+      if (project) savedScrollYRef.current = window.scrollY;
+      setSelected(project);
+    },
+    [setSelected],
+  );
   const closeProjectDetail = useCallback(() => {
     if (discordPrompt) return;
     setSelected(null);
@@ -287,8 +299,17 @@ function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
         }
       });
     }
-  }, [discordPrompt]);
-  return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
+  }, [discordPrompt, setSelected]);
+  return {
+    selected: current?.project ?? null,
+    anchor: current?.anchor,
+    followProject,
+    previousProject,
+    setSelected,
+    clearSavedScroll,
+    openProjectDetail,
+    closeProjectDetail,
+  };
 }
 
 function useInboxNavigation({
@@ -589,8 +610,16 @@ function WorkshopApp() {
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
-  const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
-    useSelectedProjectDetail(discordPrompt);
+  const {
+    selected,
+    anchor,
+    followProject,
+    previousProject,
+    setSelected,
+    clearSavedScroll,
+    openProjectDetail,
+    closeProjectDetail,
+  } = useSelectedProjectDetail(discordPrompt);
   const {
     error,
     errorDetail,
@@ -702,16 +731,19 @@ function WorkshopApp() {
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const { openCatalogueDetail, leaveCatalogueDetail, refreshCatalogueDetail } = useCatalogueDetailHistory({
-    standalone: !embedded && window.top === window,
-    detailId: selected?.id ?? null,
-    readDetailExitState,
-    onSaving: () => setNotice("正在保存评分或推荐，请稍等。"),
-    scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
-    opener: detailOpener,
-    open: openProjectDetail,
-    close: closeProjectDetail,
-  });
+  const { openCatalogueDetail, leaveCatalogueDetail, refreshCatalogueDetail, switchDetail } = useCatalogueDetailHistory(
+    {
+      standalone: !embedded && window.top === window,
+      detailId: selected?.id ?? null,
+      readDetailExitState,
+      onSaving: () => setNotice("正在保存评分或推荐，请稍等。"),
+      scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
+      opener: detailOpener,
+      open: openProjectDetail,
+      close: closeProjectDetail,
+      previousProject,
+    },
+  );
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     leaveCatalogueDetail(() => {
       const leavingView = view;
@@ -942,6 +974,11 @@ function WorkshopApp() {
               <ProjectDetail
                 key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
                 published={published}
+                related={{
+                  anchor,
+                  onOpen: (project, from) => switchDetail(() => followProject(project, from)),
+                  onBack: previousProject && (() => switchDetail(previousProject)),
+                }}
                 interactions={interactions}
                 onClose={() => leaveCatalogueDetail()}
                 reportDetailExitState={reportDetailExitState}
