@@ -190,7 +190,7 @@ export function WorldbookStatusBanners({
 
       {snapshot && snapshot.failures.length > 0 ? (
         <div role="alert" className="rounded-lg border border-warning/45 bg-warning/10 p-3 text-xs text-warning">
-          <strong>部分世界书读取失败</strong>
+          <strong>部分世界书或条目未能载入</strong>
           <ul className="mt-1 mb-0 list-disc pl-4">
             {snapshot.failures.map((item) => (
               <li key={`${item.location}\0${item.reason}`}>

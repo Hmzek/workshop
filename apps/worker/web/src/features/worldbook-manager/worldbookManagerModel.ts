@@ -281,6 +281,7 @@ export function buildWorldbookTogglePayload(
   const result: WorldbookToggleChange[] = [];
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]!;
+    if (entry.uidFromPosition) continue;
     const key = worldbookEntryKey(entry.bookName, entry.uid);
     if (!pending.has(key)) continue;
     const nextEnabled = pending.get(key)!;
@@ -303,6 +304,7 @@ export function reconcilePendingToggle(
   const baseMap = new Map<string, boolean>();
   for (let i = 0; i < baseEntries.length; i += 1) {
     const entry = baseEntries[i]!;
+    if (entry.uidFromPosition) continue;
     baseMap.set(worldbookEntryKey(entry.bookName, entry.uid), entry.enabled);
   }
   const next = new Map(currentPending);
@@ -563,6 +565,7 @@ export function buildWorldbookLinkedSuggestions(
   const effectiveMap = new Map<string, boolean>();
   for (let i = 0; i < baseEntries.length; i += 1) {
     const entry = baseEntries[i]!;
+    if (entry.uidFromPosition) continue;
     const key = worldbookEntryKey(entry.bookName, entry.uid);
     effectiveMap.set(key, pending.has(key) ? pending.get(key)! : entry.enabled);
   }
@@ -571,7 +574,7 @@ export function buildWorldbookLinkedSuggestions(
   const suggestions: LinkedToggleSuggestion[] = [];
   const add = (bookName: string, uid: number, name: string, targetEnabled: boolean, label: string) => {
     const key = worldbookEntryKey(bookName, uid);
-    if (seen.has(key) || effectiveMap.get(key) === targetEnabled) return;
+    if (!effectiveMap.has(key) || seen.has(key) || effectiveMap.get(key) === targetEnabled) return;
     seen.add(key);
     suggestions.push({ key, bookName, uid, name, enabled: targetEnabled, label });
   };

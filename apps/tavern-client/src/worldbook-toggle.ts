@@ -110,8 +110,9 @@ export function planNativeToggles(
   // this behavior rather than imposing the newer two-sided bool proof.
   const readDisabled = singleSnapshot ? (row: Row) => Boolean(row.disable) : disabled;
   for (const change of changes) {
-    const live = findNativeEntry(current.entries, change.uid),
-      disk = saved ? findNativeEntry(saved.entries, change.uid) : live;
+    // Manager edits require explicit UIDs. Keep the existing key fallback for conflict resolution.
+    const live = findNativeEntry(current.entries, change.uid, strictConflict),
+      disk = saved ? findNativeEntry(saved.entries, change.uid, strictConflict) : live;
     const skip = (reason: string) =>
       skipped.push({ bookName: name, uid: change.uid, expectedName: change.expectedName, reason });
     if (live.status !== "found" || disk.status !== "found") {
@@ -159,8 +160,8 @@ export function verifyNativeToggles(
   strictConflict = false,
 ) {
   return updated.every((change) => {
-    const entry = findNativeEntry(actual.entries, change.uid),
-      target = findNativeEntry(expected.entries, change.uid);
+    const entry = findNativeEntry(actual.entries, change.uid, strictConflict),
+      target = findNativeEntry(expected.entries, change.uid, strictConflict);
     return (
       entry.status === "found" &&
       target.status === "found" &&

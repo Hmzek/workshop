@@ -173,6 +173,7 @@ function isWorldbookManagerEntrySummary(value: unknown): value is WorldbookManag
     isRecord(value) &&
     typeof value.bookName === "string" &&
     isNonNegativeInt(value.uid) &&
+    (value.uidFromPosition === undefined || typeof value.uidFromPosition === "boolean") &&
     typeof value.name === "string" &&
     typeof value.enabled === "boolean" &&
     typeof value.strategyType === "string" &&
@@ -197,7 +198,11 @@ function isWorldbookManagerEntrySummary(value: unknown): value is WorldbookManag
     (value.destinedMeta === undefined || value.destinedMeta === null || isDestinedMeta(value.destinedMeta)) &&
     isOptionalNullableString(value.destinedMetaError) &&
     (value.isInternal === undefined || typeof value.isInternal === "boolean") &&
-    (value.indentLevel === undefined || isNonNegativeInt(value.indentLevel))
+    (value.indentLevel === undefined || isNonNegativeInt(value.indentLevel)) &&
+    (value.indentContext === undefined ||
+      (isRecord(value.indentContext) &&
+        isNonNegativeInt(value.indentContext.level) &&
+        typeof value.indentContext.parentMissing === "boolean"))
   );
 }
 
@@ -227,6 +232,28 @@ export function isWorldbookManagerEntryDetail(value: unknown): value is Worldboo
     isOptionalNullableFiniteNumber(record.groupWeight) &&
     isOptionalNullableString(record.automationId)
   );
+}
+
+// Older clients can assign a missing UID the same number as a real entry.
+// The Web side cannot identify the real row, so don't offer that book for editing.
+function normalizeSnapshot(snapshot: WorldbookManagerSnapshot): WorldbookManagerSnapshot {
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const { bookName, uid } of snapshot.entries) {
+    const key = `${bookName}\0${uid}`;
+    if (seen.has(key)) ambiguous.add(bookName);
+    seen.add(key);
+  }
+  const failures = [...snapshot.failures];
+  for (const location of ambiguous) {
+    failures.push({ location, reason: "条目编号重复，已跳过这本书。请更新工坊脚本并核对原书。" });
+  }
+  return {
+    ...snapshot,
+    books: snapshot.books.filter((book) => !ambiguous.has(book.name)),
+    entries: snapshot.entries.filter((entry) => !ambiguous.has(entry.bookName)).map(normalizeEntryMeta),
+    failures,
+  };
 }
 
 export function isWorldbookManagerSnapshot(value: unknown): value is WorldbookManagerSnapshot {
@@ -405,10 +432,7 @@ export function createWorldbookBridge({
     snapshotWorldbooks: (worldbooks) => {
       const payload: WorldbookSnapshotRequest = worldbooks !== undefined ? { worldbooks } : {};
       return request<WorldbookManagerSnapshot, WorldbookSnapshotRequest>("cw:wb-snapshot", payload).then(
-        (snapshot) => ({
-          ...snapshot,
-          entries: snapshot.entries.map(normalizeEntryMeta),
-        }),
+        normalizeSnapshot,
       );
     },
     readEntry: (bookName, uid) => {

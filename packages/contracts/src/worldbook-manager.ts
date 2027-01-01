@@ -35,6 +35,8 @@ export interface WorldbookManagerBookSummary {
 export interface WorldbookManagerEntrySummary {
   bookName: string;
   uid: number;
+  /** Legacy display position for read-only details, never a toggle target. */
+  uidFromPosition?: boolean;
   name: string;
   enabled: boolean;
   strategyType: WorldbookEntryStrategyType;
@@ -59,6 +61,8 @@ export interface WorldbookManagerEntrySummary {
   destinedMetaError?: string | null;
   isInternal?: boolean;
   indentLevel?: number;
+  /** Replaces indentLevel in books with missing parents so older Web clients cannot infer false links. */
+  indentContext?: { level: number; parentMissing: boolean };
 }
 
 export interface WorldbookManagerEntryRecursion {

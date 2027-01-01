@@ -36,6 +36,7 @@ export interface WorldbookTreeEntryInput {
   destinedMetaError?: string | null;
   isInternal?: boolean;
   indentLevel?: number;
+  indentContext?: { level: number; parentMissing: boolean };
 }
 
 export interface ParsedWorldbookEntryName {
@@ -374,13 +375,26 @@ export function findMultiCoreEntries(entries: readonly WorldbookTreeEntryInput[]
   return enabledCores.length >= 2 ? enabledCores : [];
 }
 
-/**
- * Detect enabled indented child entries (`indentLevel > 0`) whose nearest preceding
- * parent entry (same book and `positionType`, plus `role` & `depth` when `at_depth`,
- * ordered by `order`) is disabled.
- */
-export function findIndentAttachWarnings(entries: readonly WorldbookTreeEntryInput[]): IndentAttachWarning[] {
-  const groups = new Map<string, Array<{ entry: WorldbookTreeEntryInput; index: number }>>();
+type IndentEntry = Pick<
+  WorldbookTreeEntryInput,
+  | "bookName"
+  | "name"
+  | "workshopProjectId"
+  | "isInternal"
+  | "positionType"
+  | "role"
+  | "depth"
+  | "order"
+  | "indentLevel"
+  | "indentContext"
+>;
+
+/** Resolve indentation in insertion order, including rows that cannot be addressed by UID. */
+export function visitIndentParents<T extends IndentEntry>(
+  entries: readonly T[],
+  visit: (child: T, parent: T, childLevel: number, parentLevel: number) => void,
+): void {
+  const groups = new Map<string, Array<{ entry: T; index: number }>>();
 
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]!;
@@ -399,39 +413,45 @@ export function findIndentAttachWarnings(entries: readonly WorldbookTreeEntryInp
     list.push({ entry, index: i });
   }
 
-  const warnings: IndentAttachWarning[] = [];
   for (const list of groups.values()) {
     list.sort((a, b) => (a.entry.order !== b.entry.order ? a.entry.order - b.entry.order : a.index - b.index));
-    const stack: Array<{ entry: WorldbookTreeEntryInput; indentLevel: number }> = [];
+    const stack: Array<{ entry: T; indentLevel: number }> = [];
 
     for (let i = 0; i < list.length; i += 1) {
       const entry = list[i]!.entry;
-      const level = typeof entry.indentLevel === "number" && entry.indentLevel > 0 ? Math.floor(entry.indentLevel) : 0;
+      const indent = entry.indentContext?.level ?? entry.indentLevel;
+      const level = typeof indent === "number" && indent > 0 ? Math.floor(indent) : 0;
 
       while (stack.length > 0 && stack[stack.length - 1]!.indentLevel >= level) {
         stack.pop();
       }
 
-      if (level > 0 && entry.enabled && stack.length > 0) {
+      if (level > 0 && !entry.indentContext?.parentMissing && stack.length > 0) {
         const parent = stack[stack.length - 1]!;
-        if (!parent.entry.enabled) {
-          warnings.push({
-            bookName: entry.bookName,
-            positionType: entry.positionType,
-            childUid: entry.uid,
-            childName: entry.name,
-            childIndentLevel: level,
-            parentUid: parent.entry.uid,
-            parentName: parent.entry.name,
-            parentIndentLevel: parent.indentLevel,
-          });
-        }
+        visit(entry, parent.entry, level, parent.indentLevel);
       }
 
       stack.push({ entry, indentLevel: level });
     }
   }
+}
 
+/** Detect enabled indented children whose nearest preceding parent is disabled. */
+export function findIndentAttachWarnings(entries: readonly WorldbookTreeEntryInput[]): IndentAttachWarning[] {
+  const warnings: IndentAttachWarning[] = [];
+  visitIndentParents(entries, (child, parent, childIndentLevel, parentIndentLevel) => {
+    if (!child.enabled || parent.enabled) return;
+    warnings.push({
+      bookName: child.bookName,
+      positionType: child.positionType,
+      childUid: child.uid,
+      childName: child.name,
+      childIndentLevel,
+      parentUid: parent.uid,
+      parentName: parent.name,
+      parentIndentLevel,
+    });
+  });
   return warnings;
 }
 

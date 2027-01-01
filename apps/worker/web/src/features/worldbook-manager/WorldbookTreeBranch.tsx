@@ -11,6 +11,14 @@ import {
   worldbookEntryKey,
 } from "./worldbookManagerModel";
 
+function canToggleGroup(node: WorldbookTreeNode, enabled: boolean): boolean {
+  return (
+    node.entries.some(
+      ({ entry }) => entry.enabled !== enabled && !("uidFromPosition" in entry && entry.uidFromPosition),
+    ) || node.children.some((child) => canToggleGroup(child, enabled))
+  );
+}
+
 const WorldbookEntryRow = memo(function WorldbookEntryRow({
   summary,
   parsed,
@@ -62,7 +70,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
           type="checkbox"
           className="size-4 cursor-pointer accent-[var(--accent)]"
           checked={summary.enabled}
-          disabled={saving}
+          disabled={saving || summary.uidFromPosition}
           aria-label={`${summary.enabled ? "关闭" : "开启"}条目 ${parsed.displayName}`}
           onChange={(event) => onToggleEntry(summary, event.target.checked)}
         />
@@ -90,6 +98,11 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
           {parsed.isProtectedCore ? (
             <Badge tone="warning" size="xs">
               核心
+            </Badge>
+          ) : null}
+          {summary.uidFromPosition ? (
+            <Badge tone="muted" size="xs">
+              缺少编号，仅供查看
             </Badge>
           ) : null}
           {summary.isInternal ? (
@@ -146,8 +159,6 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
   onSelectEntry: (entry: WorldbookManagerEntrySummary) => void;
 }) {
   const expanded = forceExpand || expandedIds.has(node.id);
-  const allEnabled = node.stats.totalEntries > 0 && node.stats.enabledEntries === node.stats.totalEntries;
-  const allDisabled = node.stats.enabledEntries === 0;
 
   return (
     <div
@@ -199,7 +210,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
         <div className="ml-auto flex shrink-0 items-center gap-1 pointer-coarse:gap-2 pointer-coarse:[&>button]:min-h-11 pointer-coarse:[&>button]:min-w-12">
           <button
             type="button"
-            disabled={saving || allEnabled}
+            disabled={saving || !canToggleGroup(node, true)}
             className="rounded border border-border bg-surface-interactive px-2 py-0.5 text-xs text-muted transition-colors hover:border-accent-border hover:text-ink disabled:opacity-40"
             onClick={() => onToggleBranch(node, true)}
           >
@@ -207,7 +218,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
           </button>
           <button
             type="button"
-            disabled={saving || allDisabled}
+            disabled={saving || !canToggleGroup(node, false)}
             className="rounded border border-border bg-surface-interactive px-2 py-0.5 text-xs text-muted transition-colors hover:border-danger-border hover:text-danger disabled:opacity-40"
             onClick={() => onToggleBranch(node, false)}
           >
