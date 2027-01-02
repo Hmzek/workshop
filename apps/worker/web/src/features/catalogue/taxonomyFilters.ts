@@ -2,6 +2,7 @@ import {
   DISALLOWED_TAG_CHARACTERS,
   MAX_SELECTED_TAGS,
   MAX_TAG_LENGTH,
+  PRESET_TAG_GROUPS,
   PROJECT_TYPES,
   type ProjectType,
 } from "@workshop/domain";
@@ -28,6 +29,28 @@ export const emptyTaxonomy: TaxonomyFilters = {
   tags: [],
   tagLimitMessage: null,
 };
+
+export function planTagPrune(tags: readonly string[], nextTypes: readonly ProjectType[]) {
+  if (!nextTypes.length || !tags.length) return null;
+  const nextSet = new Set(nextTypes);
+  const removed = tags.filter((tag) => {
+    const groups = PRESET_TAG_GROUPS.filter((group) => group.tags.includes(tag));
+    return (
+      groups.length > 0 &&
+      groups.every((group) => group.projectTypes.length > 0 && !group.projectTypes.some((type) => nextSet.has(type)))
+    );
+  });
+  if (!removed.length) return null;
+  const names = removed
+    .slice(0, 2)
+    .map((tag) => `「${tag}」`)
+    .join("");
+  const message =
+    removed.length > 2
+      ? `分类已切换，已移除${names}等 ${removed.length} 个不适用的标签。`
+      : `分类已切换，已移除不适用的标签${names}。`;
+  return { removed, message };
+}
 
 export function planTagAddition(tags: readonly string[], values: readonly string[]) {
   const accepted: string[] = [];

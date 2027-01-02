@@ -1,4 +1,4 @@
-import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
+import type { ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -18,7 +18,8 @@ import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { RequestIdBadge } from "./components/ui/error-state";
 import { LongcatScrollbar } from "./components/ui/longcat-scrollbar";
-import { ToastViewport, useToastQueue } from "./components/ui/toast";
+import { type ToastInput, ToastViewport, useToastQueue } from "./components/ui/toast";
+import { planTagPrune } from "./features/catalogue/taxonomyFilters";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWorkspace";
@@ -117,7 +118,10 @@ function useDiscoveryPoolById(discovery: HomeResponse["discovery"] | undefined) 
   return { discoveryPoolById, discoveryNow: now };
 }
 
-function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>) {
+function useCatalogueWithTagPrune(
+  rawCatalogue: ReturnType<typeof useCatalogue>,
+  pushToast: (input: ToastInput) => void,
+) {
   const {
     setProjectTypes: rawSetProjectTypes,
     setIncludeContained: rawSetIncludeContained,
@@ -128,18 +132,12 @@ function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>)
 
   const pruneOutOfScopePresetTags = useCallback(
     (nextTypes: readonly ProjectType[]) => {
-      if (nextTypes.length === 0 || tags.length === 0) return;
-      const nextSet = new Set(nextTypes);
-      for (const tag of tags) {
-        const matchingGroups = PRESET_TAG_GROUPS.filter((group) => group.tags.includes(tag));
-        if (matchingGroups.length === 0) continue;
-        const allowed = matchingGroups.some(
-          (group) => group.projectTypes.length === 0 || group.projectTypes.some((type) => nextSet.has(type)),
-        );
-        if (!allowed) removeTag(tag);
-      }
+      const plan = planTagPrune(tags, nextTypes);
+      if (!plan) return;
+      for (const tag of plan.removed) removeTag(tag);
+      pushToast({ message: plan.message, durationMs: 3000, dedupeKey: "catalogue-tag-prune" });
     },
-    [tags, removeTag],
+    [tags, removeTag, pushToast],
   );
 
   const setProjectTypes = useCallback(
@@ -681,7 +679,7 @@ function WorkshopApp() {
   const agentTools = useAgentToolControls(me, view, setView);
   const enabled = view === "browse" && !isBanned;
   const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
-  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
+  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }), pushToast);
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const host = useHostConnection({
     embedded,
@@ -1057,7 +1055,7 @@ function WorkshopApp() {
       />
 
       <LongcatScrollbar />
-      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} avoidMobileFooter={isMobile && sidebarOpen} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />
     </div>

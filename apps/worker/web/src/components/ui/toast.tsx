@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { AlertCircle, AlertTriangle, Check, Info, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -149,9 +150,11 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
 export function ToastViewport({
   toasts,
   onDismiss,
+  avoidMobileFooter,
 }: {
   toasts: readonly ToastItem[];
   onDismiss: (id: string) => void;
+  avoidMobileFooter: boolean;
 }) {
   if (toasts.length === 0 || typeof document === "undefined") return null;
 
@@ -159,7 +162,10 @@ export function ToastViewport({
     <section
       aria-label="通知"
       data-workshop-floating-layer=""
-      className="pointer-events-none fixed inset-x-[max(12px,env(safe-area-inset-left))] bottom-[calc(max(16px,calc(env(safe-area-inset-bottom)+12px))_+_var(--author-toast-offset,0px))] z-[130] flex flex-col-reverse gap-2 min-[769px]:bottom-auto min-[769px]:left-auto min-[769px]:right-[max(calc(16px_+_var(--longcat-viewport-gutter,0px)),env(safe-area-inset-right))] min-[769px]:top-[calc(var(--header-height,72px)+12px)] min-[769px]:w-[min(380px,calc(100vw_-_32px_-_var(--longcat-viewport-gutter,0px)))] min-[769px]:flex-col"
+      className={clsx(
+        "pointer-events-none fixed inset-x-[max(12px,env(safe-area-inset-left))] bottom-[calc(max(16px,calc(env(safe-area-inset-bottom)+12px))_+_var(--author-toast-offset,0px))] z-[130] flex flex-col-reverse gap-2 min-[769px]:bottom-auto min-[769px]:left-auto min-[769px]:right-[max(calc(16px_+_var(--longcat-viewport-gutter,0px)),env(safe-area-inset-right))] min-[769px]:top-[calc(var(--header-height,72px)+12px)] min-[769px]:w-[min(380px,calc(100vw_-_32px_-_var(--longcat-viewport-gutter,0px)))] min-[769px]:flex-col",
+        avoidMobileFooter && "max-[769px]:mb-16",
+      )}
     >
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={onDismiss} />

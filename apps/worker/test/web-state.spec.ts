@@ -1,6 +1,11 @@
 import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
-import { emptyTaxonomy, planTagAddition, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
+import {
+  emptyTaxonomy,
+  planTagAddition,
+  planTagPrune,
+  taxonomyFilters,
+} from "../web/src/features/catalogue/taxonomyFilters";
 import {
   initialRegexView,
   matchingRegexFiles,
@@ -10,6 +15,16 @@ import {
 import { closedEditor, collectionEditor, hasCollectionEdits } from "../web/src/features/projects/collectionEditor";
 import { countProjects } from "../web/src/features/projects/projectList";
 import { refreshedProjects, verifyProjectWrite } from "../web/src/features/projects/projectRefresh";
+
+it("summarizes only presets that lose their last applicable category", () => {
+  const tags = ["人类", "时钟塔学院", "自拟标签", "卑女", "教师"];
+  expect(planTagPrune(tags, [])).toBeNull();
+  expect(planTagPrune(tags, ["世界与事件", "角色"])).toBeNull();
+  const plan = planTagPrune(tags, ["世界与事件"]);
+  expect(plan?.removed).toEqual(["人类", "卑女", "教师"]);
+  expect(plan?.message).toMatch(/人类.*卑女.*3/);
+  expect(plan?.message).not.toContain("教师");
+});
 
 it("deduplicates a pasted tag list before applying the limit and frees a slot on removal", () => {
   const tags = Array.from({ length: MAX_SELECTED_TAGS }, (_, index) => String(index));
