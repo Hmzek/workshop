@@ -109,6 +109,10 @@ export function WorkshopMigrationGuideDialogContent({
                 扩展」三分类，装完可在角色卡「主页 → DLC 管理」正常开关。
               </p>
               <p>
+                <strong>角色管理器：</strong>同一本世界书里，各个工坊作品分开识别。整包没有 <code>[角色页]</code>
+                时沿用旧规则；只要有一条带标记，这个包就只展示标记过的角色。旧作品无需重装。
+              </p>
+              <p>
                 <strong>「开局设定」暂不可在 v4.3 安装：</strong>v4.3
                 本体尚未支持新版开局设定包，客户端会主动拦截提示；待 v4.4 发布后即可安装。
               </p>
@@ -191,8 +195,8 @@ export function WorkshopMigrationGuideDialogContent({
             <summary className={FAQ_SUMMARY_CLASS}>2. 请逐个核对作品分类</summary>
             <div className={FAQ_ANSWER_CLASS}>
               <p>
-                <strong>迁入作品的分类由 AI 初步整理</strong>，可能不准确。请在「我的项目」逐个点开作品，到「编辑项目 →
-                作品资料」核对「主要分类」和「包含的其他类型」。拿不准时可点「查看六大分类边界说明」。
+                <strong>迁入作品的分类由 AI 初步整理</strong>
+                ，可能不准确。请在「我的项目」逐个点开作品，到「分类与标签」核对「主要分类」和「包含的其他类型」。拿不准时可点「查看六大分类边界说明」。
               </p>
               <p>
                 <strong>分类正确，无需重投。</strong>
@@ -206,6 +210,23 @@ export function WorkshopMigrationGuideDialogContent({
             </div>
           </details>
 
+          <details className={FAQ_ITEM_CLASS} open>
+            <summary className={FAQ_SUMMARY_CLASS}>3. 旧作品要补标「角色页」吗？</summary>
+            <div className={FAQ_ANSWER_CLASS}>
+              <p>
+                <strong>不用专门重投。</strong>
+                整包都没标时，角色管理器沿用旧规则。下次更新时，可在「世界书」的条目明细中勾选「角色页」，每个角色只选一个主条目。
+              </p>
+              <p>
+                <strong>一旦开始标，就把这个包里要展示的角色标全。</strong>
+                例如，作品里有艾琳、莉亚和专属剧情，只勾艾琳就只展示艾琳。要展示两人，勾选艾琳和莉亚，剧情不用勾。
+              </p>
+              <p>
+                任何分类都能标。标题里已有的 <code>[角色页]</code> 放在哪儿都能识别，不用挪动。
+              </p>
+            </div>
+          </details>
+
           <div className={GUIDE_CALLOUT_CLASS}>
             <p>
               工坊会为部分缺少 Token 标注的旧作一次性补充「AI
@@ -213,7 +234,7 @@ export function WorkshopMigrationGuideDialogContent({
               下次更新时可自行填写实测值，无需为此专门重投。
             </p>
             变量声明也可等下次更新时核对。若迁入文件缺失，请保留原文件并联系维护者，不要删除项目。常规投稿说明已收录在「帮助
-            → 作者指南」，也可在作品资料中查看。
+            → 作者指南」，也可在「基本资料」里展开「作者投稿指南与实用小贴士」。
           </div>
         </div>
       )}

@@ -193,6 +193,8 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 
 文件上传需正数 `Content-Length`。worldbook、regex 和 start 接受 `application/json` 或 `text/plain`，上限 10 MiB，服务端验证内容（其中 `worldbook` 按项目主分类与标题将条目名规范化为 `[工坊][DLC][类别][组名]` 格式，`start` 严格校验 `destiny-start-content` schemaVersion 1 结构并规范化外层 `id` 与 `[工坊]` 包名）；cover 和 gallery 均接受 PNG、JPEG、WebP，上限 1 MiB，且实际图片格式必须匹配声明 MIME、尺寸上限 4096×4096（gallery 的 slot 为 0 或 1；公开画廊副本撤回未完成时上传或删除返回 409 `conflict`）。字节超限（及 cover 尺寸超限）返回 413，gallery 格式／尺寸／slot 校验失败返回 400，MIME 不支持返回 415。请求体直接为文件，不是 multipart。
 
+世界书的[角色页标记](../guides/using-workshop.md#为角色管理器标记角色页)直接写在条目标题中，例如 `"comment": "[DLC][角色][北境][角色页]艾琳"`。服务端不根据项目分类自动添加该标记，也不需要单独的请求字段。
+
 示例：已登录且有写入权限，使用一个合法 worldbook JSON 文件，依次读取版本、上传并提交；每次变更后使用返回的新版本：
 
 ```sh

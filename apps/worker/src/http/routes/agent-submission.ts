@@ -28,8 +28,8 @@ import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { DataEnv, Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
-export const AGENT_SUBMISSION_SKILL_VERSION = "2027-01-02.2";
-const AGENT_SUBMISSION_UPDATED_AT = "2027-01-02T21:36:00.000Z";
+export const AGENT_SUBMISSION_SKILL_VERSION = "2027-01-02.3";
+const AGENT_SUBMISSION_UPDATED_AT = "2027-01-02T15:20:00.000Z";
 
 const CARD_COMPATIBILITY = {
   cardName: "命定之诗与黄昏之歌",
@@ -105,7 +105,7 @@ const AGENT_REFERENCES: readonly AgentReferenceDefinition[] = [
     topics: ["character", "char-info", "artwork", "gallery"],
     whenToRead: "制作角色 DLC（地点+场景双键绿灯激活）或接入 char_info v2 立绘/画廊托管块前必读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
-    updatedAt: "2026-12-20",
+    updatedAt: "2027-01-02",
     content: refCharacterAndArtwork,
   },
   {
