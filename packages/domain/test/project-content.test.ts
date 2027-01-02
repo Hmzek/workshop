@@ -40,10 +40,14 @@ describe("project taxonomy vocabulary", () => {
     expect(PROJECT_TYPES).toEqual(["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]);
     expect(presetTagGroup("人类")).toBe("种族");
     expect(presetTagGroup("精灵/半精灵")).toBe("种族");
+    expect(presetTagGroup("1011")).toBe("外貌特征");
+    expect(presetTagGroup("扶她")).toBe("外貌特征");
+    expect(presetTagGroup("教师")).toBe("职业/身份");
+    expect(presetTagGroup("修女")).toBe("职业/身份");
     expect(presetTagGroup("职业与流派")).toBe("内容类型");
     expect(presetTagGroup("开局剧本")).toBe("开局要素");
     expect(presetTagGroup("初始伙伴")).toBe("开局要素");
-    for (const tag of ["合集", "cbz", "hnh", "1011", "尺度", "toString", "__proto__", "自定义"]) {
+    for (const tag of ["合集", "cbz", "hnh", "其他种族", "尺度", "toString", "__proto__", "自定义"]) {
       expect(presetTagGroup(tag)).toBeNull();
     }
     expect(new Set(PRESET_TAG_GROUPS.flatMap((group) => group.tags)).size).toBe(
@@ -53,8 +57,14 @@ describe("project taxonomy vocabulary", () => {
 
   it("orders selected-category groups before common groups and retains every other group", () => {
     const groups = orderedPresetTagGroups(["角色", "玩法机制"]);
-    expect(groups.slice(0, 4).map((group) => group.name)).toEqual(["种族", "个性", "外貌特征", "玩法方向"]);
-    expect(groups.slice(4, 6).map((group) => group.name)).toEqual(["组织", "势力"]);
+    expect(groups.slice(0, 5).map((group) => group.name)).toEqual([
+      "种族",
+      "个性",
+      "外貌特征",
+      "职业/身份",
+      "玩法方向",
+    ]);
+    expect(groups.slice(5, 7).map((group) => group.name)).toEqual(["组织", "势力"]);
     expect(groups).toHaveLength(PRESET_TAG_GROUPS.length);
     expect(new Set(groups)).toEqual(new Set(PRESET_TAG_GROUPS));
     expect(
