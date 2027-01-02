@@ -1,4 +1,4 @@
-import type { ProjectType } from "@workshop/domain";
+import { hasSameGroupTags, type ProjectType } from "@workshop/domain";
 import { type Dispatch, type SetStateAction, useEffect, useReducer, useState } from "react";
 import { DEFAULT_CATALOGUE_SORT } from "../../api";
 import { emptyTaxonomy, type TaxonomyFilters, taxonomyFilters } from "./taxonomyFilters";
@@ -20,6 +20,8 @@ export interface CatalogueFilters extends TaxonomyFilters {
   layout: "cards" | "list";
   compact: boolean;
   hasFilters: boolean;
+  strictTagsActive: boolean;
+  setStrictTags: (value: boolean) => void;
   setProjectTypes: (values: readonly ProjectType[]) => void;
   setIncludeContained: (value: boolean) => void;
   addTags: (values: readonly string[]) => void;
@@ -99,6 +101,8 @@ export function useCatalogueFilters(): CatalogueFilters {
     search,
     sort,
     ...taxonomy,
+    strictTagsActive: taxonomy.strictTags && hasSameGroupTags(taxonomy.tags),
+    setStrictTags: (value: boolean) => dispatch({ type: "strictTags", value }),
     setProjectTypes: (values: readonly ProjectType[]) => dispatch({ type: "primary", values }),
     setIncludeContained: (value: boolean) => dispatch({ type: "contained", value }),
     addTags: (values: readonly string[]) => dispatch({ type: "addTags", values }),

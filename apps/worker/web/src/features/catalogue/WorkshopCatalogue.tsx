@@ -279,6 +279,8 @@ export function WorkshopCatalogue({
     collection,
     setCollection,
     tags,
+    strictTagsActive,
+    setStrictTags,
     removeTag,
     tagLimitMessage,
     clearFilters,
@@ -505,6 +507,12 @@ export function WorkshopCatalogue({
               <X aria-hidden="true" />
             </button>
           ) : null}
+          {strictTagsActive ? (
+            <button type="button" className={ACTIVE_FILTER_CHIP_CLASS} onClick={() => setStrictTags(false)}>
+              严格匹配
+              <X aria-hidden="true" />
+            </button>
+          ) : null}
           {tags.map((tag) => (
             <button
               key={tag}
@@ -678,10 +686,17 @@ export function WorkshopCatalogue({
         <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted">
           <p className="m-0 text-base text-ink">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
           <p className="mb-2 mt-0 text-sm text-dim">
-            {hasFilters
-              ? "试试减少筛选条件，或清除后重新浏览。"
-              : "稍后再来看看，或者从 SillyTavern 内打开工坊安装项目。"}
+            {strictTagsActive
+              ? "当前要求同时包含所有已选标签，试试放宽匹配条件。"
+              : hasFilters
+                ? "试试减少筛选条件，或清除后重新浏览。"
+                : "稍后再来看看，或者从 SillyTavern 内打开工坊安装项目。"}
           </p>
+          {strictTagsActive ? (
+            <Button type="button" onClick={() => setStrictTags(false)}>
+              关闭严格匹配
+            </Button>
+          ) : null}
           {hasFilters ? (
             <Button type="button" variant="secondary" onClick={clearFilters}>
               清除筛选

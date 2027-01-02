@@ -320,6 +320,8 @@ function cursorScope(query: ProjectListQuery): Promise<string> {
       query.collectionId ?? null,
       query.tag,
       query.search ?? null,
+      // Preserve existing cursors when the tag predicate hasn't changed.
+      ...(query.strictTags ? ["strictTags"] : []),
     ]),
   );
 }
@@ -685,7 +687,7 @@ export async function listPublishedProjects(
   const period = query.period ?? DEFAULT_PROJECT_PERIOD;
   const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
   const search = query.search ? searchSource(query.search) : null;
-  const tagGroupList = groupTags(query.tag);
+  const tagGroupList = query.strictTags ? query.tag.map((tag) => [tag]) : groupTags(query.tag);
   const source = buildCatalogSource(query, search, tagGroupList);
   const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
   const counterKeys = catalogCounterKeys(query);

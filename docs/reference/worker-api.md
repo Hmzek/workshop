@@ -55,7 +55,8 @@
 - 可以重复传入 `projectType`。默认 `includeContained=false`，只匹配项目主分类（所选主类之间为 OR，前端目录默认单选）；设为 `true` 时在主分类与 `includedTypes` 的并集中对所有已选分类执行 AND 匹配（用于筛选同时满足多个主要分类的项目）。
 - 可以传入 `authorId` 或 `collectionId`（可与分类、标签、搜索、排序组合使用），分别将目录限定为指定作者的公开已发布作品或指定合集内的公开已发布作品。
 - 可以重复传入 `tag`。按上述输入规则规范化并去重后，预设词和自定义词合计最多 12 个；第 13 个重复词不增加名额，第 13 个唯一词返回 400。
-- 同一预设组内为 OR、不同预设组之间为 AND；每个自定义词各自为 AND。手输词只要命中预设词表，也按其预设组处理，不按输入来源变成自定义词。例如 `tag=人类&tag=精灵/半精灵&tag=温柔&tag=旅程甲` 表示“人类或精灵/半精灵”，且“温柔”，且“旅程甲”。
+- 默认同一预设组内为 OR，不同预设组之间为 AND，每个自定义词都须匹配。手输的预设词也按所属组处理。
+- `strictTags` 可取 `true` 或 `false`，默认 `false`。设为 `true` 时须包含所有选中的标签，包括同组预设词。仅当同一预设组内选了多个不同标签时，切换模式才需要从第一页重查，跨模式使用旧 cursor 返回 400。
 - 主类集合按枚举顺序、标签集合按规范化后的去重排序生成统一查询身份；参数重排、重复以及显式 `includeContained=false` 不改变其语义。目录查询、cursor scope 和[公开缓存身份](cache-design.md#目录筛选的规范化缓存身份)使用相同的规范化筛选值。
 - 同一筛选集合的重排或重复可以继续使用原 cursor。改变主类集合、`includeContained`、标签、作者、合集、搜索、排序或有效统计周期后，旧 cursor 返回 400，应从第一页重新查询。
 - `total` 是该次遍历首页的匹配总数，后续页沿用此值；重新从首页查询才重新计数。翻页仍按当前公开资格、筛选和排序读取作品；`total` 不保证期间无上下架或重排。以 `nextCursor` 是否为空判断是否还有下一页，不从 `total` 推断。缺少总数的无效 cursor 返回 400，应从首页刷新。
@@ -70,7 +71,7 @@
 | --- | --- |
 | GET `/health` | 服务版本和 DB、R2、ASSETS 绑定是否存在；不是依赖连通性检查。 |
 | GET `/home` | 返回 `site`、`discovery`、`projects` 三段；发现栏读取 `discovery.data`。每段为 `{ok:true,data}` 或 `{ok:false,error}`（存储配额超限时 `error.code` 为 `quota_exceeded`）。全部成功为公开 200；部分失败为 no-store 200；全部失败时若任一段因 `quota_exceeded` 失败则返回 no-store 503 `quota_exceeded`，否则为 no-store 500。`sort` 只影响 `projects` 段：省略或 `published` 等价于无筛选的 `/projects`；工坊首页使用 `updated`，等价于 `/projects?sort=updated`。 |
-| GET `/projects` | `limit` 1–50 默认 25；`cursor`、`sort`、`period`、可重复的 `projectType`、`includeContained`、`onlyRecommended`、`authorId`、`collectionId`、可重复的 `tag`、`search`；组合语义和 12 词上限见[目录筛选与游标](#目录筛选与游标)。每项摘要含 `editorialRecommended` 及 `counts.recommendations`（近 90 天当前发布版非作者非空推荐数）。非法查询或 cursor 400。 |
+| GET `/projects` | `limit` 1–50 默认 25；`cursor`、`sort`、`period`、可重复的 `projectType`、`includeContained`、`onlyRecommended`、`strictTags`、`authorId`、`collectionId`、可重复的 `tag`、`search`；组合语义和 12 词上限见[目录筛选与游标](#目录筛选与游标)。每项摘要含 `editorialRecommended` 及 `counts.recommendations`（近 90 天当前发布版非作者非空推荐数）。非法查询或 cursor 400。 |
 | GET `/collections/:id` | 公开合集摘要（含作者、公开已发布项目数量与更新时间，见 `collectionSummarySchema`）；无公开已发布项目或不存在时返回 404。 |
 | GET `/authors/:id` | 作者公开主页摘要（作者资料、公开已发布项目数及名下包含至少 1 个公开已发布项目的公开合集列表）；作者不存在或无公开已发布作品时返回 404。 |
 | GET `/projects/batch` | 唯一 `ids` 参数为逗号分隔的 1–50 个 ID，trim、去重并按字典序排列；响应 `{items,missingIds}`，隐藏或不存在的项目只列入 missingIds。空项、重复参数或未知非 tracking 参数为 400。作者标注和 AI 估算可包含逐条数据，两者每批合计最多 512 KiB。超出预算的作品只返回总量，另附 `tokenEntriesOmitted: true`。 |

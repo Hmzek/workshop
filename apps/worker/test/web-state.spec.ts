@@ -31,11 +31,14 @@ it("keeps rejected tags in order while valid, unique tags fill the remaining slo
   expect(taxonomyFilters(emptyTaxonomy, { type: "addTags", values: [long, "a\tb"] }).tags).toEqual([]);
 });
 
-it("clears only tags and their warning while keeping the selected project types", () => {
-  const state = taxonomyFilters(emptyTaxonomy, { type: "contained", value: true });
+it("retains strict matching across category changes and tag clearing until all filters are reset", () => {
+  const strict = taxonomyFilters(emptyTaxonomy, { type: "strictTags", value: true });
+  const state = taxonomyFilters(strict, { type: "contained", value: true });
   const types = taxonomyFilters(state, { type: "primary", values: ["角色", "开局设定"] });
   const full = taxonomyFilters(types, { type: "addTags", values: Array.from({ length: 13 }, (_, i) => String(i)) });
   expect(taxonomyFilters(full, { type: "clearTags" })).toEqual(types);
+  expect(types.strictTags).toBe(true);
+  expect(taxonomyFilters(full, { type: "clear" }).strictTags).toBe(false);
 });
 
 it("protects a reordered collection through conflict recovery until the author accepts the latest copy", () => {

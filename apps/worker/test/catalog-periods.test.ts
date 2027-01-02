@@ -137,6 +137,23 @@ describe("catalog net windows on real D1", () => {
     expect(combined.items.map((item) => item.id)).toEqual(["human"]);
   });
 
+  it("requires every tag in strict mode and isolates its pagination from grouped results", async () => {
+    for (const id of ["a", "b"]) await project(id, "角色", '["教师","修女","人类","自定义"]');
+    await project("c", "角色", '["教师","人类","自定义"]');
+    await project("d", "角色", '["教师","修女","人类"]');
+    const url = "https://workshop.test/api/v1/projects?limit=1&tag=教师&tag=修女&tag=人类&tag=自定义";
+    const strict = `${url}&strictTags=true`;
+    const first = projectListResponseSchema.parse(await (await SELF.fetch(strict)).json());
+    expect(first).toMatchObject({ total: 2, items: [{ id: "b" }] });
+    const next = `&cursor=${encodeURIComponent(first.nextCursor!)}`;
+    expect((await SELF.fetch(url + next)).status).toBe(400);
+    expect(await (await SELF.fetch(strict + next)).json()).toMatchObject({
+      total: 2,
+      items: [{ id: "a" }],
+      nextCursor: null,
+    });
+  });
+
   it("keeps cursor scope stable for equivalent repeated selections and rejects a thirteenth unique tag", async () => {
     for (const id of ["a", "b", "c"]) await project(id, "角色", '["人类","战士"]');
     const query = projectListQuerySchema.parse({ limit: 1, projectType: ["玩法机制", "角色"], tag: ["战士", "人类"] });
@@ -147,6 +164,7 @@ describe("catalog net windows on real D1", () => {
       cursor: first.nextCursor!,
       projectType: ["角色", "玩法机制", "角色"],
       tag: ["人类", "战士", "人类"],
+      strictTags: true,
     });
     expect(await isValidProjectListCursor(equivalent)).toBe(true);
     expect((await listPublishedProjects(bindings.DB, equivalent)).items.map((item) => item.id)).toEqual(["b"]);

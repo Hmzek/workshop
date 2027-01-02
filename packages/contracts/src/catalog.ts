@@ -2,6 +2,7 @@ import {
   DISALLOWED_TAG_CHARACTERS,
   DISALLOWED_VARIABLE_PATH_CHARACTERS,
   hasInvalidVariableWildcard,
+  hasSameGroupTags,
   MAX_AUTHOR_TOKEN_ENTRIES,
   MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
   MAX_AUTHOR_TOKEN_ESTIMATE,
@@ -526,7 +527,11 @@ export const projectGalleryResponseSchema = z.object({
 
 export type ProjectGalleryResponse = z.infer<typeof projectGalleryResponseSchema>;
 
-export const projectListQuerySchema = z.object({
+const catalogFlag = z
+  .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
+  .default(false);
+
+const projectListQueryFields = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(25),
   cursor: z.string().max(2048).optional(),
   sort: projectSortSchema.default("published"),
@@ -540,12 +545,9 @@ export const projectListQuerySchema = z.object({
       const values = value === undefined ? [] : Array.isArray(value) ? value : [value];
       return PROJECT_TYPES.filter((type) => values.includes(type));
     }),
-  includeContained: z
-    .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
-    .default(false),
-  onlyRecommended: z
-    .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
-    .default(false),
+  includeContained: catalogFlag,
+  onlyRecommended: catalogFlag,
+  strictTags: catalogFlag,
   authorId: z.string().trim().min(1).max(64).optional(),
   collectionId: z.string().trim().min(1).max(80).optional(),
   tag: z
@@ -555,6 +557,11 @@ export const projectListQuerySchema = z.object({
     .pipe(z.array(z.string()).max(MAX_SELECTED_TAGS)),
   search: projectTitleInputSchema.refine((value) => !value.includes("\u0000"), "搜索词包含无效字符").optional(),
 });
+
+export const projectListQuerySchema = projectListQueryFields.transform((query) => ({
+  ...query,
+  strictTags: query.strictTags && hasSameGroupTags(query.tag),
+}));
 
 export type ProjectListQuery = z.infer<typeof projectListQuerySchema>;
 

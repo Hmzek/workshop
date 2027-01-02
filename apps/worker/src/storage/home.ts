@@ -130,6 +130,7 @@ export async function getHome(
         tag: [],
         includeContained: false,
         onlyRecommended: false,
+        strictTags: false,
       },
       origins?.PUBLIC_ASSETS_BASE_URL,
     ),

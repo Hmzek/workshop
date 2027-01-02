@@ -287,6 +287,7 @@ export const api = {
       limit?: number;
       projectTypes?: readonly ProjectType[];
       includeContained?: boolean;
+      strictTags?: boolean;
       onlyRecommended?: boolean;
       authorId?: string;
       collectionId?: string;
@@ -311,6 +312,7 @@ export const api = {
       if (params.projectTypes?.includes(type)) query.append("projectType", type);
     }
     if (params.includeContained) query.set("includeContained", "true");
+    if (params.strictTags) query.set("strictTags", "true");
     if (params.onlyRecommended) query.set("onlyRecommended", "true");
     if (params.authorId?.trim()) query.set("authorId", params.authorId.trim());
     if (params.collectionId?.trim()) query.set("collectionId", params.collectionId.trim());

@@ -123,7 +123,7 @@ describe("Cache API read behavior", () => {
     const cached = await read(first);
     expect(await cached.json()).toMatchObject({ items: [{ title: "Taxonomy original" }], total: 1 });
     await publishTitle("Taxonomy changed", "角色", ["玩法机制"], ["人类", "战士"]);
-    const hit = await read(equivalent);
+    const hit = await read(`${equivalent}&strictTags=true`);
     expect(await hit.json()).toMatchObject({ items: [{ title: "Taxonomy original" }], total: 1 });
     expect(
       await (
@@ -138,6 +138,13 @@ describe("Cache API read behavior", () => {
     expect(
       await (await read(`/api/v1/projects?${new URLSearchParams({ projectType: "玩法机制" })}`)).json(),
     ).toMatchObject({ total: 0 });
+  });
+
+  it("separates strict and grouped cache entries only when tags share a preset group", async () => {
+    await publishTitle("Teacher", "角色", [], ["教师"]);
+    const url = "/api/v1/projects?tag=教师&tag=修女";
+    expect(await (await read(url)).json()).toMatchObject({ total: 1 });
+    expect(await (await read(`${url}&strictTags=true`)).json()).toMatchObject({ total: 0 });
   });
 
   it("shares complete GET representations with HEAD in both directions", async () => {

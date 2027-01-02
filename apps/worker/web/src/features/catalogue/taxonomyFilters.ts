@@ -9,6 +9,7 @@ import {
 export type TaxonomyFilters = {
   projectTypes: ProjectType[];
   includeContained: boolean;
+  strictTags: boolean;
   tags: string[];
   tagLimitMessage: string | null;
 };
@@ -16,6 +17,7 @@ export type TaxonomyFilters = {
 type TaxonomyAction =
   | { type: "primary"; values: readonly ProjectType[] }
   | { type: "contained"; value: boolean }
+  | { type: "strictTags"; value: boolean }
   | { type: "addTags"; values: readonly string[] }
   | { type: "toggleTag"; value: string }
   | { type: "removeTag"; value: string }
@@ -25,6 +27,7 @@ type TaxonomyAction =
 export const emptyTaxonomy: TaxonomyFilters = {
   projectTypes: [],
   includeContained: false,
+  strictTags: false,
   tags: [],
   tagLimitMessage: null,
 };
@@ -55,6 +58,7 @@ export function planTagAddition(tags: readonly string[], values: readonly string
 
 export function taxonomyFilters(state: TaxonomyFilters, action: TaxonomyAction): TaxonomyFilters {
   if (action.type === "clear") return emptyTaxonomy;
+  if (action.type === "strictTags") return { ...state, strictTags: action.value };
   if (action.type === "clearTags") return { ...state, tags: [], tagLimitMessage: null };
   if (action.type === "primary") {
     const normalized = PROJECT_TYPES.filter((type) => action.values.includes(type));

@@ -44,6 +44,7 @@ export interface CatalogueState extends CatalogueFilters {
   projects: ProjectSummary[];
   updateCounts: (id: string, counts: Pick<ProjectSummary["counts"], "likes" | "subscriptions">) => void;
   setListRetry: Dispatch<SetStateAction<number>>;
+  flushFilters: () => void;
   loadMore: () => void;
   nextCursor: string | null;
   toolbarRef: RefObject<HTMLDivElement | null>;
@@ -62,6 +63,7 @@ function buildProjectRequest(filters: CatalogueFilters, period: ProjectPeriod, c
     authorId: filters.author?.id,
     collectionId: filters.collection?.id,
     tags: filters.tags,
+    strictTags: filters.strictTagsActive,
     cursor,
   };
 }
@@ -101,7 +103,7 @@ export function useCatalogue({
   const filters = useCatalogueFilters();
   const { search, sort, projectTypes, includeContained, author, collection, tags } = filters;
   const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
-  const queryKey = JSON.stringify([
+  const nonTagKey = JSON.stringify([
     search.trim(),
     sort,
     effectivePeriod,
@@ -109,8 +111,8 @@ export function useCatalogue({
     includeContained,
     author?.id,
     collection?.id,
-    tags,
   ]);
+  const queryKey = JSON.stringify([nonTagKey, [...tags].sort(), filters.strictTagsActive]);
   const initialHome =
     !search.trim() &&
     sort === DEFAULT_CATALOGUE_SORT &&
@@ -134,6 +136,7 @@ export function useCatalogue({
     loadMoreError,
     listError,
     loadedQuery,
+    flushFilters,
     loadMore,
     toolbarRef,
     gridRef,
@@ -145,6 +148,7 @@ export function useCatalogue({
     initialHome,
     listRetry,
     refresh,
+    nonTagKey,
     queryKey,
     filters,
     effectivePeriod,
@@ -181,6 +185,7 @@ export function useCatalogue({
     projects,
     updateCounts,
     setListRetry,
+    flushFilters,
     loadMore,
     nextCursor,
     toolbarRef,
@@ -196,6 +201,7 @@ function useCatalogueProjects({
   initialHome,
   listRetry,
   refresh,
+  nonTagKey,
   queryKey,
   filters,
   effectivePeriod,
@@ -205,6 +211,7 @@ function useCatalogueProjects({
   initialHome: HomeLoadState | null;
   listRetry: number;
   refresh: PublicRefresh;
+  nonTagKey: string;
   queryKey: string;
   filters: CatalogueFilters;
   effectivePeriod: ProjectPeriod;
@@ -221,6 +228,8 @@ function useCatalogueProjects({
   const [listError, setListError] = useState<UserFacingError | null>(null);
   const loadedQuery = settled?.firstPage ? settled.queryKey : "";
   const generationRef = useRef(0);
+  const lastQuery = useRef({ nonTagKey, queryKey });
+  const pendingRead = useRef<(() => void) | null>(null);
   const getSettled = useEffectEvent(() => settled);
   const loadingMoreRef = useRef(false);
   const hasMorePagesRef = useRef(false);
@@ -265,9 +274,12 @@ function useCatalogueProjects({
   useEffect(() => {
     if (!enabled) return;
     const generation = ++generationRef.current;
+    const onlyTagsChanged = lastQuery.current.nonTagKey === nonTagKey && lastQuery.current.queryKey !== queryKey;
+    lastQuery.current = { nonTagKey, queryKey };
     let timer: ReturnType<typeof setTimeout> | undefined;
     function cancel() {
       generationRef.current += 1;
+      pendingRead.current = null;
       clearTimeout(timer);
     }
     if (loadingMoreRef.current) {
@@ -298,12 +310,15 @@ function useCatalogueProjects({
       return cancel;
     }
     initialHomeAvailable.current = false;
-    timer = setTimeout(() => {
+    const params = buildProjectRequest(filtersRef.current, effectivePeriod);
+    const read = () => {
+      clearTimeout(timer);
+      pendingRead.current = null;
       const reportFreshUntil = previous?.refresh === refresh ? undefined : refresh;
       let freshUntil = 0;
       api
         .projects(
-          buildProjectRequest(filtersRef.current, effectivePeriod),
+          params,
           (deadline) => {
             if (generation !== generationRef.current) return;
             freshUntil = deadline;
@@ -320,9 +335,11 @@ function useCatalogueProjects({
           reportListError(setError, setListError, formatUserErrorDetail(err));
           setSettled({ ...request, firstPage: sameQuery ? { ...sameQuery } : null });
         });
-    }, 50);
+    };
+    pendingRead.current = read;
+    timer = setTimeout(read, onlyTagsChanged ? 300 : 50);
     return cancel;
-  }, [enabled, effectivePeriod, queryKey, listRetry, refresh, initialHome, setError, accept]);
+  }, [enabled, effectivePeriod, nonTagKey, queryKey, listRetry, refresh, initialHome, setError, accept]);
 
   const loadMore = useCallback(() => {
     if (
@@ -368,6 +385,7 @@ function useCatalogueProjects({
     loadMoreError,
     listError,
     loadedQuery,
+    flushFilters: () => pendingRead.current?.(),
     loadMore,
     toolbarRef,
     gridRef,

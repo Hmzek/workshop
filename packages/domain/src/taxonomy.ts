@@ -174,6 +174,17 @@ export function presetTagGroup(tag: string): string | null {
   return hasOwn(presetGroupsByTag, tag) ? presetGroupsByTag[tag]! : null;
 }
 
+export function hasSameGroupTags(tags: readonly string[]): boolean {
+  const groups = new Set<string>();
+  for (const tag of new Set(tags)) {
+    const group = presetTagGroup(tag);
+    if (group === null) continue;
+    if (groups.has(group)) return true;
+    groups.add(group);
+  }
+  return false;
+}
+
 export function orderedPresetTagGroups(projectTypes: readonly ProjectType[]): PresetTagGroup[] {
   const selected = new Set(projectTypes);
   const priority = (group: PresetTagGroup) =>

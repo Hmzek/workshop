@@ -108,6 +108,11 @@ describe("catalogue cache identity", () => {
   });
 
   it("does not admit duplicate scalar parameters or more than twelve unique tags", () => {
+    for (const flags of ["strictTags=1", "strictTags=false&strictTags=true"]) {
+      expect(canonicalPublicRequest("GET", new URL(`https://workshop.test/api/v1/projects?${flags}`)).kind).toBe(
+        "invalid",
+      );
+    }
     expect(
       canonicalPublicRequest(
         "GET",

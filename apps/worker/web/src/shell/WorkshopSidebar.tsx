@@ -76,6 +76,9 @@ export function WorkshopSidebar({
   installedUpdateCount,
   subscriptionUpdateCount,
   tags,
+  strictTags,
+  setStrictTags,
+  flushFilters,
   tagLimitMessage,
   author,
   collection,
@@ -110,6 +113,9 @@ export function WorkshopSidebar({
   installedUpdateCount: number | null;
   subscriptionUpdateCount: number;
   tags: CatalogueState["tags"];
+  strictTags: CatalogueState["strictTags"];
+  setStrictTags: CatalogueState["setStrictTags"];
+  flushFilters: CatalogueState["flushFilters"];
   tagLimitMessage: CatalogueState["tagLimitMessage"];
   author: CatalogueState["author"];
   collection: CatalogueState["collection"];
@@ -302,7 +308,7 @@ export function WorkshopSidebar({
             <span id="sidebar-filter-title" className="m-0 block text-compact font-medium text-[#b4bccb]">
               目录筛选
             </span>
-            {hasFilters ? (
+            {hasFilters || strictTags ? (
               <button
                 type="button"
                 className="border-0 bg-transparent px-1 py-0.5 text-compact text-accent hover:text-accent-strong hover:underline"
@@ -438,15 +444,35 @@ export function WorkshopSidebar({
                 ? `可添加 ${draft.accepted.length} 个，其余 ${draft.remaining.length} 个将保留在输入框。`
                 : (tagMessage ?? (atTagLimit ? "已达上限，请先移除标签再添加。" : null))}
             </p>
-            <details className="text-xs leading-relaxed text-muted">
-              <summary id="sidebar-tag-rule" className="cursor-pointer text-compact text-accent">
-                同组任选，跨组同时满足
-                <span className="block text-xs text-muted">自定义标签需全部满足。</span>
-              </summary>
-              <p className="mt-1 mb-0">
-                「人类」和「精灵/半精灵」满足其一即可。再选「温柔」，就必须同时具备「温柔」。手动输入的预设标签也按组匹配。
+            <label className="flex cursor-pointer items-center gap-1.75 text-compact text-ink pointer-coarse:min-h-8">
+              <input
+                type="checkbox"
+                checked={strictTags}
+                aria-describedby="sidebar-tag-rule"
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  void setView("browse").then((moved) => {
+                    if (moved) setStrictTags(checked);
+                  });
+                }}
+              />
+              严格匹配全部标签
+            </label>
+            {strictTags ? (
+              <p id="sidebar-tag-rule" className="m-0 text-xs leading-relaxed text-muted">
+                仅显示同时包含所有已选标签的作品。
               </p>
-            </details>
+            ) : (
+              <details className="text-xs leading-relaxed text-muted">
+                <summary id="sidebar-tag-rule" className="cursor-pointer text-compact text-accent">
+                  同组任选，跨组同时满足
+                  <span className="block text-xs text-muted">自定义标签需全部满足。</span>
+                </summary>
+                <p className="mt-1 mb-0">
+                  「人类」和「精灵/半精灵」满足其一即可。再选「温柔」，就必须同时具备「温柔」。手动输入的预设标签也按组匹配。
+                </p>
+              </details>
+            )}
             {tags.length > 0 ? (
               <section className="flex flex-wrap gap-1.25" aria-label="已选筛选标签">
                 {tags.map((value) => (
@@ -546,7 +572,7 @@ export function WorkshopSidebar({
         data-swipe-ignore
         className="flex flex-none items-center gap-2 border-t border-border bg-surface-muted/95 px-4 pt-2.5 pb-[calc(10px_+_env(safe-area-inset-bottom,0px))] backdrop-blur-xs lg:hidden"
       >
-        {hasFilters ? (
+        {hasFilters || strictTags ? (
           <button
             type="button"
             className="min-h-10 flex-none rounded-md border border-border-strong bg-surface px-3.5 text-sm text-muted transition-colors hover:border-accent/45 hover:text-ink"
@@ -561,7 +587,10 @@ export function WorkshopSidebar({
         <button
           type="button"
           className="min-h-10 flex-1 rounded-md border border-accent-strong bg-accent px-3.5 text-sm font-medium text-accent-ink transition-colors hover:bg-accent-strong"
-          onClick={closeMobileDrawer}
+          onClick={() => {
+            flushFilters();
+            closeMobileDrawer();
+          }}
         >
           {mobileConfirmLabel}
         </button>
