@@ -533,6 +533,221 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
     assert.equal(parsed.data.gate, "pass");
   });
 
+  it("pulls a frozen original into a new local workspace, reports edits offline and resumes after a partial save", async () => {
+    const dir = path.join(createTempDir(), "workspace");
+    const draft = {
+      project: {
+        id: "p1",
+        title: "旧作品",
+        author: { id: "u1" },
+        visibility: "public",
+        publishedVersionId: null,
+        entries: { worldbook: 3, regex: 2, start: 0 },
+        coverUrl: null,
+        projectType: "角色",
+      },
+      rowVersion: 7,
+      workingVersionId: "v1",
+      latestSubmission: { versionId: "v1", status: "superseded" },
+      authorTokenEstimate: {
+        schemaVersion: 1,
+        entries: { "object:first": { constant: { min: 1, max: 2 } }, "object:second": { peak: { min: 3, max: 4 } } },
+      },
+    };
+    let original = {
+      entries: {
+        first: { uid: 1, comment: "旧名", content: "a" },
+        second: { uid: 2, comment: "保留", content: "b" },
+        removed: { uid: 4, comment: "删除", content: "d" },
+      },
+    };
+    let regex = [
+      { id: "rx1", scriptName: "规则甲", findRegex: "a", replaceString: "a" },
+      { id: "rx2", scriptName: "规则乙", findRegex: "b", replaceString: "b" },
+    ];
+    let failUpload = true;
+    let failEstimate = true;
+    await withMockServer(
+      (req) => {
+        if (req.method === "GET" && req.url === "/api/v1/me/projects") return { json: { items: [draft] } };
+        if (req.method === "GET" && req.url === "/api/v1/projects/p1/draft")
+          return { json: { ...draft, latestSubmission: { version_id: "v1", status: "superseded" } } };
+        if (req.method === "GET" && req.url.endsWith("/files/worldbook")) return { json: original };
+        if (req.method === "GET" && req.url.endsWith("/files/regex")) return { json: regex };
+        if (req.headers["if-match"] !== String(draft.rowVersion)) return { status: 412 };
+        if (req.method === "POST" && req.url === "/api/v1/projects/p1/versions") {
+          Object.assign(draft.project, JSON.parse(req.body));
+          draft.workingVersionId = "v2";
+          return { status: 201, json: { versionId: "v2", rowVersion: ++draft.rowVersion } };
+        }
+        if (req.method === "PUT" && req.url === "/api/v1/projects/p1/versions/v2/files/worldbook") {
+          if (failUpload) {
+            failUpload = false;
+            return { status: 500 };
+          }
+          original = JSON.parse(req.body);
+          // Simulate the server's recalculated total from retained old annotations.
+          draft.authorTokenEstimate = {
+            schemaVersion: 1,
+            constant: { min: 3, max: 5 },
+            peak: { min: 4, max: 6 },
+            entries: draft.authorTokenEstimate?.entries?.["object:third"]
+              ? { "object:third": draft.authorTokenEstimate.entries["object:third"] }
+              : { "object:second": { peak: { min: 3, max: 4 } } },
+          };
+          return {
+            json: { kind: "worldbook", rowVersion: ++draft.rowVersion, authorTokenEstimate: draft.authorTokenEstimate },
+          };
+        }
+        if (req.method === "PUT" && req.url === "/api/v1/projects/p1/versions/v2/files/regex") {
+          regex = JSON.parse(req.body);
+          return { json: { kind: "regex", rowVersion: ++draft.rowVersion } };
+        }
+        if (req.method === "PATCH" && req.url === "/api/v1/projects/p1") {
+          if (failEstimate) {
+            failEstimate = false;
+            return { status: 500 };
+          }
+          draft.authorTokenEstimate = JSON.parse(req.body).authorTokenEstimate;
+          return { json: { versionId: "v2", rowVersion: ++draft.rowVersion } };
+        }
+        return { status: 500 };
+      },
+      async ({ baseUrl, requests }) => {
+        const env = { WORKSHOP_BASE_URL: baseUrl, WORKSHOP_SUBMISSION_TOKEN: "cw_sub_test" };
+        const run = async (args, overrides = env) => {
+          const result = await runNodeScriptAsync(SUBMIT_SCRIPT, args, overrides);
+          assert.equal(result.ok, true, result.stderr);
+          return JSON.parse(result.stdout).data;
+        };
+        const full = await run(["projects"]);
+        assert.equal(full.items[0].project.id, "p1");
+        const projects = await run(["projects", "--summary"]);
+        assert.equal(projects.items[0].draftState, "fork");
+        assert.equal(projects.items[0].title, "旧作品");
+        await run(["pull", "p1", "--dir", dir, "--only", "metadata,worldbook,regex"]);
+        const metaPath = path.join(dir, "metadata.json");
+        const bookPath = path.join(dir, "worldbook.json");
+        const metadata = JSON.parse(readFileSync(metaPath, "utf8"));
+        const estimate = {
+          schemaVersion: 1,
+          entries: { "object:third": { constant: { min: 10, max: 15 } } },
+        };
+        const localEstimate = {
+          ...estimate,
+          entries: { "object:first": metadata.authorTokenEstimate.entries["object:first"], ...estimate.entries },
+        };
+        writeFileSync(metaPath, JSON.stringify({ ...metadata, summary: "新简介", authorTokenEstimate: localEstimate }));
+        writeFileSync(
+          bookPath,
+          JSON.stringify({
+            entries: {
+              first: { uid: 1, comment: "新名", content: "a" },
+              second: { uid: 2, comment: "保留", content: "b" },
+              third: { uid: 3, comment: "新增", content: "c" },
+            },
+          }),
+        );
+        const regexPath = path.join(dir, "regex.json");
+        const reordered = structuredClone(regex);
+        reordered[1].scriptName = "规则乙新名称";
+        writeFileSync(regexPath, JSON.stringify(reordered));
+        const count = requests.length;
+        const conflictPull = await runNodeScriptAsync(SUBMIT_SCRIPT, ["pull", "p1", "--dir", dir], env);
+        assert.equal(conflictPull.ok, false);
+        assert.equal(JSON.parse(readFileSync(metaPath, "utf8")).summary, "新简介");
+        const diff = await run(["diff", "--dir", dir], { WORKSHOP_BASE_URL: "", WORKSHOP_SUBMISSION_TOKEN: "" });
+        assert.equal(requests.length, count);
+        assert.equal(diff.needsNewVersion, true);
+        const book = diff.changes.find((change) => change.kind === "worldbook");
+        assert.equal(book.modified[0].previousName, "旧名");
+        assert.equal(book.modified[0].name, "新名");
+        assert.equal(book.added[0].id, 3);
+        assert.equal(book.deleted[0].id, 4);
+        const rx = diff.changes.find((change) => change.kind === "regex");
+        assert.deepEqual(rx.added, []);
+        assert.deepEqual(rx.deleted, []);
+        assert.deepEqual(rx.modified, [
+          {
+            id: "rx2",
+            entryKey: "id:rx2",
+            name: "规则乙新名称",
+            previousName: "规则乙",
+            fields: ["scriptName"],
+          },
+        ]);
+        const partial = await runNodeScriptAsync(SUBMIT_SCRIPT, ["save-draft", "--dir", dir], env);
+        assert.equal(partial.ok, false);
+        assert.equal(draft.rowVersion, 8);
+        const estimateFailure = await runNodeScriptAsync(SUBMIT_SCRIPT, ["save-draft", "--dir", dir], env);
+        assert.equal(estimateFailure.ok, false);
+        assert.equal(draft.rowVersion, 10);
+        const saved = await run(["save-draft", "--dir", dir]);
+        assert.deepEqual(saved.saved, ["metadata"]);
+        assert.equal(saved.rowVersion, 11);
+        assert.equal(regex[1].scriptName, "规则乙新名称");
+        assert.deepEqual(draft.authorTokenEstimate, estimate);
+        assert.deepEqual(
+          (await run(["diff", "--dir", dir], { WORKSHOP_BASE_URL: "", WORKSHOP_SUBMISSION_TOKEN: "" })).changes,
+          [],
+        );
+        const writes = requests.filter((req) => req.method !== "GET");
+        assert.deepEqual(
+          writes.map((req) => [req.method, req.headers["if-match"]]),
+          [
+            ["POST", "7"],
+            ["PUT", "8"],
+            ["PUT", "8"],
+            ["PUT", "9"],
+            ["PATCH", "10"],
+            ["PATCH", "10"],
+          ],
+        );
+        assert.deepEqual(JSON.parse(writes[0].body), { summary: "新简介" });
+        assert.deepEqual(JSON.parse(writes[4].body), { authorTokenEstimate: estimate });
+        assert.deepEqual(JSON.parse(writes[5].body), { authorTokenEstimate: estimate });
+
+        // Object key order and renames are meaningful even without changed entry payloads.
+        const { first, second, third } = original.entries;
+        writeFileSync(bookPath, JSON.stringify({ entries: { third, first, second } }));
+        const order = await run(["diff", "--dir", dir]);
+        assert.equal(order.changes[0].orderChanged, true);
+        await run(["save-draft", "--dir", dir]);
+        assert.deepEqual(Object.keys(original.entries), ["third", "first", "second"]);
+        const localNext = JSON.parse(readFileSync(metaPath, "utf8"));
+        localNext.authorTokenEstimate.entries["object:third"].constant = { min: 20, max: 25 };
+        writeFileSync(metaPath, JSON.stringify(localNext));
+        await run(["save-draft", "--dir", dir]);
+        assert.deepEqual(draft.authorTokenEstimate, {
+          schemaVersion: 1,
+          entries: { "object:third": { constant: { min: 20, max: 25 } } },
+        });
+        // Explicit aggregate values are allowed; clearing the estimate is also an explicit intent.
+        localNext.authorTokenEstimate.constant = { min: 40, max: 45 };
+        writeFileSync(metaPath, JSON.stringify(localNext));
+        await run(["save-draft", "--dir", dir]);
+        assert.deepEqual(draft.authorTokenEstimate.constant, { min: 40, max: 45 });
+        localNext.authorTokenEstimate = null;
+        writeFileSync(metaPath, JSON.stringify(localNext));
+        await run(["save-draft", "--dir", dir]);
+        assert.equal(draft.authorTokenEstimate, null);
+        writeFileSync(bookPath, JSON.stringify({ entries: { third, renamed: first, second } }));
+        const renamed = await run(["diff", "--dir", dir]);
+        assert.equal(renamed.changes[0].modified[0].previousEntryKey, "object:first");
+        const beforeConflict = requests.filter((req) => req.method !== "GET").length;
+
+        // A webpage update after pull blocks every later write until the author
+        // reconciles changes in a new directory.
+        writeFileSync(metaPath, JSON.stringify({ ...metadata, summary: "再次本地修改" }));
+        draft.rowVersion++;
+        const rejected = await runNodeScriptAsync(SUBMIT_SCRIPT, ["save-draft", "--dir", dir], env);
+        assert.equal(rejected.ok, false);
+        assert.match(rejected.stderr, /服务端草稿已改变/);
+        assert.equal(requests.filter((req) => req.method !== "GET").length, beforeConflict);
+      },
+    );
+  });
+
   it("requires explicit --row-version on mutations without silently refetching draft and honors --idempotency-key", async () => {
     const dir = createTempDir();
     const payloadPath = path.join(dir, "payload.json");

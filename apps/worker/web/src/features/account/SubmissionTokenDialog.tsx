@@ -208,7 +208,7 @@ export function SubmissionTokenDialog({
           </DialogTitle>
           <DialogDescription className="leading-relaxed">
             此令牌<strong className="font-medium text-ink">仅限作者投稿使用</strong>
-            （可创建/编辑草稿、上传文件、查看投稿状态、直接送审与撤回），不可用于删除作品、修改公开/私有、下载他人作品或任何其他账号操作。
+            （可查看本人项目及原稿、创建/编辑草稿、上传文件、查看投稿状态、直接送审与撤回），不可用于删除作品、修改公开/私有、下载他人作品或任何其他账号操作。
           </DialogDescription>
         </DialogHeader>
 

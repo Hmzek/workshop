@@ -110,7 +110,7 @@ export function AgentSkillToolPanel({
         <SectionHead
           step="03"
           title="作者投稿令牌（可选）"
-          desc="仅在本地编写、打包或自检时可不配令牌；如果要让 AI 直接创建草稿、上传文件或送审，可在此管理你的个人投稿令牌。"
+          desc="仅在本地编写、打包或自检时可不配令牌；如果要让 AI 取回本人作品原稿、创建/编辑草稿、上传文件或送审，可在此管理你的个人投稿令牌。"
         />
         {canManageToken && onOpenSubmissionToken ? (
           <Button
