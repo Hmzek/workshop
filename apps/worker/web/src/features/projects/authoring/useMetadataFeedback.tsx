@@ -109,17 +109,14 @@ const ADVANCED_FIELDS = ["requirements", "variableUsage", "authorTokenEstimate"]
 // but places visuals immediately after the version tab.
 const FIELD_ORDER: readonly Field[] = [...PROFILE_FIELDS, ...VERSION_FIELDS, ...COVER_FIELDS, ...ADVANCED_FIELDS];
 
-function firstMetadataError(
-  errors: Errors,
-  relationError: string | null,
-  tokenError: string | null,
-): [Field, string] | null {
+function metadataErrors(errors: Errors, relationError: string | null, tokenError: string | null): [Field, string][] {
+  const issues: [Field, string][] = [];
   for (const field of FIELD_ORDER) {
     const message =
       errors[field] ?? (field === "requirements" ? relationError : field === "authorTokenEstimate" ? tokenError : null);
-    if (message) return [field, message];
+    if (message) issues.push([field, message]);
   }
-  return null;
+  return issues;
 }
 
 export function useMetadataFeedback(
@@ -161,15 +158,14 @@ export function useMetadataFeedback(
 
   // The API field order differs from the visible form. The footer and
   // "去修改" must refer to the same field.
-  const firstEntry = firstMetadataError(errors, relations.firstError, tokenError);
+  const issues = metadataErrors(errors, relations.firstError, tokenError);
+  const firstEntry = issues[0];
   const firstField = firstEntry?.[0] ?? null;
   const first = firstEntry?.[1] ?? null;
   const firstFieldRef = useRef(firstField);
   firstFieldRef.current = firstField;
 
-  function locateFirst() {
-    const field = firstFieldRef.current;
-    if (!field) return;
+  function locateField(field: Field) {
     const mode = beforeLocateRef.current?.(field);
     if (mode === "handled") return;
     const errorId = `${id}-${field}`;
@@ -194,9 +190,10 @@ export function useMetadataFeedback(
     return errors[field] ? { "aria-invalid": true as const, "aria-describedby": `${id}-${field}` } : {};
   }
   function message(field: Field) {
-    return errors[field] ? (
+    const issue = issues.find(([key]) => key === field)?.[1];
+    return issue ? (
       <FieldError tabIndex={-1} data-metadata-error="" id={`${id}-${field}`} role="alert">
-        {errors[field]}
+        {issue}
       </FieldError>
     ) : null;
   }
@@ -210,10 +207,14 @@ export function useMetadataFeedback(
     reject,
     first,
     firstField,
+    issues,
     tokenError,
     completed: relations.completed,
     coverError: message("coverPositionX") ?? message("coverPositionY") ?? message("coverZoom"),
-    locate: locateFirst,
+    locateField,
+    locate: () => {
+      if (firstFieldRef.current) locateField(firstFieldRef.current);
+    },
   };
 }
 

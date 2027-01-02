@@ -15,6 +15,7 @@ import type { EditorTabId } from "./editorState";
 import {
   collectPendingFileLabels,
   editorActions,
+  fieldToEditorTab,
   formatVersionBadge,
   hasAdvancedContent,
   resolveEditorCrop,
@@ -117,10 +118,12 @@ function buildEditorPresentation(input: {
   metadataInvalid: boolean;
   metadataError: string | null;
   metadataIssue: ReturnType<typeof findEditorMetadataIssue>;
+  metadataIssues: readonly [keyof ProjectForm, string][];
   dirtyTabs: ReturnType<typeof resolveEditorDirtyState>["dirtyTabs"];
   inventory: ReturnType<typeof useSavedEntries>;
   assets: ReturnType<typeof useDraftAssetSelection>;
   coverPending: boolean;
+  coverUrl: string | null;
   galleryPending: boolean;
   pendingFileLabels: readonly string[];
   check: ReturnType<typeof useDraftChecks>["check"];
@@ -129,6 +132,10 @@ function buildEditorPresentation(input: {
   baseline: ReturnType<typeof usePublishedBaseline>;
 }) {
   const advancedFilled = hasAdvancedContent(input.form);
+  const failedFileKinds = (["worldbook", "regex", "start"] as const).filter((kind) =>
+    Boolean(input.assets[`${kind}Error`]),
+  );
+
   const draftVersionLabel = formatVersionBadge(input.form.versionLabel, input.workingVersionId ? "编辑中" : "未建版本");
   const readiness =
     !input.readOnly && input.workingVersionId
@@ -141,13 +148,15 @@ function buildEditorPresentation(input: {
           inventoryProvenance: input.inventory.provenance,
           savedEntryCount: input.inventory.entries.length,
           pendingFileLabels: input.pendingFileLabels,
-          fileError: Boolean(input.assets.worldbookError || input.assets.regexError || input.assets.startError),
+          fileError: failedFileKinds.length > 0,
+          failedFileKinds,
           pendingCover: input.coverPending,
           pendingGallery: input.galleryPending,
           metadataDirty: input.metadataDirty,
           metadataInvalid: input.metadataInvalid,
           metadataError: input.metadataError,
           metadataIssue: input.metadataIssue,
+          metadataIssues: input.metadataIssues,
           form: input.form,
           check: input.check,
           remoteCheckerEnabled: input.remoteCheckerEnabled,
@@ -159,6 +168,19 @@ function buildEditorPresentation(input: {
   return {
     draftVersionLabel,
     readiness,
+    failedFileKinds,
+    contentGroupBadge:
+      readiness?.outcome === "loading"
+        ? "核对中"
+        : readiness?.requirements.some((item) => item.id === "no-content")
+          ? "待补 · 任选一种"
+          : readiness?.requirements.some(
+                (item) => item.id === "inventory-error" || item.id === "inventory-changed" || item.id === "file-error",
+              )
+            ? "待处理"
+            : input.inventory.entries.length || input.pendingFileLabels.length
+              ? "已添加"
+              : "至少一种",
     topActions: editorActions({
       lock: input.lock,
       readOnly: input.readOnly,
@@ -181,9 +203,55 @@ function buildEditorPresentation(input: {
       livePending: input.dirtyTabs.livePending,
     }),
     subtitle: resolveEditorSubtitle({ activeTab: input.activeTab, lock: input.lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) =>
-      resolveTabBadge(id, input.inventory.loading, input.inventory.entries.length, advancedFilled, input.check),
+    tabBadge: (id: EditorTabId) => {
+      if (id === "worldbook" || id === "regex" || id === "start") {
+        if (failedFileKinds.includes(id)) return "待处理";
+        if (input.inventory.loading) return "读取中";
+        if (input.inventory.error) return "读取失败";
+        const count = input.inventory.entries.filter((entry) => entry.kind === id).length;
+        const pending = pendingEntryCount(input.assets, id);
+        return pending !== null ? `${count}→${pending} 条` : count ? `${count} 条` : "未添加";
+      }
+      const badge = editorMetadataBadge(input.form, id, Boolean(input.coverPending || input.coverUrl));
+      if (badge !== "待填写" && input.metadataIssues.some(([field]) => fieldToEditorTab(field) === id)) return "待修正";
+      if (badge) return badge;
+      return resolveTabBadge(id, input.inventory.loading, advancedFilled, input.check);
+    },
   };
+}
+
+function editorMetadataBadge(form: ProjectForm, id: EditorTabId, coverFilled: boolean): string | null {
+  if (id === "classification")
+    return !form.projectType ? "待填写" : form.tags.length ? `${form.tags.length} 标签` : "已填写";
+  if (id === "profile") return form.title.trim() ? "已填写" : "待填写";
+  if (id === "visuals") return coverFilled ? "已添加" : "选填";
+  if (id === "requirements") {
+    const { requirements } = form;
+    return requirements.dependencies.length ||
+      requirements.conflicts.length ||
+      requirements.recommended?.length ||
+      requirements.notes.trim()
+      ? "已填"
+      : "选填";
+  }
+  if (id === "release") return form.changelog.trim() ? "已填" : "选填";
+  return null;
+}
+
+function pendingEntryCount(
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  kind: "worldbook" | "regex" | "start",
+): number | null {
+  switch (kind) {
+    case "worldbook":
+      return assets.worldbook && !assets.worldbookUploaded ? assets.worldbook.entries.length : null;
+    case "regex":
+      return assets.regexAssets.length && !assets.regexUploaded
+        ? assets.regexAssets.reduce((total, item) => total + item.entries.length, 0)
+        : null;
+    case "start":
+      return assets.startAsset && !assets.startUploaded ? assets.startAsset.entries.length : null;
+  }
 }
 
 function useEditorChecksAndBaseline(
@@ -264,7 +332,11 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const { readOnly, ensureEditableVersion } = access;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
-  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
+  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
+    () => readSavedMetadata(savedForm),
+    [savedForm],
+  );
+  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id, savedFormObj);
   const { reset: resetAssets, worldbook, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const { openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
@@ -287,10 +359,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
-    () => readSavedMetadata(savedForm),
-    [savedForm],
-  );
   const { check, variablePreview, checkPending, remoteCheckerEnabled, baseline, refreshCheck } =
     useEditorChecksAndBaseline(
       entry,
@@ -427,10 +495,12 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     metadataInvalid,
     metadataError: feedback.first,
     metadataIssue,
+    metadataIssues: feedback.issues,
     dirtyTabs,
     inventory,
     assets,
     coverPending: Boolean(cover.pending),
+    coverUrl,
     galleryPending: interactions.galleryPending,
     pendingFileLabels,
     check,

@@ -308,28 +308,30 @@ export function findEditorMetadataIssue(
   form: ProjectForm,
   previousEstimate?: AuthorTokenEstimateContract | null,
   worldbookEntries?: readonly WorldbookEntryTokenSummary[],
+  field?: keyof ProjectForm,
 ): MetadataIssue | null {
-  if (!form.title.trim()) {
+  if ((!field || field === "title") && !form.title.trim()) {
     return { tab: "profile", fieldId: "title-field", message: "请先填写作品标题" };
   }
-  if (!form.projectType) {
+  if ((!field || field === "projectType") && !form.projectType) {
     return { tab: "profile", fieldId: "project-project-type", message: "请先选择主要分类" };
   }
-  if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH) {
+  if ((!field || field === "summary") && countCodePoints(form.summary) > MAX_SUMMARY_LENGTH) {
     return {
       tab: "profile",
       fieldId: "summary-field",
       message: `卡片简介超出 ${MAX_SUMMARY_LENGTH} 字，请精简后再继续`,
     };
   }
-  if (countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH) {
+  if ((!field || field === "changelog") && countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH) {
     return {
       tab: "release",
       fieldId: "changelog-field",
       message: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字，请精简后再继续`,
     };
   }
-  const requirementIssue = findIncompleteRequirementIssue(form.requirements);
+  const requirementIssue =
+    !field || field === "requirements" ? findIncompleteRequirementIssue(form.requirements) : null;
   if (requirementIssue) {
     const detail = requirementStatus(form.requirements).firstError;
     return {
@@ -339,7 +341,10 @@ export function findEditorMetadataIssue(
       message: detail ?? "请补全前置依赖、冲突或推荐搭配中的空白项",
     };
   }
-  const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate, previousEstimate, worldbookEntries);
+  const tokenIssue =
+    !field || field === "authorTokenEstimate"
+      ? findTokenEstimateIssue(form.authorTokenEstimate, previousEstimate, worldbookEntries)
+      : null;
   if (tokenIssue) {
     return { tab: "advanced", kind: "tokenEstimate", tokenIssue, message: tokenIssue.message };
   }

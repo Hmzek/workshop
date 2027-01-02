@@ -11,7 +11,8 @@ import type { LocalCheck } from "./checker";
 
 export type ReadinessOutcome = "loading" | "cannot_submit" | "manual_review" | "auto_publish";
 
-export type ReadinessAction = "metadata" | "files" | "check" | "variables" | "visuals" | "retry_files";
+export type ReadinessAction =
+  "metadata" | `metadata:${keyof ProjectForm}` | "files" | "check" | "variables" | "visuals" | "retry_files";
 
 export interface ReadinessRequirement {
   id: string;
@@ -47,12 +48,14 @@ export interface SubmissionReadinessInput {
   savedEntryCount: number;
   pendingFileLabels: readonly string[];
   fileError: boolean;
+  failedFileKinds?: readonly ("worldbook" | "regex" | "start")[];
   pendingCover: boolean;
   pendingGallery: boolean;
   metadataDirty: boolean;
   metadataInvalid: boolean;
   metadataError: string | null;
   metadataIssue: MetadataIssue | null;
+  metadataIssues?: readonly [keyof ProjectForm, string][];
   form: ProjectForm;
   check: LocalCheck | null;
   remoteCheckerEnabled?: boolean;
@@ -90,7 +93,18 @@ function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequir
   const metadataInspection = inspectFormMetadata(input.form);
   const metadataBlockFindings = metadataInspection.findings.filter((item) => item.severity === "block");
 
-  if (
+  if (input.metadataIssues?.length) {
+    for (const [field, message] of input.metadataIssues) {
+      requirements.push({
+        id: `metadata:${field}`,
+        kind: "cannot_submit",
+        title: message,
+        detail: "",
+        action: `metadata:${field}`,
+        actionLabel: field === "projectType" ? "去选分类" : "去修改",
+      });
+    }
+  } else if (
     titleMissing ||
     projectTypeMissing ||
     input.metadataInvalid ||
@@ -140,21 +154,24 @@ function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequir
     requirements.push({
       id: "no-content",
       kind: "cannot_submit",
-      title: "至少上传一种内容文件",
-      detail: "作品必须包含至少一份有效的世界书、正则或开局设定 JSON 文件。",
-      action: "files",
-      actionLabel: "去上传文件",
+      title: "还差内容文件",
+      detail: "世界书、正则、开局设定任选一种（JSON 文件）。",
+      // A failed selection has its own, more specific repair link below.
+      action: input.fileError ? undefined : "files",
+      actionLabel: "去添加内容文件",
     });
   }
 
   if (input.fileError) {
+    const labels =
+      input.failedFileKinds?.map((kind) => ({ worldbook: "世界书", regex: "正则", start: "开局设定" })[kind]) ?? [];
     requirements.push({
       id: "file-error",
       kind: "cannot_submit",
-      title: "存在读取失败的新选文件",
-      detail: "有新选文件未能正确解析，请重新选择或撤销失败文件后再送审。",
+      title: labels.length ? `${labels.join("、")}文件读取失败` : "所选文件读取失败",
+      detail: "请重新选择文件，或撤销本次选择。",
       action: "files",
-      actionLabel: "去处理文件",
+      actionLabel: labels.length > 1 ? `先处理${labels[0]}` : "去处理文件",
     });
   }
 
