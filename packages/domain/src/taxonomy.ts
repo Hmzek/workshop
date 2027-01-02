@@ -41,7 +41,6 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
       "异域生物",
       "神明",
       "英灵/诗灵",
-      "其他种族",
     ],
   },
   {
@@ -72,7 +71,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   {
     name: "外貌特征",
     projectTypes: ["角色"],
-    tags: ["少女", "熟女", "巨乳", "贫乳", "肌肉", "男娘", "扶她", "TS/性转", "白发红瞳"],
+    tags: ["少女", "1011", "熟女", "巨乳", "贫乳", "肌肉", "男娘", "扶她", "TS/性转", "白发红瞳"],
   },
   {
     name: "职业/身份",
